@@ -30,6 +30,7 @@ import app.vescape.core.standalone.StandaloneFaultCapture
 import app.vescape.core.standalone.StandaloneLastBattery
 import app.vescape.core.standalone.StandaloneLastOdometer
 import app.vescape.core.standalone.StandaloneMinuteChunk
+import app.vescape.core.standalone.StandaloneRecordingIntent
 import app.vescape.core.standalone.StandaloneRideBatch
 import app.vescape.core.standalone.StandaloneRideBatchCodec
 import app.vescape.core.standalone.StandaloneRideMarker
@@ -38,12 +39,12 @@ import app.vescape.core.standalone.floorMinuteStartMs
 import app.vescape.core.standalone.phoneMinuteStartMs
 import app.vescape.core.warnings.BoardWarningKind
 import app.vescape.core.warnings.BoardWarningSeverity
+import java.util.Collections
+import java.util.IdentityHashMap
 import java.util.TreeMap
-import java.util.TreeSet
 import java.util.UUID
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
-import java.util.concurrent.Future
-import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
@@ -62,7 +63,8 @@ internal const val PARTIAL_FLUSH_INTERVAL_MS = 5_000L
 internal const val PARTIAL_FLUSH_SAMPLE_THRESHOLD = 25
 internal const val ROLLOVER_COMPLETED_MINUTES = 10
 internal const val ROLLOVER_SOFT_BATCH_BYTES = 4 * 1024 * 1024
-internal const val DESTROY_SEAL_TIMEOUT_MS = 1_500L
+private const val FINAL_SEAL_ATTEMPTS = 3
+private const val FINAL_SEAL_RETRY_MS = 250L
 
 internal data class RecorderStateSnapshot(
     val recording: Boolean = false,
@@ -71,42 +73,15 @@ internal data class RecorderStateSnapshot(
     val writeFailure: String? = null,
 )
 
-internal data class PartialFlushSnapshot(
-    val batch: StandaloneRideBatch,
-    val generation: Long,
-)
-
-internal data class ForcedSealPlan(
-    val sealedBatch: StandaloneRideBatch,
-    val oldPartialId: String,
-    val carryoverByPhoneMinute: Map<Long, List<RideTrackFix>>,
-)
-
-internal data class RolloverPlan(
-    val sealedBatch: StandaloneRideBatch,
-    val oldPartialId: String,
-    val sealedTelemetryTimestamps: Map<Long, Set<Long>>,
-    val sealedFixTimestamps: Map<Long, Set<Long>>,
-    val sealedCarryoverByPhoneMinute: Map<Long, List<RideTrackFix>>,
-    val sealedMarkerCount: Int,
-    val sealedWarnings: Map<String, StandaloneBoardWarning>,
-    val sealedFaultCaptures: Map<String, StandaloneFaultCapture>,
-    val sealedClosedFaults: Map<String, VescFaultOccurrence>,
-    val sealedBattery: StandaloneLastBattery?,
-    val sealedOdometer: StandaloneLastOdometer?,
-)
-
-internal data class FinishPlan(
-    val forcedSeals: List<ForcedSealPlan>,
-    val finalBatch: StandaloneRideBatch?,
-    val partialId: String,
-    val carryoverByPhoneMinute: Map<Long, List<RideTrackFix>>,
-    val baseSummary: StandaloneFinishSummary,
-)
+internal sealed interface RideSealResult {
+    data class Sealed(val finalBatchId: String) : RideSealResult
+    data object NothingToSeal : RideSealResult
+    data class Failed(val reason: String) : RideSealResult
+}
 
 internal data class StandaloneFinishSummary(
-    val finalBatchId: String?,
-    val wasRecording: Boolean,
+    val seal: RideSealResult,
+    val recordingIntent: StandaloneRecordingIntent,
     val recordingStartedAtMs: Long?,
     val openFault: VescFaultOccurrence?,
     val lastBattery: StandaloneLastBattery?,
@@ -114,72 +89,76 @@ internal data class StandaloneFinishSummary(
     val clockOffsetMs: Long,
 )
 
-private class InMemoryFaultStore : VescFaultStore {
-    private val map = LinkedHashMap<String, VescFaultOccurrence>()
+internal data class RideContent(
+    val samples: List<TelemetrySample>,
+    val fixes: List<RideTrackFix>,
+    val markers: List<StandaloneRideMarker>,
+    val warnings: Map<String, StandaloneBoardWarning>,
+    val faults: Map<String, VescFaultOccurrence>,
+    val captures: Map<String, StandaloneFaultCapture>,
+    val lastBattery: StandaloneLastBattery?,
+    val lastOdometer: StandaloneLastOdometer?,
+)
 
-    override suspend fun getForBoard(boardId: String): List<VescFaultOccurrence> =
-        map.values.filter { it.boardId == boardId }
+internal class RideSegment(val wallMinusElapsedMs: Long) {
+    val samples = ArrayList<TelemetrySample>()
+    val fixes = ArrayList<RideTrackFix>()
+    val markers = ArrayList<StandaloneRideMarker>()
+    val warnings = LinkedHashMap<String, StandaloneBoardWarning>()
+    val faults = LinkedHashMap<String, VescFaultOccurrence>()
+    val captures = LinkedHashMap<String, StandaloneFaultCapture>()
+    var lastBattery: StandaloneLastBattery? = null
+    var lastOdometer: StandaloneLastOdometer? = null
 
-    override suspend fun getAll(): List<VescFaultOccurrence> = map.values.toList()
+    val openFault: VescFaultOccurrence? get() = faults.values.lastOrNull { it.clearedAtMs == null }
 
-    override suspend fun openLive(boardId: String): VescFaultOccurrence? = openLiveSync(boardId)
+    val isEmpty: Boolean
+        get() = samples.isEmpty() && fixes.isEmpty() && markers.isEmpty() && warnings.isEmpty() &&
+            faults.isEmpty() && captures.isEmpty() && lastBattery == null && lastOdometer == null
 
-    fun openLiveSync(boardId: String): VescFaultOccurrence? =
-        map.values.lastOrNull { it.boardId == boardId && it.clearedAtMs == null }
+    fun content() = RideContent(
+        samples = samples.toList(),
+        fixes = fixes.toList(),
+        markers = markers.toList(),
+        warnings = LinkedHashMap(warnings),
+        faults = LinkedHashMap(faults),
+        captures = LinkedHashMap(captures),
+        lastBattery = lastBattery,
+        lastOdometer = lastOdometer,
+    )
 
-    override suspend fun upsert(occurrence: VescFaultOccurrence) {
-        map[occurrence.id] = occurrence
-    }
-
-    override suspend fun setDismissed(id: String, dismissed: Boolean): Boolean {
-        val existing = map[id] ?: return false
-        map[id] = existing.copy(dismissed = dismissed)
-        return true
-    }
-
-    fun snapshot(): List<VescFaultOccurrence> = map.values.toList()
-
-    fun closedSnapshotMap(): Map<String, VescFaultOccurrence> =
-        map.filterValues { it.clearedAtMs != null }.toMap(LinkedHashMap())
-
-    fun removeClosedIfMatching(sealed: Map<String, VescFaultOccurrence>) {
-        for ((id, snapshot) in sealed) {
-            if (map[id] == snapshot && snapshot.clearedAtMs != null) map.remove(id)
-        }
-    }
-
-    fun pruneClosedAfterEpochJump() {
-        val iterator = map.entries.iterator()
-        while (iterator.hasNext()) {
-            if (iterator.next().value.clearedAtMs != null) iterator.remove()
-        }
+    fun removeSealed(sealed: RideContent) {
+        val sealedItems = Collections.newSetFromMap(IdentityHashMap<Any, Boolean>())
+        sealedItems.addAll(sealed.samples)
+        sealedItems.addAll(sealed.fixes)
+        samples.removeAll { it in sealedItems }
+        fixes.removeAll { it in sealedItems }
+        markers.subList(0, sealed.markers.size).clear()
+        warnings.entries.removeAll { (kind, warning) -> sealed.warnings[kind] == warning }
+        captures.entries.removeAll { (id, capture) -> sealed.captures[id] == capture }
+        faults.entries.removeAll { (id, fault) -> fault.clearedAtMs != null && sealed.faults[id] == fault }
+        if (lastBattery == sealed.lastBattery) lastBattery = null
+        if (lastOdometer == sealed.lastOdometer) lastOdometer = null
     }
 }
 
-private class InMemoryFaultCaptureStore : VescFaultCaptureStore {
-    private val captures = LinkedHashMap<String, StandaloneFaultCapture>()
+internal class RideSealPlan(
+    val segment: RideSegment,
+    val batch: StandaloneRideBatch,
+    val carryoverByPhoneMinute: Map<Long, List<RideTrackFix>>,
+    val content: RideContent,
+    val wholeSegment: Boolean,
+)
 
-    override suspend fun saveCapture(capture: VescFaultCapture, samples: List<VescFaultCaptureSample>) {
-        captures[capture.occurrenceId] = StandaloneFaultCapture(capture, samples)
-    }
+internal class RidePartial(val batch: StandaloneRideBatch, val generation: Long)
 
-    override suspend fun getCapture(occurrenceId: String): VescFaultCapture? = captures[occurrenceId]?.capture
-
-    override suspend fun getSamples(occurrenceId: String): List<VescFaultCaptureSample> =
-        captures[occurrenceId]?.samples.orEmpty()
-
-    fun snapshot(): List<StandaloneFaultCapture> = captures.values.toList()
-
-    fun snapshotMap(): Map<String, StandaloneFaultCapture> = LinkedHashMap(captures)
-
-    fun removeIfMatching(sealed: Map<String, StandaloneFaultCapture>) {
-        for ((id, snapshot) in sealed) {
-            if (captures[id] == snapshot) captures.remove(id)
-        }
-    }
-
-    fun clear() = captures.clear()
-}
+private class FinishedRide(
+    val recordingIntent: StandaloneRecordingIntent,
+    val recordingStartedAtMs: Long?,
+    val openFault: VescFaultOccurrence?,
+    val lastBattery: StandaloneLastBattery?,
+    val lastOdometer: StandaloneLastOdometer?,
+)
 
 /**
  * TODO(watchOS parity): watchOS standalone ride recording arrives with #843.
@@ -188,170 +167,97 @@ internal class StandaloneRideRecorderCore(
     private val board: StandaloneBoard,
     private val settings: StandaloneSettings,
     private val readClockOffsetMs: () -> Long,
-    initialCarryoverPhoneFixesByMinute: Map<Long, List<RideTrackFix>> = emptyMap(),
-    private val wallNowMs: () -> Long = System::currentTimeMillis,
-    private val elapsedNowMs: () -> Long = SystemClock::elapsedRealtime,
+    private val wallNowMs: () -> Long,
+    private val elapsedNowMs: () -> Long,
     private val newId: () -> String = { UUID.randomUUID().toString() },
-    private val onActivePartialCreated: (String) -> Unit = {},
 ) {
     private val lock = Any()
     private val gate = RideRecordingGate()
     private val sampler = TelemetryRecordingSampler()
-    private val faultStore = InMemoryFaultStore()
-    private val faultCaptureStore = InMemoryFaultCaptureStore()
-    private var faultClockOverrideMs: Long? = null
-    private val faultTracker = VescFaultOccurrenceTracker(
-        store = faultStore,
-        now = { faultClockOverrideMs ?: wallNowMs() },
-        newId = newId,
-    )
-    private val faultCaptureTracker = VescFaultCaptureTracker(faultCaptureStore)
+    private val faultCaptureTracker = VescFaultCaptureTracker(OpenSegmentFaults())
+    private var faultTracker = newFaultTracker()
+    private var faultClockMs = 0L
     private val canId: Int? = (board.transport as? BoardTransport.Can)?.canId
 
-    private var activeClockOffsetMs: Long = readClockOffsetMs()
-    private var batchWallMinusElapsedAnchorMs: Long = wallNowMs() - elapsedNowMs()
+    private var open = RideSegment(wallNowMs() - elapsedNowMs())
+    private val closed = ArrayDeque<RideSegment>()
+    private var finishedRide: FinishedRide? = null
 
-    private val telemetryByPhoneMinute = TreeMap<Long, MutableList<TelemetrySample>>()
-    private val fixesByPhoneMinute = TreeMap<Long, MutableList<RideTrackFix>>()
-    private val carryoverByPhoneMinute = TreeMap<Long, List<RideTrackFix>>().apply {
-        putAll(initialCarryoverPhoneFixesByMinute)
-    }
-    private val pendingForcedSeals = ArrayDeque<ForcedSealPlan>()
-    private val markers = mutableListOf<StandaloneRideMarker>()
-    private val warnings = LinkedHashMap<String, StandaloneBoardWarning>()
-    private var pendingBattery: StandaloneLastBattery? = null
-    private var pendingOdometer: StandaloneLastOdometer? = null
     private var sessionLastBattery: StandaloneLastBattery? = null
     private var sessionLastOdometer: StandaloneLastOdometer? = null
+    private var recordingStartedAtMs: Long? = null
+    private var stoppedByRider = false
+    private var boardConnected = false
+    private var lastPersistedAtMs: Long? = null
+    private var lastFrameAtMs: Long? = null
+    private var lastFrameShiftMs = 0L
 
-    private var partialBatchId: String = newId().also(onActivePartialCreated)
     private var dirty = false
-    private var flushGeneration = 0L
+    private var generation = 0L
     private var samplesSinceFlush = 0
+    private var flushRequested = false
     private var storageFull = false
     private var writeFailure: String? = null
-    private var recordingStartedAtMs: Long? = null
-    private var finished = false
+
+    private val batchIds = IdentityHashMap<RideSegment, String>()
+    private val carryoverByPhoneMinute = TreeMap<Long, List<RideTrackFix>>()
+    private var phoneMinusElapsedMs = open.wallMinusElapsedMs
+    private var clockFrozen = false
 
     init {
         gate.beginBoardSession(board.id, startRequested = false)
-        faultTracker.collectionEnabled = settings.vescFaultCollectionEnabled
         faultCaptureTracker.setCollectionEnabled(settings.vescFaultCollectionEnabled)
-        faultTracker.onOccurrenceOpened = { opened ->
-            faultCaptureTracker.capturePast(opened.id, opened.boardId, opened.occurredAtMs)
-        }
     }
 
-    val clockOffsetMs: Long
-        get() = synchronized(lock) { activeClockOffsetMs }
-
+    @get:AnyThread
     val stateSnapshot: RecorderStateSnapshot
-        get() = synchronized(lock) { stateSnapshotLocked() }
-
-    val isRecording: Boolean
-        get() = synchronized(lock) { isActivelyRecordingLocked() }
-
-    val isRecordingWanted: Boolean
-        get() = synchronized(lock) { gate.isRecording }
-
-    val activePartialId: String
-        get() = synchronized(lock) { partialBatchId }
-
-    val isDirty: Boolean
-        get() = synchronized(lock) { dirty }
-
-    val needsImmediateFlush: Boolean
         get() = synchronized(lock) {
-            pendingForcedSeals.isNotEmpty() || (dirty && samplesSinceFlush >= PARTIAL_FLUSH_SAMPLE_THRESHOLD)
+            RecorderStateSnapshot(
+                recording = isActivelyRecordingLocked(),
+                recordingWanted = gate.isRecording,
+                storageFull = storageFull,
+                writeFailure = writeFailure,
+            )
         }
 
-    val isStorageFull: Boolean
-        get() = synchronized(lock) { storageFull }
+    @get:AnyThread
+    val needsImmediateFlush: Boolean get() = synchronized(lock) { flushRequested }
 
-    val writeFailureReason: String?
-        get() = synchronized(lock) { writeFailure }
-
-    fun markStorageFull(full: Boolean): RecorderStateSnapshot = synchronized(lock) {
-        storageFull = full
-        stateSnapshotLocked()
-    }
-
-    fun markWriteFailed(reason: String): RecorderStateSnapshot = synchronized(lock) {
-        writeFailure = reason
-        dirty = true
-        flushGeneration += 1
-        stateSnapshotLocked()
-    }
-
-    fun clearWriteFailed(): RecorderStateSnapshot = synchronized(lock) {
-        writeFailure = null
-        stateSnapshotLocked()
-    }
-
-    fun markPartialFlushed(generation: Long): RecorderStateSnapshot = synchronized(lock) {
-        if (flushGeneration == generation) {
-            dirty = false
-            samplesSinceFlush = 0
-        }
-        writeFailure = null
-        stateSnapshotLocked()
-    }
-
-    fun applyInitialCarryoverPhoneFixes(carryover: Map<Long, List<RideTrackFix>>) {
-        if (carryover.isEmpty()) return
-        synchronized(lock) {
-            for ((minute, fixes) in carryover) {
-                val existing = carryoverByPhoneMinute[minute].orEmpty()
-                carryoverByPhoneMinute[minute] = (existing + fixes)
-                    .distinctBy { it.fixAtMs }
-                    .sortedBy { it.fixAtMs }
-                if (fixesByPhoneMinute.containsKey(minute)) {
-                    markDirtyLocked(immediate = false)
-                }
-            }
-        }
-    }
-
+    @AnyThread
     fun onBoardReady(): Boolean = synchronized(lock) {
-        if (finished) return false
-        checkWallClockJumpLocked()
-        if (gate.boardReady(settings.autoRecording) && !storageFull) {
-            val now = wallNowMs()
-            gate.started(board.id, now)
-            recordingStartedAtMs = now
-            sampler.reset()
-        }
-        if (gate.isRecording) {
-            appendMarkerLocked(MARKER_CONNECTED, null, null, wallNowMs(), elapsedNowMs())
-        }
+        if (finishedRide != null) return false
+        detectClockJumpLocked()
+        boardConnected = true
+        if (gate.isRecording || !storageFull) resumeOnReadyBoardLocked()
         isActivelyRecordingLocked()
     }
 
+    @AnyThread
     fun setRecordingEnabled(enabled: Boolean): Boolean = synchronized(lock) {
-        if (finished) return false
-        checkWallClockJumpLocked()
+        if (finishedRide != null) return false
+        detectClockJumpLocked()
         if (enabled) {
             if (storageFull) return false
             if (gate.manualStart()) {
-                val now = wallNowMs()
-                gate.started(board.id, now)
-                recordingStartedAtMs = now
-                sampler.reset()
-                appendMarkerLocked(MARKER_CONNECTED, null, null, now, elapsedNowMs())
+                startRecordingLocked()
+                appendMarkerLocked(MARKER_CONNECTED, null, null, wallNowMs())
             }
-        } else {
-            if (gate.isRecording) {
-                appendMarkerLocked(MARKER_RECORDING_STOP, "Recording stopped", null, wallNowMs(), elapsedNowMs())
-                gate.manualStop()
-            }
+        } else if (gate.isRecording) {
+            appendMarkerLocked(MARKER_RECORDING_STOP, "Recording stopped", null, wallNowMs())
+            gate.manualStop()
+            stoppedByRider = true
+            recordingStartedAtMs = null
         }
+        flushRequested = true
         isActivelyRecordingLocked()
     }
 
+    @AnyThread
     fun onTelemetry(frame: RefloatTelemetry, batteryPercent: Double?, idlePaused: Boolean) {
         synchronized(lock) {
-            if (finished) return
-            checkWallClockJumpLocked()
+            if (finishedRide != null) return
+            detectClockJumpLocked()
+            rememberFrameLocked(frame.lastPacketAt)
             faultCaptureTracker.recordTelemetry(frame)
             if (batteryPercent != null && batteryPercent.isFinite()) {
                 updateBatteryLocked(
@@ -366,38 +272,41 @@ internal class StandaloneRideRecorderCore(
             if (idlePaused || !isActivelyRecordingLocked()) return
             val admission = sampler.admit(frame.lastPacketAt, force = false)
             if (admission == TelemetryAdmission.Skip) return
-            val elapsed = elapsedNowMs().coerceAtLeast(0L)
+            lastPersistedAtMs = frame.lastPacketAt
             if (admission is TelemetryAdmission.PersistAfterGap) {
-                appendMarkerLocked(MARKER_GAP, null, admission.gapMs, frame.lastPacketAt, elapsed)
+                appendMarkerLocked(MARKER_GAP, null, admission.gapMs, frame.lastPacketAt)
             }
-            val sample = ScaledTelemetry.from(
-                frame.toCapture(boardId = board.id, canId = canId, elapsedRealtimeMs = elapsed),
-            ).toSample()
-            val phoneMinute = phoneMinuteStartMs(sample.capturedAtMs, activeClockOffsetMs)
-            telemetryByPhoneMinute.getOrPut(phoneMinute) { mutableListOf() }.add(sample)
-            markDirtyLocked(immediate = false)
-            samplesSinceFlush += 1
+            open.samples.add(
+                ScaledTelemetry.from(
+                    frame.toCapture(
+                        boardId = board.id,
+                        canId = canId,
+                        elapsedRealtimeMs = elapsedNowMs().coerceAtLeast(0L),
+                    ),
+                ).toSample(),
+            )
+            countSampleLocked()
         }
     }
 
+    @AnyThread
     fun onGpsFix(snapshot: LocationSnapshot, idlePaused: Boolean) {
         synchronized(lock) {
-            if (finished || idlePaused || !isActivelyRecordingLocked()) return
-            checkWallClockJumpLocked()
-            val fix = snapshot.toRideTrackFix()
-            val phoneMinute = phoneMinuteStartMs(fix.fixAtMs, activeClockOffsetMs)
-            fixesByPhoneMinute.getOrPut(phoneMinute) { mutableListOf() }.add(fix)
-            markDirtyLocked(immediate = false)
-            samplesSinceFlush += 1
+            if (finishedRide != null || idlePaused || !isActivelyRecordingLocked()) return
+            detectClockJumpLocked()
+            open.fixes.add(snapshot.toRideTrackFix())
+            countSampleLocked()
         }
     }
 
-    fun onFaultObserved(faultCode: Int?, atMs: Long): Boolean = synchronized(lock) {
-        if (finished || !settings.vescFaultCollectionEnabled) return false
-        checkWallClockJumpLocked()
-        if (faultCode == null && faultStore.openLiveSync(board.id) == null) return false
-        faultClockOverrideMs = atMs
-        try {
+    @AnyThread
+    fun onFaultObserved(faultCode: Int?, atMs: Long) {
+        synchronized(lock) {
+            if (finishedRide != null || !settings.vescFaultCollectionEnabled) return
+            detectClockJumpLocked()
+            if (faultCode != null) rememberFrameLocked(atMs)
+            if (faultCode == null && open.openFault == null) return
+            faultClockMs = atMs
             runBlocking {
                 if (faultCode != null) {
                     faultTracker.onActiveFault(board.id, faultCode)
@@ -405,392 +314,329 @@ internal class StandaloneRideRecorderCore(
                     faultTracker.onFaultCleared(board.id)
                 }
             }
-        } finally {
-            faultClockOverrideMs = null
-        }
-        markDirtyLocked(immediate = true)
-        true
-    }
-
-    fun onBoardWarning(kind: BoardWarningKind, severity: BoardWarningSeverity, payloadJson: String) {
-        synchronized(lock) {
-            if (finished || kind != BoardWarningKind.CELL_SPREAD) return
-            checkWallClockJumpLocked()
-            val now = wallNowMs()
-            val existing = warnings[kind.wire]
-            warnings[kind.wire] = if (existing == null) {
-                StandaloneBoardWarning(
-                    kind = kind.wire,
-                    severity = severity,
-                    firstDetectedAtMs = now,
-                    lastDetectedAtMs = now,
-                    payloadJson = payloadJson,
-                )
-            } else {
-                existing.copy(
-                    severity = severity,
-                    lastDetectedAtMs = maxOf(existing.lastDetectedAtMs, now),
-                    payloadJson = payloadJson,
-                )
-            }
             markDirtyLocked(immediate = true)
         }
     }
 
-    fun onOdometer(meters: Double, atMs: Long = wallNowMs()) {
+    @AnyThread
+    fun onBoardWarning(kind: BoardWarningKind, severity: BoardWarningSeverity, payloadJson: String) {
         synchronized(lock) {
-            if (finished) return
-            checkWallClockJumpLocked()
-            updateOdometerLocked(meters, atMs)
+            if (finishedRide != null || kind != BoardWarningKind.CELL_SPREAD) return
+            detectClockJumpLocked()
+            val now = wallNowMs()
+            open.warnings[kind.wire] = open.warnings[kind.wire]?.copy(
+                severity = severity,
+                lastDetectedAtMs = now,
+                payloadJson = payloadJson,
+            ) ?: StandaloneBoardWarning(
+                kind = kind.wire,
+                severity = severity,
+                firstDetectedAtMs = now,
+                lastDetectedAtMs = now,
+                payloadJson = payloadJson,
+            )
+            markDirtyLocked(immediate = true)
         }
     }
 
+    @AnyThread
+    fun onOdometer(meters: Double) {
+        synchronized(lock) {
+            if (finishedRide != null) return
+            detectClockJumpLocked()
+            updateOdometerLocked(meters, wallNowMs())
+        }
+    }
+
+    @AnyThread
     fun onIdlePauseChanged(paused: Boolean) {
         synchronized(lock) {
-            if (finished || !paused || !gate.isRecording) return
-            checkWallClockJumpLocked()
-            appendMarkerLocked(MARKER_AUTO_PAUSE, "Recording paused (idle)", null, wallNowMs(), elapsedNowMs())
+            if (finishedRide != null || !paused || !gate.isRecording) return
+            detectClockJumpLocked()
+            appendMarkerLocked(MARKER_AUTO_PAUSE, "Recording paused (idle)", null, wallNowMs())
+            flushRequested = true
         }
     }
 
+    @AnyThread
     fun onConnectionLost(lastTelemetryAtMs: Long?, reason: String) {
         synchronized(lock) {
-            if (finished) return
-            checkWallClockJumpLocked()
-            val markerAtMs = gate.connectionLostMarkerAt(lastTelemetryAtMs) ?: return
-            appendMarkerLocked(MARKER_CONNECTION_LOST, reason, null, markerAtMs, elapsedNowMs())
+            if (finishedRide != null) return
+            detectClockJumpLocked()
+            boardConnected = false
+            val lostAtMs = gate.connectionLostMarkerAt(lastTelemetryAtMs) ?: return
+            val shiftMs = if (lostAtMs == lastFrameAtMs) lastFrameShiftMs else 0L
+            appendMarkerLocked(MARKER_CONNECTION_LOST, reason, null, lostAtMs + shiftMs)
+            flushRequested = true
         }
     }
 
+    @AnyThread
     fun onError(message: String) {
         synchronized(lock) {
-            if (finished || !gate.isRecording) return
-            checkWallClockJumpLocked()
-            appendMarkerLocked(MARKER_ERROR, message, null, wallNowMs(), elapsedNowMs())
+            if (finishedRide != null || !gate.isRecording) return
+            detectClockJumpLocked()
+            appendMarkerLocked(MARKER_ERROR, message, null, wallNowMs())
+            flushRequested = true
         }
     }
 
-    fun peekForcedSeal(): ForcedSealPlan? = synchronized(lock) {
-        pendingForcedSeals.firstOrNull()
-    }
-
-    fun commitForcedSeal(plan: ForcedSealPlan) = synchronized(lock) {
-        if (pendingForcedSeals.firstOrNull() === plan) {
-            pendingForcedSeals.removeFirst()
-        } else {
-            pendingForcedSeals.removeAll { it === plan }
+    @AnyThread
+    fun finish(endMarker: String?) {
+        synchronized(lock) {
+            if (finishedRide != null) return
+            detectClockJumpLocked()
+            if (gate.isRecording && endMarker != null) appendMarkerLocked(endMarker, null, null, wallNowMs())
+            finishedRide = FinishedRide(
+                recordingIntent = when {
+                    gate.isRecording -> StandaloneRecordingIntent.CONTINUE
+                    stoppedByRider -> StandaloneRecordingIntent.STOPPED
+                    else -> StandaloneRecordingIntent.DEFAULT
+                },
+                recordingStartedAtMs = recordingStartedAtMs,
+                openFault = open.openFault,
+                lastBattery = sessionLastBattery,
+                lastOdometer = sessionLastOdometer,
+            )
+            gate.endBoardSession()
+            closeOpenLocked(nextWallMinusElapsedMs = open.wallMinusElapsedMs)
         }
-        writeFailure = null
     }
 
-    fun snapshotPartialForFlush(freshClockOffsetMs: Long = readClockOffsetMs()): PartialFlushSnapshot? = synchronized(lock) {
-        if (finished || !dirty) return null
-        checkWallClockJumpLocked()
-        if (pendingForcedSeals.isNotEmpty()) return null
-        if (freshClockOffsetMs != activeClockOffsetMs) rebucketLocked(freshClockOffsetMs)
-        val batch = buildBatchLocked(
-            batchId = partialBatchId,
-            telemetryMinutes = telemetryByPhoneMinute.keys,
-            fixMinutes = fixesByPhoneMinute.keys,
-            includeState = true,
-        )
-        if (!batch.hasContent()) {
-            dirty = false
+    @WorkerThread
+    fun markStorageFull(full: Boolean) {
+        synchronized(lock) {
+            val freed = storageFull && !full
+            storageFull = full
+            if (freed && boardConnected && !gate.isRecording && finishedRide == null) {
+                detectClockJumpLocked()
+                resumeOnReadyBoardLocked()
+            }
+        }
+    }
+
+    @WorkerThread
+    fun markWriteFailed(reason: String) {
+        synchronized(lock) { writeFailure = reason }
+    }
+
+    @WorkerThread
+    fun markPartialWritten(partial: RidePartial) {
+        synchronized(lock) {
+            if (generation == partial.generation) dirty = false
+            writeFailure = null
+        }
+    }
+
+    @WorkerThread
+    fun beginFlush() {
+        synchronized(lock) {
+            flushRequested = false
             samplesSinceFlush = 0
-            return null
         }
-        PartialFlushSnapshot(batch = batch, generation = flushGeneration)
     }
 
-    fun planRolloverIfDue(
-        freshClockOffsetMs: Long = readClockOffsetMs(),
-        forceBySize: Boolean = false,
-    ): RolloverPlan? = synchronized(lock) {
-        if (finished) return null
-        checkWallClockJumpLocked()
-        if (pendingForcedSeals.isNotEmpty()) return null
-        if (freshClockOffsetMs != activeClockOffsetMs) rebucketLocked(freshClockOffsetMs)
-        val allMinutes = TreeSet<Long>()
-        allMinutes.addAll(telemetryByPhoneMinute.keys)
-        allMinutes.addAll(fixesByPhoneMinute.keys)
-        val completed: Set<Long> = if (forceBySize) {
-            when {
-                allMinutes.size > 1 -> allMinutes.headSet(allMinutes.last(), false).toSet()
-                else -> allMinutes.toSet()
+    @WorkerThread
+    fun refreshClock() {
+        synchronized(lock) { if (finishedRide == null) detectClockJumpLocked() }
+        if (clockFrozen) return
+        while (true) {
+            val wallMinusElapsedMs = currentWallMinusElapsedMs()
+            val offsetMs = readClockOffsetMs()
+            if (abs(currentWallMinusElapsedMs() - wallMinusElapsedMs) > MAX_CLOCK_WALL_JUMP_MS) continue
+            val nextMs = offsetMs + wallMinusElapsedMs
+            if (nextMs != phoneMinusElapsedMs) {
+                phoneMinusElapsedMs = nextMs
+                synchronized(lock) { if (!open.isEmpty) markDirtyLocked(immediate = false) }
             }
-        } else {
-            if (allMinutes.size <= ROLLOVER_COMPLETED_MINUTES) return null
-            val strictlyCompleted = allMinutes.headSet(allMinutes.last(), false)
-            if (strictlyCompleted.size < ROLLOVER_COMPLETED_MINUTES) return null
-            strictlyCompleted.toSet()
+            return
         }
-
-        val completedTelemetryKeys = telemetryByPhoneMinute.keys.filter { it in completed }
-        val completedFixKeys = fixesByPhoneMinute.keys.filter { it in completed }
-        val sealedBatch = buildBatchLocked(
-            batchId = partialBatchId,
-            telemetryMinutes = completedTelemetryKeys,
-            fixMinutes = completedFixKeys,
-            includeState = true,
-        )
-        if (!sealedBatch.hasContent()) return null
-
-        val sealedTelemetryTimestamps = completedTelemetryKeys.associateWith { minute ->
-            telemetryByPhoneMinute[minute].orEmpty().mapTo(HashSet()) { it.capturedAtMs }
-        }
-        val sealedFixTimestamps = completedFixKeys.associateWith { minute ->
-            fixesByPhoneMinute[minute].orEmpty().mapTo(HashSet()) { it.fixAtMs }
-        }
-        val sealedCarryover = completedFixKeys.associateWith { minute ->
-            phoneFixesWithCarryoverForMinuteLocked(minute)
-        }.filterValues { it.isNotEmpty() }
-
-        RolloverPlan(
-            sealedBatch = sealedBatch,
-            oldPartialId = partialBatchId,
-            sealedTelemetryTimestamps = sealedTelemetryTimestamps,
-            sealedFixTimestamps = sealedFixTimestamps,
-            sealedCarryoverByPhoneMinute = sealedCarryover,
-            sealedMarkerCount = markers.size,
-            sealedWarnings = LinkedHashMap(warnings),
-            sealedFaultCaptures = faultCaptureStore.snapshotMap(),
-            sealedClosedFaults = faultStore.closedSnapshotMap(),
-            sealedBattery = pendingBattery,
-            sealedOdometer = pendingOdometer,
-        )
     }
 
-    fun commitRollover(plan: RolloverPlan): String = synchronized(lock) {
-        for ((minute, sealedTimestamps) in plan.sealedTelemetryTimestamps) {
-            val bucket = telemetryByPhoneMinute[minute] ?: continue
-            bucket.removeAll { it.capturedAtMs in sealedTimestamps }
-            if (bucket.isEmpty()) telemetryByPhoneMinute.remove(minute)
+    @WorkerThread
+    fun addCarryover(phoneFixesByMinute: Map<Long, List<RideTrackFix>>) {
+        for ((minute, fixes) in phoneFixesByMinute) {
+            carryoverByPhoneMinute[minute] = mergePhoneFixes(carryoverByPhoneMinute[minute].orEmpty(), fixes)
         }
-        for ((minute, sealedFixes) in plan.sealedCarryoverByPhoneMinute) {
-            val existing = carryoverByPhoneMinute[minute].orEmpty()
-            carryoverByPhoneMinute[minute] = (existing + sealedFixes)
-                .distinctBy { it.fixAtMs }
-                .sortedBy { it.fixAtMs }
-        }
-        for ((minute, sealedTimestamps) in plan.sealedFixTimestamps) {
-            val bucket = fixesByPhoneMinute[minute] ?: continue
-            bucket.removeAll { it.fixAtMs in sealedTimestamps }
-            if (bucket.isEmpty()) fixesByPhoneMinute.remove(minute)
-        }
-        pruneInMemoryCarryoverLocked()
-
-        val removeCount = plan.sealedMarkerCount.coerceAtMost(markers.size)
-        if (removeCount > 0) markers.subList(0, removeCount).clear()
-
-        for ((kind, warning) in plan.sealedWarnings) {
-            if (warnings[kind] == warning) warnings.remove(kind)
-        }
-        faultCaptureStore.removeIfMatching(plan.sealedFaultCaptures)
-        faultStore.removeClosedIfMatching(plan.sealedClosedFaults)
-        if (pendingBattery == plan.sealedBattery) pendingBattery = null
-        if (pendingOdometer == plan.sealedOdometer) pendingOdometer = null
-
-        val nextId = newId()
-        onActivePartialCreated(nextId)
-        partialBatchId = nextId
-        writeFailure = null
-        dirty = hasUnsavedWorkingContentLocked()
-        flushGeneration += 1
-        samplesSinceFlush = 0
-        nextId
     }
 
-    fun finish(
-        endMarker: String?,
-        endMarkerMessage: String? = null,
-        freshClockOffsetMs: Long = readClockOffsetMs(),
-    ): FinishPlan = synchronized(lock) {
-        val wasRecording = gate.isRecording
-        val startedAt = recordingStartedAtMs
-        val openFault = faultStore.snapshot().lastOrNull { it.clearedAtMs == null }
-        if (!finished) {
-            finished = true
-            checkWallClockJumpLocked()
-            if (freshClockOffsetMs != activeClockOffsetMs) rebucketLocked(freshClockOffsetMs)
-            val now = wallNowMs()
-            val elapsed = elapsedNowMs().coerceAtLeast(0L)
-            if (wasRecording) {
-                if (endMarker != null) {
-                    appendMarkerLocked(endMarker, endMarkerMessage, null, now, elapsed)
-                }
-                if (endMarker == MARKER_RECORDING_STOP) gate.manualStop() else gate.endBoardSession()
-            } else {
-                gate.endBoardSession()
-            }
+    @WorkerThread
+    fun nextClosedSeal(): RideSealPlan? {
+        val (segment, content) = synchronized(lock) {
+            while (closed.firstOrNull()?.isEmpty == true) batchIds.remove(closed.removeFirst())
+            closed.firstOrNull()?.let { it to it.content() }
+        } ?: return null
+        return plan(segment, content, wholeSegment = true)
+    }
+
+    @WorkerThread
+    fun nextRollover(forceBySize: Boolean): RideSealPlan? {
+        val (segment, all) = synchronized(lock) {
+            if (open.isEmpty) return null
+            open to open.content()
         }
-        val batch = buildBatchLocked(
-            batchId = partialBatchId,
-            telemetryMinutes = telemetryByPhoneMinute.keys,
-            fixMinutes = fixesByPhoneMinute.keys,
-            includeState = true,
-        ).takeIf { it.hasContent() }
-        val finalCarryover = fixesByPhoneMinute.keys.associateWith { minute ->
-            phoneFixesWithCarryoverForMinuteLocked(minute)
-        }.filterValues { it.isNotEmpty() }
-        dirty = false
-        samplesSinceFlush = 0
-        val baseSummary = StandaloneFinishSummary(
-            finalBatchId = null,
-            wasRecording = wasRecording,
-            recordingStartedAtMs = startedAt,
-            openFault = openFault,
-            lastBattery = sessionLastBattery,
-            lastOdometer = sessionLastOdometer,
-            clockOffsetMs = activeClockOffsetMs,
+        val offsetMs = offsetMsOf(segment)
+        val minutes = (all.samples.map { it.capturedAtMs } + all.fixes.map { it.fixAtMs })
+            .mapTo(sortedSetOf()) { phoneMinuteStartMs(it, offsetMs) }
+        if (minutes.isEmpty()) return null
+        val completed = minutes.headSet(minutes.last())
+        val sealed: Set<Long> = when {
+            completed.size >= ROLLOVER_COMPLETED_MINUTES -> completed
+            !forceBySize -> return null
+            else -> completed.ifEmpty { minutes }
+        }
+        val content = all.copy(
+            samples = all.samples.filter { phoneMinuteStartMs(it.capturedAtMs, offsetMs) in sealed },
+            fixes = all.fixes.filter { phoneMinuteStartMs(it.fixAtMs, offsetMs) in sealed },
         )
-        FinishPlan(
-            forcedSeals = pendingForcedSeals.toList(),
-            finalBatch = batch,
-            partialId = partialBatchId,
-            carryoverByPhoneMinute = finalCarryover,
-            baseSummary = baseSummary,
+        return plan(segment, content, wholeSegment = false)
+    }
+
+    @WorkerThread
+    fun partial(): RidePartial? {
+        val (segment, content, generation) = synchronized(lock) {
+            if (!dirty || open.isEmpty) return null
+            Triple(open, open.content(), generation)
+        }
+        return RidePartial(plan(segment, content, wholeSegment = false).batch, generation)
+    }
+
+    @WorkerThread
+    fun withFreshBatchId(plan: RideSealPlan): RideSealPlan {
+        batchIds.remove(plan.segment)
+        return plan(plan.segment, plan.content, plan.wholeSegment)
+    }
+
+    @WorkerThread
+    fun commitSeal(plan: RideSealPlan) {
+        clockFrozen = true
+        batchIds.remove(plan.segment)
+        carryoverByPhoneMinute.putAll(plan.carryoverByPhoneMinute)
+        if (carryoverByPhoneMinute.isNotEmpty()) {
+            carryoverByPhoneMinute.headMap(carryoverByPhoneMinute.lastKey() - CARRYOVER_EXPIRY_MS).clear()
+        }
+        synchronized(lock) {
+            if (plan.wholeSegment) closed.remove(plan.segment) else plan.segment.removeSealed(plan.content)
+            writeFailure = null
+            dirty = !open.isEmpty
+            generation += 1
+        }
+    }
+
+    @WorkerThread
+    fun abandonSeal(plan: RideSealPlan) {
+        batchIds.remove(plan.segment)
+        synchronized(lock) { closed.remove(plan.segment) }
+    }
+
+    @WorkerThread
+    fun finishSummary(seal: RideSealResult): StandaloneFinishSummary {
+        val (ride, offsetMs) = synchronized(lock) { checkNotNull(finishedRide) to offsetMsOf(open) }
+        return StandaloneFinishSummary(
+            seal = seal,
+            recordingIntent = ride.recordingIntent,
+            recordingStartedAtMs = ride.recordingStartedAtMs,
+            openFault = ride.openFault,
+            lastBattery = ride.lastBattery,
+            lastOdometer = ride.lastOdometer,
+            clockOffsetMs = offsetMs,
         )
     }
 
     private fun isActivelyRecordingLocked(): Boolean = gate.isRecording && !storageFull && writeFailure == null
 
-    private fun stateSnapshotLocked(): RecorderStateSnapshot = RecorderStateSnapshot(
-        recording = isActivelyRecordingLocked(),
-        recordingWanted = gate.isRecording,
-        storageFull = storageFull,
-        writeFailure = writeFailure,
-    )
+    private fun resumeOnReadyBoardLocked() {
+        if (gate.boardReady(settings.autoRecording)) startRecordingLocked()
+        if (gate.isRecording) appendMarkerLocked(MARKER_CONNECTED, null, null, wallNowMs())
+    }
+
+    private fun startRecordingLocked() {
+        val now = wallNowMs()
+        gate.started(board.id, now)
+        recordingStartedAtMs = now
+        stoppedByRider = false
+        sampler.reset()
+        lastPersistedAtMs = null
+    }
+
+    private fun countSampleLocked() {
+        markDirtyLocked(immediate = false)
+        samplesSinceFlush += 1
+        if (samplesSinceFlush >= PARTIAL_FLUSH_SAMPLE_THRESHOLD) flushRequested = true
+    }
 
     private fun markDirtyLocked(immediate: Boolean) {
         dirty = true
-        flushGeneration += 1
-        if (immediate) samplesSinceFlush = PARTIAL_FLUSH_SAMPLE_THRESHOLD
+        generation += 1
+        if (immediate) flushRequested = true
     }
 
-    private fun checkWallClockJumpLocked() {
-        val currentAnchor = wallNowMs() - elapsedNowMs()
-        val drift = currentAnchor - batchWallMinusElapsedAnchorMs
-        if (abs(drift) <= MAX_CLOCK_WALL_JUMP_MS) return
-        val nextOffset = readClockOffsetMs()
-        if (hasUnsavedWorkingContentLocked()) {
-            val forced = buildForcedSealLocked()
-            pendingForcedSeals.addLast(forced)
-            for ((minute, fixes) in forced.carryoverByPhoneMinute) {
-                val existing = carryoverByPhoneMinute[minute].orEmpty()
-                carryoverByPhoneMinute[minute] = (existing + fixes)
-                    .distinctBy { it.fixAtMs }
-                    .sortedBy { it.fixAtMs }
-            }
-            telemetryByPhoneMinute.clear()
-            fixesByPhoneMinute.clear()
-            markers.clear()
-            warnings.clear()
-            faultCaptureStore.clear()
-            faultStore.pruneClosedAfterEpochJump()
-            pendingBattery = null
-            pendingOdometer = null
-            val nextId = newId()
-            onActivePartialCreated(nextId)
-            partialBatchId = nextId
-            markDirtyLocked(immediate = true)
+    private fun rememberFrameLocked(atMs: Long) {
+        lastFrameAtMs = atMs
+        lastFrameShiftMs = 0L
+    }
+
+    private fun detectClockJumpLocked() {
+        val wallMinusElapsedMs = wallNowMs() - elapsedNowMs()
+        val driftMs = wallMinusElapsedMs - open.wallMinusElapsedMs
+        if (abs(driftMs) <= MAX_CLOCK_WALL_JUMP_MS) return
+        val openFault = open.openFault
+        closeOpenLocked(nextWallMinusElapsedMs = wallMinusElapsedMs)
+        if (openFault != null) {
+            open.faults[openFault.id] = openFault.copy(
+                occurredAtMs = openFault.occurredAtMs + driftMs,
+                lastObservedAtMs = openFault.lastObservedAtMs + driftMs,
+            )
         }
-        batchWallMinusElapsedAnchorMs = currentAnchor
-        activeClockOffsetMs = nextOffset
+        faultTracker = newFaultTracker()
+        val preRoll = faultCaptureTracker.buffer.snapshot()
+        faultCaptureTracker.clearBuffer()
+        preRoll.forEach { faultCaptureTracker.recordSample(it.copy(capturedAtMs = it.capturedAtMs + driftMs)) }
+        sessionLastBattery = sessionLastBattery?.let { it.copy(at = it.at + driftMs) }
+        sessionLastOdometer = sessionLastOdometer?.let { it.copy(at = it.at + driftMs) }
+        recordingStartedAtMs = recordingStartedAtMs?.plus(driftMs)
+        lastFrameShiftMs += driftMs
+        sampler.reset()
+        lastPersistedAtMs = lastPersistedAtMs?.plus(driftMs)?.also { sampler.admit(it, force = true) }
+        dirty = !open.isEmpty
+        generation += 1
+        flushRequested = true
     }
 
-    private fun buildForcedSealLocked(): ForcedSealPlan {
-        val sealedBatch = buildBatchLocked(
-            batchId = partialBatchId,
-            telemetryMinutes = telemetryByPhoneMinute.keys,
-            fixMinutes = fixesByPhoneMinute.keys,
-            includeState = true,
-        )
-        val carryover = fixesByPhoneMinute.keys.associateWith { minute ->
-            phoneFixesWithCarryoverForMinuteLocked(minute)
-        }.filterValues { it.isNotEmpty() }
-        return ForcedSealPlan(
-            sealedBatch = sealedBatch,
-            oldPartialId = partialBatchId,
-            carryoverByPhoneMinute = carryover,
-        )
+    private fun closeOpenLocked(nextWallMinusElapsedMs: Long) {
+        if (!open.isEmpty) closed.addLast(open)
+        open = RideSegment(nextWallMinusElapsedMs)
     }
 
-    private fun rebucketLocked(newOffsetMs: Long) {
-        val allSamples = telemetryByPhoneMinute.values.flatten()
-        telemetryByPhoneMinute.clear()
-        for (sample in allSamples) {
-            val minute = phoneMinuteStartMs(sample.capturedAtMs, newOffsetMs)
-            telemetryByPhoneMinute.getOrPut(minute) { mutableListOf() }.add(sample)
-        }
-        val allFixes = fixesByPhoneMinute.values.flatten()
-        fixesByPhoneMinute.clear()
-        for (fix in allFixes) {
-            val minute = phoneMinuteStartMs(fix.fixAtMs, newOffsetMs)
-            fixesByPhoneMinute.getOrPut(minute) { mutableListOf() }.add(fix)
-        }
-        activeClockOffsetMs = newOffsetMs
-        if (hasUnsavedWorkingContentLocked()) markDirtyLocked(immediate = false)
+    private fun newFaultTracker() = VescFaultOccurrenceTracker(
+        store = OpenSegmentFaults(),
+        now = { faultClockMs },
+        newId = newId,
+    ).apply {
+        collectionEnabled = settings.vescFaultCollectionEnabled
+        onOccurrenceOpened = { faultCaptureTracker.capturePast(it.id, it.boardId, it.occurredAtMs) }
     }
-
-    private fun pruneInMemoryCarryoverLocked() {
-        val latestMinute = listOfNotNull(
-            telemetryByPhoneMinute.keys.maxOrNull(),
-            fixesByPhoneMinute.keys.maxOrNull(),
-        ).maxOrNull() ?: return
-        val cutoff = latestMinute - CARRYOVER_EXPIRY_MS
-        val iterator = carryoverByPhoneMinute.entries.iterator()
-        while (iterator.hasNext()) {
-            if (iterator.next().key < cutoff) iterator.remove()
-        }
-    }
-
-    private fun hasUnsavedWorkingContentLocked(): Boolean =
-        telemetryByPhoneMinute.isNotEmpty() ||
-            fixesByPhoneMinute.isNotEmpty() ||
-            markers.isNotEmpty() ||
-            warnings.isNotEmpty() ||
-            faultCaptureStore.snapshot().isNotEmpty() ||
-            faultStore.snapshot().isNotEmpty() ||
-            pendingBattery != null ||
-            pendingOdometer != null
 
     private fun updateBatteryLocked(battery: StandaloneLastBattery) {
-        val existingSession = sessionLastBattery
-        if (existingSession == null || battery.at >= existingSession.at) {
-            sessionLastBattery = battery
-        }
-        val existingPending = pendingBattery
-        if (existingPending == null || battery.at >= existingPending.at) {
-            pendingBattery = battery
-            markDirtyLocked(immediate = false)
-        }
+        if (battery.at < (sessionLastBattery?.at ?: battery.at)) return
+        sessionLastBattery = battery
+        open.lastBattery = battery
+        markDirtyLocked(immediate = false)
     }
 
     private fun updateOdometerLocked(meters: Double, atMs: Long) {
-        if (!meters.isFinite() || meters < 0.0) return
-        val next = StandaloneLastOdometer(meters, atMs)
-        val existingSession = sessionLastOdometer
-        if (existingSession == null || atMs >= existingSession.at) {
-            sessionLastOdometer = next
-        }
-        val existingPending = pendingOdometer
-        if (existingPending == null || atMs >= existingPending.at) {
-            pendingOdometer = next
-            markDirtyLocked(immediate = false)
-        }
+        if (!meters.isFinite() || meters < 0.0 || atMs < (sessionLastOdometer?.at ?: atMs)) return
+        val odometer = StandaloneLastOdometer(meters, atMs)
+        sessionLastOdometer = odometer
+        open.lastOdometer = odometer
+        markDirtyLocked(immediate = false)
     }
 
-    private fun appendMarkerLocked(
-        type: String,
-        message: String?,
-        gapMs: Long?,
-        occurredAtMs: Long,
-        elapsedRealtimeMs: Long,
-    ) {
-        markers.add(
+    private fun appendMarkerLocked(type: String, message: String?, gapMs: Long?, occurredAtMs: Long) {
+        open.markers.add(
             StandaloneRideMarker(
                 occurredAtMs = occurredAtMs,
-                elapsedRealtimeMs = elapsedRealtimeMs.coerceAtLeast(0L),
+                elapsedRealtimeMs = elapsedNowMs().coerceAtLeast(0L),
                 type = type,
                 message = message,
                 gapMs = gapMs,
@@ -799,72 +645,74 @@ internal class StandaloneRideRecorderCore(
         markDirtyLocked(immediate = false)
     }
 
-    private fun phoneFixesWithCarryoverForMinuteLocked(phoneMinuteMs: Long): List<RideTrackFix> {
-        val carryover = carryoverByPhoneMinute[phoneMinuteMs].orEmpty()
-        val current = fixesByPhoneMinute[phoneMinuteMs].orEmpty()
-            .map { it.copy(fixAtMs = it.fixAtMs + activeClockOffsetMs) }
-        return (carryover + current)
-            .distinctBy { it.fixAtMs }
-            .sortedBy { it.fixAtMs }
+    private fun currentWallMinusElapsedMs(): Long {
+        val currentMs = wallNowMs() - elapsedNowMs()
+        val segmentMs = synchronized(lock) { open.wallMinusElapsedMs }
+        return if (abs(currentMs - segmentMs) <= MAX_CLOCK_WALL_JUMP_MS) segmentMs else currentMs
     }
 
-    private fun buildBatchLocked(
-        batchId: String,
-        telemetryMinutes: Collection<Long>,
-        fixMinutes: Collection<Long>,
-        includeState: Boolean,
-    ): StandaloneRideBatch {
-        val telemetrySamples = telemetryMinutes.flatMap { telemetryByPhoneMinute[it].orEmpty() }
-            .distinctBy { it.capturedAtMs }
-            .sortedBy { it.capturedAtMs }
-        val telemetryChunks = telemetrySamples
-            .groupBy { floorMinuteStartMs(it.capturedAtMs) }
-            .entries
-            .sortedBy { it.key }
-            .map { (minute, list) ->
-                StandaloneMinuteChunk(
-                    minuteStartMs = minute,
-                    codecVersion = TelemetryChunkCodec.VERSION,
-                    payload = TelemetryChunkCodec.encode(list),
-                )
-            }
+    private fun offsetMsOf(segment: RideSegment): Long = phoneMinusElapsedMs - segment.wallMinusElapsedMs
 
-        val rideTrackFixes = fixMinutes.flatMap { phoneMinute ->
-            val raw = fixesByPhoneMinute[phoneMinute].orEmpty()
-            val carryoverAsRaw = carryoverByPhoneMinute[phoneMinute].orEmpty().mapNotNull { phoneFix ->
-                val shifted = phoneFix.fixAtMs - activeClockOffsetMs
-                if (shifted < 0L) null else phoneFix.copy(fixAtMs = shifted)
-            }
-            carryoverAsRaw + raw
-        }
-            .distinctBy { it.fixAtMs }
-            .sortedBy { it.fixAtMs }
-        val rideTrackChunks = rideTrackFixes
+    private fun plan(segment: RideSegment, content: RideContent, wholeSegment: Boolean): RideSealPlan {
+        val offsetMs = offsetMsOf(segment)
+        val wholeMinutes = content.fixes
+            .map { it.copy(fixAtMs = it.fixAtMs + offsetMs) }
             .groupBy { floorMinuteStartMs(it.fixAtMs) }
-            .entries
-            .sortedBy { it.key }
-            .map { (minute, list) ->
-                StandaloneMinuteChunk(
-                    minuteStartMs = minute,
-                    codecVersion = RideTrackChunkCodec.VERSION,
-                    payload = RideTrackChunkCodec.encode(list),
-                )
-            }
-
-        return StandaloneRideBatch(
-            batchId = batchId,
+            .mapValues { (minute, fixes) -> mergePhoneFixes(carryoverByPhoneMinute[minute].orEmpty(), fixes) }
+        val batch = StandaloneRideBatch(
+            batchId = batchIds.getOrPut(segment, newId),
             boardId = board.id,
             controllerId = board.controllerId,
-            clockOffsetMs = activeClockOffsetMs,
-            telemetryChunks = telemetryChunks,
-            rideTrackChunks = rideTrackChunks,
-            markers = if (includeState) markers.toList() else emptyList(),
-            faultOccurrences = if (includeState) faultStore.snapshot() else emptyList(),
-            faultCaptures = if (includeState) faultCaptureStore.snapshot() else emptyList(),
-            boardWarnings = if (includeState) warnings.values.toList() else emptyList(),
-            lastBattery = if (includeState) pendingBattery else null,
-            lastOdometer = if (includeState) pendingOdometer else null,
+            clockOffsetMs = offsetMs,
+            telemetryChunks = content.samples
+                .distinctBy { it.capturedAtMs }
+                .sortedBy { it.capturedAtMs }
+                .toMinuteChunks({ it.capturedAtMs }, TelemetryChunkCodec.VERSION, TelemetryChunkCodec::encode),
+            rideTrackChunks = wholeMinutes.values.flatten()
+                .map { it.copy(fixAtMs = it.fixAtMs - offsetMs) }
+                .filter { it.fixAtMs >= 0L }
+                .sortedBy { it.fixAtMs }
+                .toMinuteChunks({ it.fixAtMs }, RideTrackChunkCodec.VERSION, RideTrackChunkCodec::encode),
+            markers = content.markers,
+            faultOccurrences = content.faults.values.toList(),
+            faultCaptures = content.captures.values.toList(),
+            boardWarnings = content.warnings.values.toList(),
+            lastBattery = content.lastBattery,
+            lastOdometer = content.lastOdometer,
         )
+        return RideSealPlan(segment, batch, wholeMinutes, content, wholeSegment)
+    }
+
+    private fun mergePhoneFixes(earlier: List<RideTrackFix>, later: List<RideTrackFix>): List<RideTrackFix> =
+        (earlier + later).distinctBy { it.fixAtMs }.sortedBy { it.fixAtMs }
+
+    private fun <T> List<T>.toMinuteChunks(
+        atMs: (T) -> Long,
+        codecVersion: Int,
+        encode: (List<T>) -> ByteArray,
+    ): List<StandaloneMinuteChunk> = groupBy { floorMinuteStartMs(atMs(it)) }
+        .map { (minute, items) -> StandaloneMinuteChunk(minute, codecVersion, encode(items)) }
+
+    private inner class OpenSegmentFaults : VescFaultStore, VescFaultCaptureStore {
+        override suspend fun getForBoard(boardId: String) = open.faults.values.filter { it.boardId == boardId }
+        override suspend fun getAll() = open.faults.values.toList()
+        override suspend fun openLive(boardId: String) = open.openFault
+
+        override suspend fun upsert(occurrence: VescFaultOccurrence) {
+            open.faults[occurrence.id] = occurrence
+        }
+
+        override suspend fun setDismissed(id: String, dismissed: Boolean): Boolean {
+            open.faults[id] = open.faults[id]?.copy(dismissed = dismissed) ?: return false
+            return true
+        }
+
+        override suspend fun saveCapture(capture: VescFaultCapture, samples: List<VescFaultCaptureSample>) {
+            open.captures[capture.occurrenceId] = StandaloneFaultCapture(capture, samples)
+        }
+
+        override suspend fun getCapture(occurrenceId: String) = open.captures[occurrenceId]?.capture
+        override suspend fun getSamples(occurrenceId: String) = open.captures[occurrenceId]?.samples.orEmpty()
     }
 }
 
@@ -873,7 +721,7 @@ internal class StandaloneRideRecorderCore(
  */
 internal class StandaloneRideRecorder(
     private val board: StandaloneBoard,
-    private val settings: StandaloneSettings,
+    settings: StandaloneSettings,
     private val readClockOffsetMs: () -> Long,
     private val store: StandaloneBatchStore,
     private val onQueueChanged: (StandaloneQueueSnapshot) -> Unit,
@@ -882,374 +730,273 @@ internal class StandaloneRideRecorder(
     initiallyFull: Boolean = false,
     private val softBatchBytes: Int = ROLLOVER_SOFT_BATCH_BYTES,
     private val wallNowMs: () -> Long = System::currentTimeMillis,
-    private val elapsedNowMs: () -> Long = SystemClock::elapsedRealtime,
+    elapsedNowMs: () -> Long = SystemClock::elapsedRealtime,
+    private val onDiagnostic: (String, Boolean) -> Unit = { text, warn ->
+        WatchDiagnostics.post { recordStandalone(text, warn) }
+    },
 ) {
     private val worker = Executors.newSingleThreadScheduledExecutor { Thread(it, "vescape-wear-recorder") }
-    private val immediateFlushScheduled = AtomicBoolean(false)
-    private val core = StandaloneRideRecorderCore(
-        board = board,
-        settings = settings,
-        readClockOffsetMs = readClockOffsetMs,
-        wallNowMs = wallNowMs,
-        elapsedNowMs = elapsedNowMs,
-        onActivePartialCreated = { id -> store.registerActivePartial(id) },
-    ).apply { if (initiallyFull) markStorageFull(true) }
-    private var flushTimer: ScheduledFuture<*>? = null
-    private var lastStorageLevel = if (initiallyFull) StandaloneStorageLevel.FULL else StandaloneStorageLevel.NORMAL
+    private val flushQueued = AtomicBoolean(false)
+    private val core = StandaloneRideRecorderCore(board, settings, readClockOffsetMs, wallNowMs, elapsedNowMs)
+        .apply { markStorageFull(initiallyFull) }
+    private val livePartialIds = HashSet<String>()
+    private val finished = CountDownLatch(1)
+    private var finishing = false
+    private var lastSealedBatchId: String? = null
+    private var lastStorageLevel = StandaloneStorageLevel.NORMAL
     @Volatile private var lastPublishedState: RecorderStateSnapshot = core.stateSnapshot
-    @Volatile private var finishFuture: Future<StandaloneFinishSummary>? = null
-    private val finishLock = Any()
 
     init {
-        worker.execute {
-            store.recoverPartials()
-            val initialCarryover = HashMap<Long, List<RideTrackFix>>()
-            val offset = readClockOffsetMs()
-            val currentPhoneMinute = phoneMinuteStartMs(wallNowMs(), offset)
-            for (minute in listOf(currentPhoneMinute - 60_000L, currentPhoneMinute)) {
-                val fixes = store.carryoverPhoneFixesFor(board.id, minute)
-                if (fixes.isNotEmpty()) initialCarryover[minute] = fixes
-            }
-            core.applyInitialCarryoverPhoneFixes(initialCarryover)
-            val initialSnap = store.snapshot()
-            lastStorageLevel = initialSnap.storageLevel
-            val nextState = core.markStorageFull(initialSnap.storageLevel == StandaloneStorageLevel.FULL)
-            onQueueChanged(initialSnap)
-            emitStateIfChanged(nextState)
-            if (initialSnap.storageLevel != StandaloneStorageLevel.NORMAL) {
-                logStorageLevel(initialSnap.storageLevel)
-            }
-        }
-        flushTimer = worker.scheduleWithFixedDelay(
-            { flushWorker() },
-            PARTIAL_FLUSH_INTERVAL_MS,
-            PARTIAL_FLUSH_INTERVAL_MS,
-            TimeUnit.MILLISECONDS,
-        )
+        worker.execute { guarded("ride recorder start", ::start) }
     }
+
+    private val flushTimer = worker.scheduleWithFixedDelay(
+        { guarded("ride flush", ::flush) },
+        PARTIAL_FLUSH_INTERVAL_MS,
+        PARTIAL_FLUSH_INTERVAL_MS,
+        TimeUnit.MILLISECONDS,
+    )
 
     @get:MainThread
     val stateSnapshot: RecorderStateSnapshot get() = core.stateSnapshot
 
-    @get:MainThread
-    val isRecording: Boolean get() = core.isRecording
-
-    @get:MainThread
-    val isRecordingWanted: Boolean get() = core.isRecordingWanted
-
-    @get:MainThread
-    val isStorageFull: Boolean get() = core.isStorageFull
-
-    @get:MainThread
-    val activePartialId: String get() = core.activePartialId
+    @MainThread
+    fun onBoardReady(): Boolean = core.onBoardReady().also { afterEvent() }
 
     @MainThread
-    fun onQueueSnapshotChanged(snapshot: StandaloneQueueSnapshot) {
-        val nextFull = snapshot.storageLevel == StandaloneStorageLevel.FULL
-        val state = core.markStorageFull(nextFull)
-        lastStorageLevel = snapshot.storageLevel
-        emitStateIfChanged(state)
-    }
-
-    @MainThread
-    fun onBoardReady(): Boolean {
-        val recording = core.onBoardReady()
-        emitStateIfChanged(core.stateSnapshot)
-        scheduleFlushIfNeeded()
-        return recording
-    }
-
-    @MainThread
-    fun setRecordingEnabled(enabled: Boolean): Boolean {
-        val recording = core.setRecordingEnabled(enabled)
-        emitStateIfChanged(core.stateSnapshot)
-        triggerImmediateFlush()
-        return recording
-    }
+    fun setRecordingEnabled(enabled: Boolean): Boolean = core.setRecordingEnabled(enabled).also { afterEvent() }
 
     @MainThread
     fun onTelemetry(frame: RefloatTelemetry, batteryPercent: Double?, idlePaused: Boolean) {
         core.onTelemetry(frame, batteryPercent, idlePaused)
-        if (core.needsImmediateFlush) triggerImmediateFlush()
+        afterEvent()
     }
 
     @MainThread
     fun onGpsFix(snapshot: LocationSnapshot, idlePaused: Boolean) {
         core.onGpsFix(snapshot, idlePaused)
-        if (core.needsImmediateFlush) triggerImmediateFlush()
+        afterEvent()
     }
 
     @MainThread
     fun onFaultObserved(faultCode: Int?, atMs: Long) {
-        if (core.onFaultObserved(faultCode, atMs)) {
-            triggerImmediateFlush()
-        }
+        core.onFaultObserved(faultCode, atMs)
+        afterEvent()
     }
 
     @MainThread
     fun onBoardWarning(kind: BoardWarningKind, severity: BoardWarningSeverity, payloadJson: String) {
         core.onBoardWarning(kind, severity, payloadJson)
-        triggerImmediateFlush()
+        afterEvent()
     }
 
     @MainThread
-    fun onOdometer(meters: Double) {
-        core.onOdometer(meters)
-    }
+    fun onOdometer(meters: Double) = core.onOdometer(meters)
 
     @MainThread
     fun onIdlePauseChanged(paused: Boolean) {
         core.onIdlePauseChanged(paused)
-        if (paused) triggerImmediateFlush()
+        afterEvent()
     }
 
     @MainThread
     fun onConnectionLost(lastTelemetryAtMs: Long?, reason: String) {
         core.onConnectionLost(lastTelemetryAtMs, reason)
-        triggerImmediateFlush()
+        afterEvent()
     }
 
     @MainThread
     fun onError(message: String) {
         core.onError(message)
-        triggerImmediateFlush()
+        afterEvent()
     }
 
     @MainThread
-    fun finishAsync(
-        endMarker: String?,
-        endMarkerMessage: String? = null,
-        onFinished: (StandaloneFinishSummary) -> Unit = {},
-    ): Future<StandaloneFinishSummary> {
-        synchronized(finishLock) {
-            finishFuture?.let { existing -> return existing }
-            flushTimer?.cancel(false)
-            flushTimer = null
-            val plan = core.finish(endMarker, endMarkerMessage, readClockOffsetMs())
-            emitStateIfChanged(core.stateSnapshot)
-            val future = worker.submit<StandaloneFinishSummary> {
-                val summary = sealFinalWorker(plan)
+    fun finishAsync(endMarker: String?, onFinished: (StandaloneFinishSummary) -> Unit) {
+        check(!finishing) { "Ride recorder already finished" }
+        finishing = true
+        flushTimer.cancel(false)
+        core.finish(endMarker)
+        worker.execute {
+            var seal: RideSealResult = RideSealResult.Failed("Ride save did not complete")
+            try {
+                seal = sealRemaining()
+            } catch (error: RuntimeException) {
+                seal = RideSealResult.Failed(describe(error))
+                onDiagnostic("ride save failed: ${describe(error)}", true)
+            } finally {
+                livePartialIds.forEach(store::unregisterActivePartial)
                 worker.shutdown()
-                onFinished(summary)
-                summary
+                onFinished(core.finishSummary(seal))
+                finished.countDown()
             }
-            finishFuture = future
-            return future
         }
     }
+
+    @AnyThread
+    fun awaitFinished(timeoutMs: Long): Boolean = finished.await(timeoutMs, TimeUnit.MILLISECONDS)
 
     @MainThread
-    fun finishBlocking(
-        endMarker: String?,
-        endMarkerMessage: String? = null,
-        timeoutMs: Long = DESTROY_SEAL_TIMEOUT_MS,
-    ): StandaloneFinishSummary {
-        val fallback = core.stateSnapshot
-        val future = finishAsync(endMarker, endMarkerMessage)
-        return awaitFinish(timeoutMs) ?: StandaloneFinishSummary(
-            finalBatchId = null,
-            wasRecording = fallback.recordingWanted,
-            recordingStartedAtMs = null,
-            openFault = null,
-            lastBattery = null,
-            lastOdometer = null,
-            clockOffsetMs = core.clockOffsetMs,
-        )
-    }
-
-    @AnyThread
-    fun awaitFinish(timeoutMs: Long = DESTROY_SEAL_TIMEOUT_MS): StandaloneFinishSummary? {
-        val future = synchronized(finishLock) { finishFuture } ?: return null
-        return try {
-            future.get(timeoutMs, TimeUnit.MILLISECONDS)
-        } catch (error: Exception) {
-            WatchDiagnostics.post { recordStandaloneFailure("recorder seal", error) }
-            null
-        }
-    }
-
-    @AnyThread
-    private fun scheduleFlushIfNeeded() {
-        if (core.needsImmediateFlush) triggerImmediateFlush()
-    }
-
-    @AnyThread
-    private fun triggerImmediateFlush() {
-        if (worker.isShutdown) return
-        if (!immediateFlushScheduled.compareAndSet(false, true)) return
-        try {
-            worker.execute {
-                immediateFlushScheduled.set(false)
-                flushWorker()
-            }
-        } catch (error: RuntimeException) {
-            immediateFlushScheduled.set(false)
-            WatchDiagnostics.post { recordStandaloneFailure("recorder flush schedule", error) }
+    private fun afterEvent() {
+        emitStateIfChanged()
+        if (finishing || !core.needsImmediateFlush || !flushQueued.compareAndSet(false, true)) return
+        worker.execute {
+            flushQueued.set(false)
+            guarded("ride flush", ::flush)
         }
     }
 
     @WorkerThread
-    private fun flushWorker() {
+    private fun guarded(step: String, block: () -> Unit) {
+        try {
+            block()
+        } catch (error: RuntimeException) {
+            onDiagnostic("$step failed: ${describe(error)}", true)
+            core.markWriteFailed(describe(error))
+            emitStateIfChanged()
+        }
+    }
+
+    private fun describe(error: Throwable): String = error.message ?: error.javaClass.simpleName
+
+    @WorkerThread
+    private fun start() {
+        store.recoverPartials()
+        core.refreshClock()
+        val currentMinuteMs = phoneMinuteStartMs(wallNowMs(), readClockOffsetMs())
+        core.addCarryover(
+            listOf(currentMinuteMs - 60_000L, currentMinuteMs)
+                .associateWith { store.carryoverPhoneFixesFor(board.id, it) }
+                .filterValues { it.isNotEmpty() },
+        )
+        publishQueueState()
+    }
+
+    @WorkerThread
+    private fun flush() {
+        core.beginFlush()
+        core.refreshClock()
         while (true) {
-            val forced = core.peekForcedSeal() ?: break
-            val sealed = store.sealBatch(
-                batch = forced.sealedBatch,
-                deletePartialId = forced.oldPartialId,
-                carryoverByPhoneMinute = forced.carryoverByPhoneMinute,
-            )
-            if (sealed == null) {
-                val state = core.markWriteFailed("Could not save ride batch")
-                emitStateIfChanged(state)
-                publishQueueState()
-                return
+            val plan = core.nextClosedSeal() ?: core.nextRollover(forceBySize = false) ?: break
+            if (sealReporting(plan) !is BatchSealResult.Sealed) return
+        }
+        var partial = core.partial()
+        if (partial != null && StandaloneRideBatchCodec.encode(partial.batch).size >= softBatchBytes) {
+            val plan = core.nextRollover(forceBySize = true)
+            if (plan != null && sealReporting(plan) !is BatchSealResult.Sealed) return
+            partial = core.partial()
+        }
+        if (partial != null) {
+            writePartial(partial)
+            publishQueueState()
+        } else if (core.stateSnapshot.storageFull) {
+            publishQueueState()
+        }
+    }
+
+    @WorkerThread
+    private fun writePartial(partial: RidePartial) {
+        val batchId = partial.batch.batchId
+        if (livePartialIds.add(batchId)) store.registerActivePartial(batchId)
+        when (val outcome = store.writePartial(partial.batch)) {
+            PartialWriteResult.Written -> {
+                if (core.stateSnapshot.writeFailure != null) onDiagnostic("ride storage write recovered", false)
+                core.markPartialWritten(partial)
             }
-            core.commitForcedSeal(forced)
-            store.unregisterActivePartial(forced.oldPartialId)
-            emitStateIfChanged(core.stateSnapshot)
+            PartialWriteResult.CapReached -> Unit
+            is PartialWriteResult.Failed -> reportWriteFailure(describe(outcome.error))
+        }
+    }
+
+    @WorkerThread
+    private fun sealReporting(plan: RideSealPlan): BatchSealResult {
+        val result = seal(plan)
+        if (result is BatchSealResult.Failed) {
+            reportWriteFailure(result.reason)
+            publishQueueState()
+        }
+        return result
+    }
+
+    @WorkerThread
+    private fun seal(first: RideSealPlan): BatchSealResult {
+        val partialId = first.batch.batchId
+        var plan = first
+        var result = store.sealBatch(plan.batch, partialId, plan.carryoverByPhoneMinute)
+        if (result == BatchSealResult.IdInUse) {
+            plan = core.withFreshBatchId(first)
+            result = store.sealBatch(plan.batch, partialId, plan.carryoverByPhoneMinute)
+        }
+        if (result is BatchSealResult.Sealed) {
+            core.commitSeal(plan)
+            lastSealedBatchId = result.record.batchId
+            livePartialIds.remove(partialId)
+            store.unregisterActivePartial(partialId)
             publishQueueState()
             onBatchSealed()
         }
-
-        if (tryRolloverLocked(forceBySize = false)) return
-
-        val partial = core.snapshotPartialForFlush(readClockOffsetMs()) ?: return
-        val encodedSize = StandaloneRideBatchCodec.encode(partial.batch).size
-        if (encodedSize >= softBatchBytes) {
-            if (tryRolloverLocked(forceBySize = true)) return
-        }
-        val outcome = store.writePartial(partial.batch)
-        handlePartialWriteOutcome(outcome, partial.generation)
-        publishQueueState()
+        return result
     }
 
     @WorkerThread
-    private fun tryRolloverLocked(forceBySize: Boolean): Boolean {
-        val rollover = core.planRolloverIfDue(readClockOffsetMs(), forceBySize = forceBySize) ?: return false
-        val sealed = store.sealBatch(
-            batch = rollover.sealedBatch,
-            deletePartialId = rollover.oldPartialId,
-            carryoverByPhoneMinute = rollover.sealedCarryoverByPhoneMinute,
-        )
-        if (sealed == null) {
-            val state = core.markWriteFailed("Could not seal ride batch")
-            emitStateIfChanged(state)
-            publishQueueState()
-            return true
-        }
-        core.commitRollover(rollover)
-        store.unregisterActivePartial(rollover.oldPartialId)
-        emitStateIfChanged(core.stateSnapshot)
-
-        core.snapshotPartialForFlush(readClockOffsetMs())?.let { remaining ->
-            val writeOutcome = store.writePartial(remaining.batch)
-            handlePartialWriteOutcome(writeOutcome, remaining.generation)
+    private fun sealRemaining(): RideSealResult {
+        core.refreshClock()
+        var failure: String? = null
+        while (true) {
+            var plan = core.nextClosedSeal() ?: break
+            var result = sealForFinish(plan)
+            var attempts = 1
+            while (result !is BatchSealResult.Sealed && attempts < FINAL_SEAL_ATTEMPTS) {
+                Thread.sleep(FINAL_SEAL_RETRY_MS)
+                plan = checkNotNull(core.nextClosedSeal())
+                result = sealForFinish(plan)
+                attempts += 1
+            }
+            if (result is BatchSealResult.Sealed) continue
+            failure = failure ?: (result as? BatchSealResult.Failed)?.reason ?: "Batch id in use"
+            val kept = store.writePartial(plan.batch, ignoreCap = true) == PartialWriteResult.Written
+            onDiagnostic("ride save failed${if (kept) ", will recover" else ""}: $failure", true)
+            core.abandonSeal(plan)
         }
         publishQueueState()
-        onBatchSealed()
-        return true
+        failure?.let { return RideSealResult.Failed(it) }
+        return lastSealedBatchId?.let(RideSealResult::Sealed) ?: RideSealResult.NothingToSeal
     }
 
     @WorkerThread
-    private fun sealFinalWorker(plan: FinishPlan): StandaloneFinishSummary {
-        var sealedAny = false
-        var lastSealedId: String? = null
-        for (forced in plan.forcedSeals) {
-            val sealed = store.sealBatch(
-                batch = forced.sealedBatch,
-                deletePartialId = forced.oldPartialId,
-                carryoverByPhoneMinute = forced.carryoverByPhoneMinute,
-            )
-            if (sealed != null) {
-                core.commitForcedSeal(forced)
-                store.unregisterActivePartial(forced.oldPartialId)
-                sealedAny = true
-                lastSealedId = sealed.batchId
-            }
-        }
-        val batch = plan.finalBatch
-        val finalSealedId = if (batch != null) {
-            val sealed = store.sealBatch(
-                batch = batch,
-                deletePartialId = plan.partialId,
-                carryoverByPhoneMinute = plan.carryoverByPhoneMinute,
-            )
-            if (sealed != null) {
-                sealedAny = true
-                store.unregisterActivePartial(plan.partialId)
-                sealed.batchId
-            } else {
-                store.unregisterActivePartial(plan.partialId)
-                null
-            }
-        } else {
-            store.deletePartial(plan.partialId)
-            store.unregisterActivePartial(plan.partialId)
-            lastSealedId
-        }
-        publishQueueState()
-        if (sealedAny) onBatchSealed()
-        return plan.baseSummary.copy(finalBatchId = finalSealedId)
+    private fun sealForFinish(plan: RideSealPlan): BatchSealResult = try {
+        seal(plan)
+    } catch (error: RuntimeException) {
+        onDiagnostic("ride save attempt failed: ${describe(error)}", true)
+        BatchSealResult.Failed(describe(error))
     }
 
     @WorkerThread
-    private fun handlePartialWriteOutcome(outcome: PartialWriteResult, generation: Long) {
-        when (outcome) {
-            is PartialWriteResult.Written -> {
-                val hadFailure = core.writeFailureReason != null
-                core.markPartialFlushed(generation)
-                val state = core.markStorageFull(outcome.storageLevel == StandaloneStorageLevel.FULL)
-                if (hadFailure) {
-                    WatchDiagnostics.post { recordStandalone("ride storage write recovered", warn = false) }
-                }
-                emitStateIfChanged(state)
-                reportStorageLevelChange(outcome.storageLevel)
-            }
-            PartialWriteResult.CapReached -> {
-                val state = core.markStorageFull(true)
-                emitStateIfChanged(state)
-                reportStorageLevelChange(StandaloneStorageLevel.FULL)
-            }
-            is PartialWriteResult.Failed -> {
-                val reason = outcome.error.message ?: "Storage write failed"
-                val hadFailure = core.writeFailureReason != null
-                val state = core.markWriteFailed(reason)
-                emitStateIfChanged(state)
-                if (!hadFailure) {
-                    WatchDiagnostics.post { recordStandalone("recording write failed, retrying: $reason", warn = true) }
-                }
-            }
-        }
-    }
-
-    @WorkerThread
-    private fun reportStorageLevelChange(level: StandaloneStorageLevel) {
-        if (level == lastStorageLevel) return
-        lastStorageLevel = level
-        if (level != StandaloneStorageLevel.NORMAL) {
-            logStorageLevel(level)
-        }
-    }
-
-    @WorkerThread
-    private fun logStorageLevel(level: StandaloneStorageLevel) {
-        val label = if (level == StandaloneStorageLevel.FULL) {
-            "ride storage full (50 MB cap), sync with phone"
-        } else {
-            "ride storage almost full, sync with phone"
-        }
-        WatchDiagnostics.post { recordStandalone(label, warn = true) }
+    private fun reportWriteFailure(reason: String) {
+        if (core.stateSnapshot.writeFailure == null) onDiagnostic("recording write failed, retrying: $reason", true)
+        core.markWriteFailed(reason)
+        emitStateIfChanged()
     }
 
     @WorkerThread
     private fun publishQueueState() {
-        val snap = store.snapshot()
-        val state = core.markStorageFull(snap.storageLevel == StandaloneStorageLevel.FULL)
-        onQueueChanged(snap)
-        emitStateIfChanged(state)
+        val snapshot = store.snapshot()
+        core.markStorageFull(snapshot.storageLevel == StandaloneStorageLevel.FULL)
+        if (snapshot.storageLevel != lastStorageLevel) {
+            lastStorageLevel = snapshot.storageLevel
+            when (snapshot.storageLevel) {
+                StandaloneStorageLevel.FULL -> onDiagnostic("ride storage full (50 MB cap), sync with phone", true)
+                StandaloneStorageLevel.NEAR_FULL -> onDiagnostic("ride storage almost full, sync with phone", true)
+                StandaloneStorageLevel.NORMAL -> Unit
+            }
+        }
+        onQueueChanged(snapshot)
+        emitStateIfChanged()
     }
 
     @AnyThread
-    private fun emitStateIfChanged(next: RecorderStateSnapshot) {
+    private fun emitStateIfChanged() {
+        val next = core.stateSnapshot
         if (next == lastPublishedState) return
         lastPublishedState = next
         onRecorderStateChanged(next)

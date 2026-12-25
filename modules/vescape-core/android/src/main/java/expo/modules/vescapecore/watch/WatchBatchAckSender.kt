@@ -136,9 +136,6 @@ internal class PendingBatchAckStore(
   @WorkerThread
   fun allEntries(): List<PendingBatchAckEntry> = synchronized(lock) { readStateLocked().pending.values.toList() }
 
-  @WorkerThread
-  fun all(): List<BatchAck> = synchronized(lock) { readStateLocked().pending.values.map { it.ack } }
-
   private fun trimRoutesLocked(routes: LinkedHashMap<String, String>) {
     while (routes.size > maxEntries) {
       val oldest = routes.keys.firstOrNull() ?: break
@@ -160,26 +157,6 @@ internal class PendingBatchAckStore(
     }
     val raw = String(bytes, StandardCharsets.UTF_8).trim()
     if (raw.isEmpty()) return AckStoreState(pending, routes)
-    if (raw.startsWith("[")) {
-      val array = try {
-        JSONArray(raw)
-      } catch (error: JSONException) {
-        onError("watch_pending_acks_corrupt", error)
-        return AckStoreState(pending, routes)
-      }
-      for (i in 0 until array.length()) {
-        val item = array.optString(i, "")
-        if (item.isEmpty()) continue
-        val ack = try {
-          StandaloneMessageCodec.decodeBatchAck(item.toByteArray(StandardCharsets.UTF_8))
-        } catch (error: StandaloneWireException) {
-          onError("watch_pending_ack_decode_failed", error)
-          continue
-        }
-        pending[ack.batchId] = PendingBatchAckEntry(ack = ack, targetNodeId = null)
-      }
-      return AckStoreState(pending, routes)
-    }
     val root = try {
       JSONObject(raw)
     } catch (error: JSONException) {

@@ -128,6 +128,13 @@ with the `connectedDevice` service type only.
 service with its own notification (72, the mirror's 71 is withdrawn meanwhile), the Ongoing Activity
 and a partial wake lock. `RideCleanup` holds the release of each one from the moment it is taken, so a
 start that fails halfway lets go of everything and tells the Rider, like any other end.
+The end of a ride waits for two things, joined in `StandaloneRideEnd`: the recorder's final seal and the
+Board's GATT link really going down (`VescGattClient.release`, at most 2 s). Until then the service stays
+in the foreground with its wake lock capped at 30 s, a second stop joins the first and gets the same
+result, and a new Connect starts only afterwards. `StandaloneRideService.stopRide(endMarker, onFinished)`
+is the entry point; its `StandaloneFinishSummary` tells sealed, nothing to seal and failed apart and
+carries the recording intent, open fault, battery, odometer and clock offset, and is `null` when no ride
+was running.
 `StandaloneSession` inside it is Android-free and runs the shared core: `VescGattClient`,
 `BoardSessionEngine`, battery estimate, lights, Alert Rules, VESC Fault and Board Warning detection. Closing the app leaves the ride running; Disconnect is on the
 page beside the gauges and on the notification. A Board that never answers ends the attempt after a
@@ -176,29 +183,44 @@ every 5 s or 25 samples/fixes, and strictly completed phone minutes roll over in
 `StandaloneRideBatch` files under `standalone-rides/queue/` every 10 minutes (or earlier at 4 MB so a
 batch never approaches the phone's 16 MB receive cap). Buffered data is removed from memory only after
 a seal succeeds; a storage write failure stops claiming "Recording", stops admitting new samples to
-keep memory bounded, surfaces the error to the Rider, and retries until writes recover. `clockOffsetMs`
-from `ClockPing`/`ClockPong` (`phoneMs - watchMs` via monotonic RTT midpoint, default `0` if unsynced)
-is anchored with `wall - elapsed`, expires across reboots or after 24 hours, auto-adjusts if the watch
-wall clock jumps on the same boot, and is re-read and frozen whenever a batch is sealed (re-bucketing
-remaining minutes, and sealing pre-jump data separately on a mid-ride wall-clock jump). On startup,
-`StandaloneBatchStore.recoverPartials()` skips live active partials, seals unsealed partials using their
+keep memory bounded, surfaces the error to the Rider, and retries until writes recover.
+
+One recorder worker thread owns sealing, encoding, batch IDs and the ride's clock offset. The main thread
+only appends to the open in-memory segment. A wall clock jump or the end of the ride closes that segment,
+and the worker seals closed segments in order after any rollover already running. A final seal that fails
+three times is left as a partial for recovery.
+
+`clockOffsetMs` from `ClockPing`/`ClockPong` (`phoneMs - watchMs` via monotonic RTT midpoint, default `0`
+if never synced) is anchored with `wall - elapsed` and follows watch wall clock jumps on the same boot. It
+never expires: age only triggers a new sync, and after a reboot the old value stays in use, marked
+unsynced. A ride adopts new pongs until its first batch is sealed; from then on only a wall clock jump
+changes its offset, so all its batches share one phone timeline. A jump also shifts the open fault, the
+fault pre-roll, the session battery and odometer times and the recording start to the new clock.
+
+Before every sync pass, `StandaloneBatchStore.recoverPartials()` skips live active partials, seals unsealed partials using their
 own stored `clockOffsetMs`, keeps files on transient `IOException`, and quarantines corrupt or
 unsupported partials under `standalone-rides/quarantine/` (counted toward the cap and discardable with
 confirmation in Diagnostics). Sealed phone-minute GPS fixes are carried in memory and in
 `fix-carryover.json` so late fixes or a ride resumed in the same phone minute repeat every earlier watch
 fix for that minute (preserving the whole-minute invariant against phone ingest's 5 s phone-fix
-precedence), and carryover entries expire after 3 minutes so raw coordinates do not linger after commit.
+precedence), and carryover entries expire after 3 minutes so raw coordinates do not linger after commit:
+the sync loop schedules itself for the next expiry even when no batch is waiting.
 The offline queue enforces a 50 MB cap with a Rider warning starting at 40 MB, stops claiming
 "Recording" and pauses GPS when full, resumes automatically when space frees, and never silently
-deletes an unacknowledged ride.
+deletes an unacknowledged ride. A write refused by the cap counts as full until a write succeeds or enough
+space frees, even though the files on disk are still below the cap. A ride that connects while storage is
+full keeps its automatic recording start for when space frees.
 
 **Transfer and BatchAck.** `StandaloneSyncRuntime` streams sealed batch files over Wear `ChannelClient`
-(`/standalone/batch`) with a bounded write timeout, per-batch attempt backoff, and stable `batchId`
-values. On the phone, `WatchStandaloneListenerService` registers a manifest `CHANNEL_OPENED` filter for
+(`/standalone/batch`) with a timeout on lack of progress (60 s on the watch, 90 s on the phone), per-batch
+backoff so a failing batch never holds back the next, and stable `batchId` values. Before a resend the
+watch decodes its own file and parks a corrupt one as `rejected` in Diagnostics. While batches, partials
+or carryover remain, `StandaloneSyncJob` keeps a persisted 15 minute JobScheduler job, so sync resumes
+after the process dies or the watch restarts. On the phone, `WatchStandaloneListenerService` registers a manifest `CHANNEL_OPENED` filter for
 `/standalone/batch` and hands the channel to the process-scoped `WatchBatchReceiver`, which streams to
 a bounded temp file (16 MB limit) under `noBackupFilesDir` outside the listener callback (sweeping any
-orphaned temp files at process startup), sends terminal `rejected` for oversized or malformed payloads
-with an extractable `batchId`, takes an ingest ticket, invokes `ExternalChunkIngest`, and wakes
+orphaned temp files at process startup), sends terminal `rejected` only for payloads over the limit or
+that parse but are unsupported or invalid (a truncated stream gets no ack and is resent), takes an ingest ticket, invokes `ExternalChunkIngest`, and wakes
 `MaintenanceRunner` and `SyncCoordinator` on commit so closed-UI transfers still summarize and upload
 when Rides Sync is on. `AutoConnectProvider` wires `WatchBatchAckSender` onto `ExternalChunkIngest.onAck`
 and starts `ExternalChunkIngest` at process start, routing each ack back to the watch node that sent the

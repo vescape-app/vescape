@@ -25,6 +25,7 @@ import java.nio.charset.StandardCharsets
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -37,7 +38,7 @@ import org.json.JSONObject
 internal const val MAX_INCOMING_WATCH_BATCH_BYTES = 16L * 1024L * 1024L
 private const val INCOMING_DIR = "incoming-watch-batches"
 private const val CHANNEL_IO_TIMEOUT_S = 30L
-private const val CHANNEL_READ_TIMEOUT_MS = 90_000L
+private const val CHANNEL_STALL_TIMEOUT_MS = 90_000L
 private const val CHANNEL_CLOSE_TIMEOUT_S = 5L
 private const val COPY_BUFFER_BYTES = 16 * 1024
 private const val PREFIX_INSPECT_BYTES = 64 * 1024
@@ -72,6 +73,7 @@ internal suspend fun receiveWatchBatchStream(
   maxBytes: Long = MAX_INCOMING_WATCH_BATCH_BYTES,
   onBatchDecoded: (suspend (batchId: String) -> Unit)? = null,
   activeFileNames: MutableSet<String>? = null,
+  onBytesRead: (Int) -> Unit = {},
 ): WatchBatchReceiveOutcome {
   val ticket = try {
     takeTicket()
@@ -84,7 +86,7 @@ internal suspend fun receiveWatchBatchStream(
   val tempFile = File(tempDir, "batch-${UUID.randomUUID()}.tmp")
   activeFileNames?.add(tempFile.name)
   try {
-    val totalBytes = copyBounded(openStream, tempFile, maxBytes)
+    val totalBytes = copyBounded(openStream, tempFile, maxBytes, onBytesRead)
     if (totalBytes == null) {
       val batchId = extractBatchIdFromPrefix(tempFile)
       return if (batchId != null) {
@@ -104,7 +106,7 @@ internal suspend fun receiveWatchBatchStream(
     val batch = try {
       StandaloneRideBatchCodec.decode(bytes)
     } catch (error: StandaloneWireException) {
-      val batchId = extractBatchIdBestEffort(bytes)
+      val batchId = parsedBatchId(bytes)
       return if (batchId != null) {
         WatchBatchReceiveOutcome.Ack(
           BatchAck(
@@ -137,7 +139,12 @@ internal suspend fun receiveWatchBatchStream(
   }
 }
 
-private fun copyBounded(openStream: () -> InputStream, target: File, maxBytes: Long): Long? {
+private fun copyBounded(
+  openStream: () -> InputStream,
+  target: File,
+  maxBytes: Long,
+  onBytesRead: (Int) -> Unit,
+): Long? {
   var total = 0L
   val buffer = ByteArray(COPY_BUFFER_BYTES)
   openStream().use { input ->
@@ -145,6 +152,7 @@ private fun copyBounded(openStream: () -> InputStream, target: File, maxBytes: L
       while (true) {
         val read = input.read(buffer)
         if (read < 0) break
+        onBytesRead(read)
         val previous = total
         total += read
         if (total > maxBytes) {
@@ -159,6 +167,16 @@ private fun copyBounded(openStream: () -> InputStream, target: File, maxBytes: L
     }
   }
   return total
+}
+
+internal suspend fun awaitStall(stallTimeoutMs: Long, progress: () -> Long) {
+  var seen = progress()
+  while (true) {
+    delay(stallTimeoutMs)
+    val now = progress()
+    if (now == seen) return
+    seen = now
+  }
 }
 
 private fun extractBatchIdFromPrefix(file: File): String? {
@@ -179,21 +197,18 @@ private fun extractBatchIdFromPrefix(file: File): String? {
     Log.w(VESC_SESSION_TAG, "Could not inspect oversized batch prefix: ${error.message}")
     return null
   }
-  return extractBatchIdBestEffort(if (read == size) bytes else bytes.copyOf(read))
+  return scanBatchId(if (read == size) bytes else bytes.copyOf(read))
 }
 
-internal fun extractBatchIdBestEffort(bytes: ByteArray): String? {
-  val raw = String(bytes, StandardCharsets.UTF_8)
-  val fromJson = try {
-    JSONObject(raw)
-      .optString("batchId", "")
-      .takeIf { it.isNotBlank() }
-  } catch (_: JSONException) {
-    // intentional-suppression: malformed or truncated JSON falls back to regex batchId scan
-    null
-  }
-  if (fromJson != null) return fromJson
-  val match = BATCH_ID_JSON_REGEX.find(raw) ?: return null
+private fun parsedBatchId(bytes: ByteArray): String? = try {
+  JSONObject(String(bytes, StandardCharsets.UTF_8)).optString("batchId", "").takeIf { it.isNotBlank() }
+} catch (_: JSONException) {
+  // intentional-suppression: a truncated stream has no trusted batchId, the caller reports it as retryable
+  null
+}
+
+private fun scanBatchId(bytes: ByteArray): String? {
+  val match = BATCH_ID_JSON_REGEX.find(String(bytes, StandardCharsets.UTF_8)) ?: return null
   val literal = match.groupValues[1]
   return try {
     JSONObject("""{"id":"$literal"}""").optString("id", "").takeIf { it.isNotBlank() }
@@ -216,7 +231,6 @@ internal object WatchBatchReceiver {
     scope.launch {
       try {
         sweepIncomingWatchBatchDir(File(appContext.noBackupFilesDir, INCOMING_DIR), activeTempFiles)
-        sweepIncomingWatchBatchDir(File(appContext.cacheDir, INCOMING_DIR), activeTempFiles)
       } catch (error: CancellationException) {
         throw error
       } catch (error: Exception) {
@@ -231,8 +245,9 @@ internal object WatchBatchReceiver {
     val channelClient = Wearable.getChannelClient(appContext)
     val nodeId = channel.nodeId
     scope.launch {
+      val receivedBytes = AtomicLong()
       val watchdog = launch {
-        delay(CHANNEL_READ_TIMEOUT_MS)
+        awaitStall(CHANNEL_STALL_TIMEOUT_MS, receivedBytes::get)
         closeChannelQuietly(channelClient, channel)
       }
       try {
@@ -245,6 +260,7 @@ internal object WatchBatchReceiver {
           ingest = { ticket, batch -> ExternalChunkIngest.ingest(appContext, ticket, batch) },
           onBatchDecoded = { batchId -> WatchBatchAckSender.rememberSourceNode(appContext, batchId, nodeId) },
           activeFileNames = activeTempFiles,
+          onBytesRead = { receivedBytes.addAndGet(it.toLong()) },
         )
         when (outcome) {
           is WatchBatchReceiveOutcome.Ack -> {

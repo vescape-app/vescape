@@ -2,7 +2,6 @@ package app.vescape.wear
 
 import app.vescape.core.connection.BoardPhase
 import app.vescape.core.connection.BoardSessionEngine
-import app.vescape.core.connection.SessionTransport
 import app.vescape.core.connection.SessionTransportListener
 import app.vescape.core.protocol.BoardTransport
 import app.vescape.core.protocol.COMM_CUSTOM_APP_DATA
@@ -200,13 +199,28 @@ class StandaloneSessionTest {
         session.end()
         session.end()
         assertTrue(transport.released)
-        assertEquals(1, transport.intentionalDisconnects)
+        assertEquals(1, transport.releases.size)
         transport.sent.clear()
         transport.listener.onTransportDisconnected(intentional = false, status = 0, message = null)
         scheduler.advance(60_000)
         assertTrue(transport.sent.isEmpty())
         assertEquals(1, transport.connections.size)
         assertTrue(output.patterns.isEmpty())
+    }
+
+    @Test
+    fun `N5 link release is reported only after the transport let the Board go`() {
+        val session = session()
+        ride(session)
+        session.end()
+        var released = 0
+        session.whenLinkReleased { released += 1 }
+        assertEquals(0, released)
+
+        transport.releases.single()()
+        assertEquals(1, released)
+        session.whenLinkReleased { released += 1 }
+        assertEquals(2, released)
     }
 
     @Test
@@ -329,12 +343,12 @@ class StandaloneSessionTest {
         override fun stopScan() = Unit
     }
 
-    private class FakeTransport : SessionTransport {
+    private class FakeTransport : StandaloneTransport {
         lateinit var listener: SessionTransportListener
         val connections = mutableListOf<String>()
         val sent = mutableListOf<ByteArray>()
-        var intentionalDisconnects = 0
-        val released: Boolean get() = intentionalDisconnects > 0
+        val releases = mutableListOf<() -> Unit>()
+        val released: Boolean get() = releases.isNotEmpty()
 
         var connectError: RuntimeException? = null
 
@@ -342,7 +356,8 @@ class StandaloneSessionTest {
             connections += deviceId
             connectError?.let { throw it }
         }
-        override fun disconnect(intentional: Boolean) { if (intentional) intentionalDisconnects += 1 }
+        override fun disconnect(intentional: Boolean) = Unit
+        override fun release(onReleased: () -> Unit) { releases += onReleased }
         override fun sendPayload(payload: ByteArray, tag: String?): Boolean = sent.add(payload)
         override fun sendRemoteInput(payload: ByteArray, urgent: Boolean): Boolean = false
     }

@@ -15,12 +15,14 @@ import java.io.OutputStream
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.Future
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
+import java.util.concurrent.atomic.AtomicLong
 
 private const val CHANNEL_TIMEOUT_S = 20L
-private const val CHANNEL_WRITE_TIMEOUT_MS = 60_000L
+private const val CHANNEL_STALL_TIMEOUT_MS = 60_000L
 private const val CHANNEL_CLOSE_TIMEOUT_S = 5L
 private const val STREAM_BUFFER_BYTES = 16 * 1024
 internal const val STAGED_RESEND_INTERVAL_MS = 30L * 60_000L
@@ -40,43 +42,65 @@ internal fun batchRetryDelayMs(attempts: Int): Long {
 }
 
 @WorkerThread
-internal fun copyFileToOutputWithTimeout(
+internal fun copyFileUntilStalled(
     file: File,
     output: OutputStream,
-    timeoutMs: Long,
+    stallTimeoutMs: Long,
     ioExecutor: ExecutorService,
-    onTimeout: () -> Unit,
+    onStalled: () -> Unit,
 ): BatchSendOutcome {
-    val future = ioExecutor.submit {
+    val copiedBytes = AtomicLong()
+    val copy = ioExecutor.submit {
         output.use { out ->
             file.inputStream().use { input ->
-                input.copyTo(out, STREAM_BUFFER_BYTES)
+                val buffer = ByteArray(STREAM_BUFFER_BYTES)
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read < 0) break
+                    out.write(buffer, 0, read)
+                    copiedBytes.addAndGet(read.toLong())
+                }
             }
             out.flush()
         }
     }
     return try {
-        future.get(timeoutMs, TimeUnit.MILLISECONDS)
-        BatchSendOutcome.Sent
-    } catch (_: TimeoutException) {
-        onTimeout()
+        if (awaitWhileProgressing(copy, copiedBytes, stallTimeoutMs)) return BatchSendOutcome.Sent
+        onStalled()
         try {
             output.close()
-        // intentional-suppression: aborting a timed-out channel output stream is best effort
+        // intentional-suppression: aborting a stalled channel output stream is best effort
         } catch (_: IOException) {
         }
-        future.cancel(true)
-        BatchSendOutcome.TransientFailure("channel write timed out")
+        copy.cancel(true)
+        BatchSendOutcome.TransientFailure("channel write stalled")
     } catch (error: ExecutionException) {
         val cause = error.cause ?: error
         BatchSendOutcome.TransientFailure(cause.message ?: cause.javaClass.simpleName)
     } catch (error: InterruptedException) {
         Thread.currentThread().interrupt()
-        future.cancel(true)
+        copy.cancel(true)
         BatchSendOutcome.TransientFailure("channel write interrupted")
     }
 }
 
+@WorkerThread
+private fun awaitWhileProgressing(copy: Future<*>, copiedBytes: AtomicLong, stallTimeoutMs: Long): Boolean {
+    var seenBytes = 0L
+    while (true) {
+        try {
+            copy.get(stallTimeoutMs, TimeUnit.MILLISECONDS)
+            return true
+        // intentional-suppression: a timeout only means the copy is still running, progress decides below
+        } catch (_: TimeoutException) {
+        }
+        val nowBytes = copiedBytes.get()
+        if (nowBytes == seenBytes) return false
+        seenBytes = nowBytes
+    }
+}
+
+@WorkerThread
 internal class StandaloneTransferController(
     private val store: StandaloneBatchStore,
     private val sendFile: (file: File) -> BatchSendOutcome,
@@ -85,135 +109,101 @@ internal class StandaloneTransferController(
     private val stagedResendIntervalMs: Long = STAGED_RESEND_INTERVAL_MS,
     private val onDiagnostic: (String, Boolean) -> Unit = { _, _ -> },
 ) {
-    private var consecutiveFailures = 0
-    private var nextAllowedAtMs = 0L
+    private class Cooldown(val failures: Int, val untilElapsedMs: Long)
+
+    private var phoneAway: Cooldown? = null
+    private val failedSends = HashMap<String, Cooldown>()
     private val lastSentElapsedMs = HashMap<String, Long>()
 
     fun resetBackoff(batchId: String? = null) {
-        consecutiveFailures = 0
-        nextAllowedAtMs = 0L
-        if (batchId != null) lastSentElapsedMs.remove(batchId) else lastSentElapsedMs.clear()
+        phoneAway = null
+        if (batchId != null) {
+            lastSentElapsedMs.remove(batchId)
+            failedSends.remove(batchId)
+        } else {
+            lastSentElapsedMs.clear()
+            failedSends.clear()
+        }
     }
 
-    @WorkerThread
     fun drainPending(force: Boolean = false): Long? {
-        val nowElapsed = elapsedNowMs()
-        if (!force && nowElapsed < nextAllowedAtMs) return nextAllowedAtMs - nowElapsed
-        val pending = store.pendingBatches()
-        val staged = store.stagedBatches()
-        if (pending.isEmpty() && staged.isEmpty()) {
-            resetBackoff()
-            return null
-        }
-        val activeIds = HashSet<String>(pending.size + staged.size).apply {
-            pending.forEach { add(it.batchId) }
-            staged.forEach { add(it.batchId) }
-        }
-        lastSentElapsedMs.keys.retainAll(activeIds)
-        var minNextDelayMs: Long? = null
-
-        for (record in pending) {
-            val prevSent = lastSentElapsedMs[record.batchId]
-            if (!force && prevSent != null) {
-                val needed = batchRetryDelayMs(record.attempts)
-                val remaining = needed - (elapsedNowMs() - prevSent)
-                if (remaining > 0L) {
-                    minNextDelayMs = minOf(minNextDelayMs ?: remaining, remaining)
-                    continue
-                }
+        if (!force) phoneAway?.remainingMs()?.let { return it }
+        val queued = store.pendingBatches() + store.stagedBatches()
+        val queuedIds = queued.mapTo(HashSet()) { it.batchId }
+        lastSentElapsedMs.keys.retainAll(queuedIds)
+        failedSends.keys.retainAll(queuedIds)
+        var nextDelayMs: Long? = null
+        for (record in queued) {
+            val delayMs = waitBeforeSendMs(record, force) ?: when (val step = sendRecord(record)) {
+                is SendStep.RetryIn -> step.delayMs
+                is SendStep.PhoneAway -> return minOf(nextDelayMs ?: step.delayMs, step.delayMs)
+                SendStep.Dropped -> continue
             }
-            val result = sendRecord(record)
-            when (result) {
-                is SendStep.Sent -> {
-                    val delay = batchRetryDelayMs(result.attempts)
-                    minNextDelayMs = minOf(minNextDelayMs ?: delay, delay)
-                }
-                is SendStep.AbortWithDelay -> return result.delayMs
-                SendStep.Skipped -> Unit
-            }
+            nextDelayMs = minOf(nextDelayMs ?: delayMs, delayMs)
         }
-
-        val nowWall = wallNowMs()
-        for (record in staged) {
-            val referenceAtMs = maxOf(
-                record.lastAckAtMs ?: 0L,
-                record.lastAttemptAtMs ?: 0L,
-                record.createdAtMs,
-            )
-            val ageMs = nowWall - referenceAtMs
-            if (ageMs in 0L until stagedResendIntervalMs) {
-                val remaining = stagedResendIntervalMs - ageMs
-                minNextDelayMs = minOf(minNextDelayMs ?: remaining, remaining)
-                continue
-            }
-            val prevSent = lastSentElapsedMs[record.batchId]
-            if (prevSent != null) {
-                val remaining = stagedResendIntervalMs - (elapsedNowMs() - prevSent)
-                if (remaining > 0L) {
-                    minNextDelayMs = minOf(minNextDelayMs ?: remaining, remaining)
-                    continue
-                }
-            }
-            when (sendRecord(record)) {
-                is SendStep.Sent -> {
-                    minNextDelayMs = minOf(minNextDelayMs ?: stagedResendIntervalMs, stagedResendIntervalMs)
-                }
-                is SendStep.AbortWithDelay -> return (minNextDelayMs ?: backoffDelayMs())
-                SendStep.Skipped -> Unit
-            }
-        }
-
-        val remainingPending = store.pendingBatches()
-        val remainingStaged = store.stagedBatches()
-        return if (remainingPending.isNotEmpty() || remainingStaged.isNotEmpty()) {
-            minNextDelayMs ?: if (remainingPending.isNotEmpty()) RETRY_BACKOFF_MS.first() else stagedResendIntervalMs
-        } else {
-            null
-        }
+        return nextDelayMs
     }
 
     private sealed interface SendStep {
-        data class Sent(val attempts: Int) : SendStep
-        data class AbortWithDelay(val delayMs: Long) : SendStep
-        data object Skipped : SendStep
+        data class RetryIn(val delayMs: Long) : SendStep
+        data class PhoneAway(val delayMs: Long) : SendStep
+        data object Dropped : SendStep
+    }
+
+    private fun waitBeforeSendMs(record: QueuedBatchRecord, force: Boolean): Long? {
+        val staged = record.state == QueuedBatchState.STAGED
+        val sinceSentMs = lastSentElapsedMs[record.batchId]?.let { elapsedNowMs() - it }
+        val stagedAgeMs = wallNowMs() - maxOf(record.lastAckAtMs ?: 0L, record.lastAttemptAtMs ?: 0L, record.createdAtMs)
+        return listOfNotNull(
+            if (staged && stagedAgeMs >= 0L) stagedResendIntervalMs - stagedAgeMs else null,
+            if (staged && sinceSentMs != null) stagedResendIntervalMs - sinceSentMs else null,
+            if (!staged && !force && sinceSentMs != null) batchRetryDelayMs(record.attempts) - sinceSentMs else null,
+            if (!force) failedSends[record.batchId]?.remainingMs() else null,
+        ).maxOrNull()?.takeIf { it > 0L }
     }
 
     private fun sendRecord(record: QueuedBatchRecord): SendStep {
-        val file = store.batchFile(record.batchId)
+        val batchId = record.batchId
+        val file = store.batchFile(batchId)
         if (!file.exists()) {
-            store.markLocalCorrupt(record.batchId, "Local batch file missing")
-            return SendStep.Skipped
+            store.markLocalCorrupt(batchId, "Local batch file missing")
+            return SendStep.Dropped
         }
+        if (record.attempts > 0 && !store.verifyQueuedBatch(batchId)) return SendStep.Dropped
         return when (val outcome = sendFile(file)) {
             BatchSendOutcome.Sent -> {
-                lastSentElapsedMs[record.batchId] = elapsedNowMs()
-                val attempts = store.recordAttempt(record.batchId)
-                consecutiveFailures = 0
-                SendStep.Sent(attempts)
+                phoneAway = null
+                failedSends.remove(batchId)
+                lastSentElapsedMs[batchId] = elapsedNowMs()
+                val attempts = store.recordAttempt(batchId)
+                SendStep.RetryIn(
+                    if (record.state == QueuedBatchState.STAGED) stagedResendIntervalMs else batchRetryDelayMs(attempts),
+                )
             }
             BatchSendOutcome.NoPhone -> {
-                val delay = backoffDelayMs()
-                nextAllowedAtMs = elapsedNowMs() + delay
-                SendStep.AbortWithDelay(delay)
+                val cooldown = nextCooldown(phoneAway)
+                phoneAway = cooldown
+                SendStep.PhoneAway(cooldown.untilElapsedMs - elapsedNowMs())
             }
             is BatchSendOutcome.TransientFailure -> {
-                onDiagnostic("batch ${record.batchId.take(8)} send failed: ${outcome.reason}", true)
-                val delay = backoffDelayMs()
-                nextAllowedAtMs = elapsedNowMs() + delay
-                SendStep.AbortWithDelay(delay)
+                onDiagnostic("batch ${batchId.take(8)} send failed: ${outcome.reason}", true)
+                val cooldown = nextCooldown(failedSends[batchId])
+                failedSends[batchId] = cooldown
+                SendStep.RetryIn(cooldown.untilElapsedMs - elapsedNowMs())
             }
             is BatchSendOutcome.UnreadableFile -> {
-                store.markLocalCorrupt(record.batchId, outcome.reason)
-                SendStep.Skipped
+                store.markLocalCorrupt(batchId, outcome.reason)
+                SendStep.Dropped
             }
         }
     }
 
-    private fun backoffDelayMs(): Long {
-        val index = consecutiveFailures.coerceAtMost(RETRY_BACKOFF_MS.lastIndex)
-        consecutiveFailures += 1
-        return RETRY_BACKOFF_MS[index]
+    private fun nextCooldown(previous: Cooldown?): Cooldown {
+        val failures = (previous?.failures ?: 0) + 1
+        return Cooldown(failures, elapsedNowMs() + batchRetryDelayMs(failures))
     }
+
+    private fun Cooldown.remainingMs(): Long? = (untilElapsedMs - elapsedNowMs()).takeIf { it > 0L }
 }
 
 /**
@@ -224,7 +214,6 @@ internal object StandaloneSyncRuntime {
     private val streamIo = Executors.newCachedThreadPool { Thread(it, "vescape-wear-stream").apply { isDaemon = true } }
     @Volatile private var storeInstance: StandaloneBatchStore? = null
     @Volatile private var controllerInstance: StandaloneTransferController? = null
-    @Volatile private var recoveredOnce = false
     private var retryFuture: ScheduledFuture<*>? = null
 
     @AnyThread
@@ -240,9 +229,7 @@ internal object StandaloneSyncRuntime {
         val appContext = context.applicationContext
         StandaloneClockSync.attach(appContext)
         worker.execute {
-            val s = store(appContext)
-            ensureRecoveredLocked(s)
-            publishSnapshot(s.snapshot())
+            publishSnapshot(store(appContext).snapshot())
             drainLocked(appContext, force = false)
         }
         StandaloneClockSync.syncIfDue(appContext)
@@ -254,8 +241,6 @@ internal object StandaloneSyncRuntime {
         StandaloneClockSync.attach(appContext)
         StandaloneClockSync.syncIfDue(appContext)
         worker.execute {
-            val s = store(appContext)
-            ensureRecoveredLocked(s)
             controller(appContext).resetBackoff()
             drainLocked(appContext, force = true)
         }
@@ -265,8 +250,6 @@ internal object StandaloneSyncRuntime {
     fun kick(context: Context, resetBackoff: Boolean = false) {
         val appContext = context.applicationContext
         worker.execute {
-            val s = store(appContext)
-            ensureRecoveredLocked(s)
             val controller = controller(appContext)
             if (resetBackoff) controller.resetBackoff()
             drainLocked(appContext, force = resetBackoff)
@@ -277,11 +260,8 @@ internal object StandaloneSyncRuntime {
     fun onBatchAck(context: Context, ack: BatchAck) {
         val appContext = context.applicationContext
         worker.execute {
-            val s = store(appContext)
-            ensureRecoveredLocked(s)
-            val snapshot = s.applyAck(ack)
-            publishSnapshot(snapshot)
-            if (snapshot.pendingCount > 0 || snapshot.stagedCount > 0) drainLocked(appContext, force = false)
+            publishSnapshot(store(appContext).applyAck(ack))
+            drainLocked(appContext, force = false)
         }
     }
 
@@ -294,10 +274,7 @@ internal object StandaloneSyncRuntime {
     fun retryBatch(context: Context, batchId: String) {
         val appContext = context.applicationContext
         worker.execute {
-            val s = store(appContext)
-            ensureRecoveredLocked(s)
-            val snapshot = s.retryBatch(batchId)
-            publishSnapshot(snapshot)
+            publishSnapshot(store(appContext).retryBatch(batchId))
             controller(appContext).resetBackoff(batchId)
             drainLocked(appContext, force = true)
         }
@@ -307,8 +284,8 @@ internal object StandaloneSyncRuntime {
     fun discardBatch(context: Context, batchId: String) {
         val appContext = context.applicationContext
         worker.execute {
-            val snapshot = store(appContext).discardBatch(batchId)
-            publishSnapshot(snapshot)
+            publishSnapshot(store(appContext).discardBatch(batchId))
+            drainLocked(appContext, force = false)
         }
     }
 
@@ -323,17 +300,25 @@ internal object StandaloneSyncRuntime {
 
     @AnyThread
     fun publishSnapshot(snapshot: StandaloneQueueSnapshot) {
-        WatchDiagnostics.post {
-            StandaloneQueueState.snapshot.value = snapshot
-            StandaloneRideService.onQueueSnapshotChanged(snapshot)
-        }
+        WatchDiagnostics.post { StandaloneQueueState.snapshot.value = snapshot }
     }
 
     @WorkerThread
-    private fun ensureRecoveredLocked(store: StandaloneBatchStore) {
-        if (recoveredOnce) return
-        recoveredOnce = true
-        store.recoverPartials()
+    fun onRecorderQueueChanged(context: Context, snapshot: StandaloneQueueSnapshot) {
+        publishSnapshot(snapshot)
+        StandaloneSyncJob.reconcile(context.applicationContext, store(context).needsBackgroundSync())
+    }
+
+    @AnyThread
+    fun syncInBackground(context: Context, onDone: () -> Unit) {
+        val appContext = context.applicationContext
+        worker.execute {
+            try {
+                drainLocked(appContext, force = false)
+            } finally {
+                onDone()
+            }
+        }
     }
 
     private fun controller(appContext: Context): StandaloneTransferController = controllerInstance ?: synchronized(this) {
@@ -348,10 +333,12 @@ internal object StandaloneSyncRuntime {
     private fun drainLocked(appContext: Context, force: Boolean) {
         retryFuture?.cancel(false)
         retryFuture = null
-        val s = store(appContext)
-        s.pruneExpiredCarryover()
-        val delayMs = controller(appContext).drainPending(force)
-        publishSnapshot(s.snapshot())
+        val delayMs = try {
+            drainOnce(appContext, force)
+        } catch (error: RuntimeException) {
+            WatchDiagnostics.post { recordStandaloneFailure("ride sync", error) }
+            RETRY_BACKOFF_MS.last()
+        }
         if (delayMs != null) {
             retryFuture = worker.schedule(
                 { drainLocked(appContext, force = false) },
@@ -359,6 +346,18 @@ internal object StandaloneSyncRuntime {
                 TimeUnit.MILLISECONDS,
             )
         }
+    }
+
+    @WorkerThread
+    private fun drainOnce(appContext: Context, force: Boolean): Long? {
+        val store = store(appContext)
+        store.recoverPartials()
+        StandaloneSyncJob.reconcile(appContext, store.needsBackgroundSync())
+        val sendDelayMs = controller(appContext).drainPending(force)
+        val pruneDelayMs = store.pruneExpiredCarryover()
+        publishSnapshot(store.snapshot())
+        StandaloneSyncJob.reconcile(appContext, store.needsBackgroundSync())
+        return listOfNotNull(sendDelayMs, pruneDelayMs).minOrNull()
     }
 
     @WorkerThread
@@ -381,12 +380,12 @@ internal object StandaloneSyncRuntime {
                 CHANNEL_TIMEOUT_S,
                 TimeUnit.SECONDS,
             )
-            copyFileToOutputWithTimeout(
+            copyFileUntilStalled(
                 file = file,
                 output = output,
-                timeoutMs = CHANNEL_WRITE_TIMEOUT_MS,
+                stallTimeoutMs = CHANNEL_STALL_TIMEOUT_MS,
                 ioExecutor = streamIo,
-                onTimeout = { closeChannelQuietly(channelClient, channel) },
+                onStalled = { closeChannelQuietly(channelClient, channel) },
             )
         } catch (error: Exception) {
             BatchSendOutcome.TransientFailure(error.message ?: error.javaClass.simpleName)

@@ -30,7 +30,6 @@ import org.json.JSONObject
 internal const val MAX_CLOCK_SYNC_RTT_MS = 5_000L
 internal const val MAX_CLOCK_WALL_JUMP_MS = 1_000L
 internal const val CLOCK_SYNC_MIN_INTERVAL_MS = 300_000L
-internal const val CLOCK_OFFSET_MAX_AGE_MS = 24L * 60L * 60L * 1_000L
 private const val CLOCK_OFFSET_FILE = "standalone-clock-offset.json"
 private const val CLOCK_REQUEST_TIMEOUT_S = 5L
 
@@ -56,7 +55,6 @@ internal class StandaloneClockOffsetTracker(
     private val wallNowMs: () -> Long = System::currentTimeMillis,
     private val elapsedNowMs: () -> Long = SystemClock::elapsedRealtime,
     private val bootCount: () -> Int? = { null },
-    private val maxAgeMs: Long = CLOCK_OFFSET_MAX_AGE_MS,
     private val onDiagnostic: (String, Boolean) -> Unit = { _, _ -> },
 ) {
     private val lock = Any()
@@ -132,9 +130,7 @@ internal class StandaloneClockOffsetTracker(
         val nowElapsedMs = elapsedNowMs()
         val nowBoot = bootCount()
         val bootMismatch = raw.bootCount != null && nowBoot != null && raw.bootCount != nowBoot
-        if (bootMismatch || nowElapsedMs < syncedElapsedMs) return ClockSyncSnapshot()
-        val ageMs = nowElapsedMs - syncedElapsedMs
-        if (ageMs > maxAgeMs) return ClockSyncSnapshot()
+        if (bootMismatch || nowElapsedMs < syncedElapsedMs) return raw.copy(synced = false)
         val anchorWallMinusElapsed = syncedWallMs - syncedElapsedMs
         val currentWallMinusElapsed = nowWallMs - nowElapsedMs
         val wallDriftMs = currentWallMinusElapsed - anchorWallMinusElapsed

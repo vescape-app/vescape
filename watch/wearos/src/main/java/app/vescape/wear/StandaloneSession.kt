@@ -35,6 +35,7 @@ import app.vescape.core.warnings.BoardWarningSessionCoordinator
 import app.vescape.core.warnings.BoardWarningSessionSink
 import app.vescape.core.warnings.BoardWarningSeverity
 import app.vescape.core.warnings.ConfigSafetyReport
+import expo.modules.vescapecore.protocol.VescGattClient
 import expo.modules.vescapecore.reconnect.ReconnectBlePort
 import expo.modules.vescapecore.reconnect.ReconnectListener
 import expo.modules.vescapecore.reconnect.ReconnectScanMatch
@@ -55,6 +56,17 @@ internal fun standalonePollIntervalMs(wakeLevel: WakeLevel, idlePaused: Boolean,
     val capHz = if (wakeLevel == WakeLevel.ACTIVE) STANDALONE_ACTIVE_POLL_HZ else STANDALONE_RESTING_POLL_HZ
     val hz = if (configuredHz > 0) minOf(configuredHz, capHz) else capHz
     return effectivePollIntervalMs(pollIntervalMsForHz(hz), idlePaused, appVisible = false, imuSeriesFocused = false)
+}
+
+@MainThread
+internal interface StandaloneTransport : SessionTransport {
+    fun release(onReleased: () -> Unit)
+}
+
+@MainThread
+internal class StandaloneGattTransport(private val client: VescGattClient) :
+    StandaloneTransport, SessionTransport by client {
+    override fun release(onReleased: () -> Unit) = client.release(onReleased)
 }
 
 @MainThread
@@ -86,7 +98,7 @@ internal class StandaloneSession(
     private val bleId: String,
     private val settings: StandaloneSettings,
     private val scheduler: Scheduler,
-    openTransport: (SessionTransportListener) -> SessionTransport,
+    openTransport: (SessionTransportListener) -> StandaloneTransport,
     reconnectPort: ReconnectBlePort,
     private val alerts: WristAlerts,
     private val listener: StandaloneSessionListener,
@@ -131,6 +143,8 @@ internal class StandaloneSession(
     private var giveUp: Cancellable? = null
     private var everConnected = false
     private var ended = false
+    private var linkReleased = false
+    private val linkReleaseWaiters = ArrayList<() -> Unit>()
 
     var wakeLevel: WakeLevel = WakeLevel.ACTIVE
         set(value) {
@@ -165,15 +179,27 @@ internal class StandaloneSession(
     fun end() {
         if (ended) return
         ended = true
-        giveUp?.cancel()
-        reconnect.cancelAndReset()
-        engine.stopPolling()
-        transport.disconnect(intentional = true)
+        try {
+            giveUp?.cancel()
+            reconnect.cancelAndReset()
+            engine.stopPolling()
+        } finally {
+            transport.release(::onLinkReleased)
+        }
         alerts.stop()
         linkCues.reset()
         lights.clearState()
         engine.endSession()
         warnings.endSession(board.id)
+    }
+
+    fun whenLinkReleased(waiter: () -> Unit) {
+        if (linkReleased) waiter() else linkReleaseWaiters.add(waiter)
+    }
+
+    private fun onLinkReleased() {
+        linkReleased = true
+        while (linkReleaseWaiters.isNotEmpty()) linkReleaseWaiters.removeAt(0)()
     }
 
     fun setLights(switch: LightSwitch, on: Boolean) = lightsRelay.accept(

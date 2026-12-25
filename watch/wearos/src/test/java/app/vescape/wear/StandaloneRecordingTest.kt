@@ -1,26 +1,18 @@
 package app.vescape.wear
 
 import android.location.LocationManager
-import app.vescape.core.connection.BoardPhase
-import app.vescape.core.location.LocationSnapshot
-import app.vescape.core.protocol.BoardTransport
-import app.vescape.core.protocol.RefloatTelemetry
 import app.vescape.core.recording.RideTrackChunkCodec
-import app.vescape.core.recording.TelemetryChunkCodec
-import app.vescape.core.recording.mergeRideTrackFixes
-import app.vescape.core.recording.mergeTelemetrySamples
-import app.vescape.core.runtime.LinkIdentity
 import app.vescape.core.standalone.BatchAck
 import app.vescape.core.standalone.BatchAckStatus
 import app.vescape.core.standalone.ClockPong
 import app.vescape.core.standalone.DEFAULT_CLOCK_OFFSET_MS
 import app.vescape.core.standalone.STANDALONE_MINUTE_BUCKET_MS
-import app.vescape.core.standalone.StandaloneBoard
+import app.vescape.core.standalone.StandaloneRecordingIntent
 import app.vescape.core.standalone.StandaloneRideBatchCodec
 import app.vescape.core.standalone.StandaloneSettings
-import app.vescape.core.standalone.floorMinuteStartMs
 import app.vescape.core.warnings.BoardWarningKind
 import app.vescape.core.warnings.BoardWarningSeverity
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import java.io.OutputStream
@@ -42,151 +34,56 @@ class StandaloneRecordingTest {
     @JvmField
     val tempFolder = TemporaryFolder()
 
-    private val baseMinuteMs = floorMinuteStartMs(1_700_000_040_000L)
-
-    private fun testBoard(id: String = "board-1") = StandaloneBoard(
-        id = id,
-        name = "Floatwheel",
-        bleId = "AA:BB:CC:DD:EE:01",
-        transport = BoardTransport.Direct,
-        linkIdentity = LinkIdentity(
-            linkVersion = LinkIdentity.CURRENT_LINK_VERSION,
-            hasBms = true,
-            firmware = "6.05",
-            refloatVersion = "Refloat 1.3.0",
-            refloatBaseVersion = "1.3.0",
-            controllerId = "ctrl-1",
-        ),
-    )
-
-    private fun telemetry(
-        atMs: Long,
-        speed: Double = 18.0,
-        state: Int = 1,
-        odometer: Double? = 1234.0,
-    ) = RefloatTelemetry(
-        hasFault = false,
-        faultCode = 0,
-        pitch = 1.0,
-        roll = 0.2,
-        balancePitch = 0.5,
-        balanceCurrent = 5.0,
-        speed = speed,
-        batteryVoltage = 78.4,
-        motorCurrent = 15.0,
-        batteryCurrent = 10.0,
-        erpm = 1200,
-        dutyCycle = 0.45,
-        state = state,
-        switchState = 2,
-        adc1 = 3.2,
-        adc2 = 3.1,
-        odometer = odometer,
-        totalOdometer = odometer,
-        tempMosfet = 36.0,
-        tempMotor = 44.0,
-        avgLatency = 12,
-        pullRateHz = 10.0,
-        lastPacketAt = atMs,
-        location = null,
-    )
-
-    private fun fix(atMs: Long, latOffset: Double = 0.0) = LocationSnapshot(
-        latitude = 51.1 + latOffset,
-        longitude = 17.0 + latOffset,
-        speedMps = 5.0,
-        bearingDeg = 90.0,
-        accuracyM = 5.0,
-        altitudeM = 120.0,
-        timestamp = atMs,
-        precise = true,
-        courseDeg = 90.0,
-        courseSourceTimestamp = atMs,
-    )
+    private fun seedBatch(store: StandaloneBatchStore, id: String) {
+        assertTrue(store.sealBatch(testBatch(id)) is BatchSealResult.Sealed)
+    }
 
     @Test
     fun `records 2Hz telemetry, GPS, full markers, faults with 5s captures, cell-spread warnings, and stats`() {
-        var wallMs = baseMinuteMs + 1_000L
-        var elapsedMs = 1_000L
-        var seq = 0
-        val core = StandaloneRideRecorderCore(
-            board = testBoard(),
-            settings = StandaloneSettings(),
-            readClockOffsetMs = { 0L },
-            wallNowMs = { wallMs },
-            elapsedNowMs = { elapsedMs },
-            newId = { "id-${++seq}" },
-        )
+        val ride = RideHarness(tempFolder.newFolder("full"))
+        val recorder = ride.recorder
+        fun frame(battery: Double, odometer: Double? = 1000.0, speed: Double = 18.0, state: Int = 1, idle: Boolean = false) =
+            recorder.onTelemetry(testTelemetry(ride.wallMs, speed, state, odometer), battery, idlePaused = idle)
 
-        assertTrue(core.onBoardReady())
-        core.onTelemetry(telemetry(atMs = wallMs, odometer = 1000.0), batteryPercent = 85.0, idlePaused = false)
-        wallMs += 200L
-        elapsedMs += 200L
-        core.onTelemetry(telemetry(atMs = wallMs, odometer = 1001.0), batteryPercent = 85.0, idlePaused = false)
-        wallMs += 400L
-        elapsedMs += 400L
-        core.onTelemetry(telemetry(atMs = wallMs, odometer = 1005.0), batteryPercent = 84.5, idlePaused = false)
-        core.onGpsFix(fix(wallMs), idlePaused = false)
+        assertTrue(recorder.onBoardReady())
+        frame(85.0)
+        ride.advance(200L)
+        frame(85.0, odometer = 1001.0)
+        ride.advance(400L)
+        frame(84.5, odometer = 1005.0)
+        recorder.onGpsFix(testFix(ride.wallMs), idlePaused = false)
 
-        core.onIdlePauseChanged(true)
-        wallMs += 1_000L
-        elapsedMs += 1_000L
-        core.onTelemetry(telemetry(atMs = wallMs, speed = 0.0, state = 0), batteryPercent = 84.0, idlePaused = true)
-        core.onGpsFix(fix(wallMs, 0.001), idlePaused = true)
-        core.onIdlePauseChanged(false)
+        recorder.onIdlePauseChanged(true)
+        ride.advance(1_000L)
+        frame(84.0, speed = 0.0, state = 0, idle = true)
+        recorder.onGpsFix(testFix(ride.wallMs, 0.001), idlePaused = true)
+        recorder.onIdlePauseChanged(false)
 
-        wallMs += 1_000L
-        elapsedMs += 1_000L
-        assertTrue(core.onFaultObserved(faultCode = 5, atMs = wallMs))
-        wallMs += 1_200L
-        elapsedMs += 1_200L
-        assertTrue(core.onFaultObserved(faultCode = 5, atMs = wallMs))
-        wallMs += 1_000L
-        elapsedMs += 1_000L
-        assertTrue(core.onFaultObserved(faultCode = null, atMs = wallMs))
+        ride.advance(1_000L)
+        recorder.onFaultObserved(5, ride.wallMs)
+        ride.advance(1_200L)
+        recorder.onFaultObserved(5, ride.wallMs)
+        ride.advance(1_000L)
+        recorder.onFaultObserved(null, ride.wallMs)
 
-        core.onBoardWarning(
-            BoardWarningKind.CELL_SPREAD,
-            BoardWarningSeverity.WARN,
-            """{"peakSpread":0.22,"worstGroup":3}""",
-        )
-        wallMs += 500L
-        elapsedMs += 500L
-        core.onBoardWarning(
-            BoardWarningKind.CELL_SPREAD,
-            BoardWarningSeverity.CRITICAL,
-            """{"peakSpread":0.42,"worstGroup":3}""",
-        )
-        core.onBoardWarning(
-            BoardWarningKind.FOOTPAD_DISABLED,
-            BoardWarningSeverity.WARN,
-            """{"ignored":true}""",
-        )
-        core.onOdometer(1050.0, atMs = wallMs)
+        recorder.onBoardWarning(BoardWarningKind.CELL_SPREAD, BoardWarningSeverity.WARN, """{"peakSpread":0.22}""")
+        ride.advance(500L)
+        recorder.onBoardWarning(BoardWarningKind.CELL_SPREAD, BoardWarningSeverity.CRITICAL, """{"peakSpread":0.42}""")
+        recorder.onBoardWarning(BoardWarningKind.FOOTPAD_DISABLED, BoardWarningSeverity.WARN, """{"ignored":true}""")
+        recorder.onOdometer(1050.0)
 
-        core.onConnectionLost(wallMs, "link dropped")
-        core.onConnectionLost(wallMs, "link dropped again")
+        recorder.onConnectionLost(ride.wallMs, "link dropped")
+        recorder.onConnectionLost(ride.wallMs, "link dropped again")
 
-        wallMs += 95_000L
-        elapsedMs += 95_000L
-        core.onTelemetry(telemetry(atMs = wallMs, odometer = 1090.0), batteryPercent = 82.0, idlePaused = false)
-        core.onError("transient ble error")
+        ride.advance(95_000L)
+        frame(82.0, odometer = 1090.0)
+        recorder.onError("transient ble error")
+        ride.finish()
 
-        val plan = core.finish(
-            endMarker = MARKER_RECORDING_STOP,
-            endMarkerMessage = "Recording stopped",
-        )
-        val batch = requireNotNull(plan.finalBatch)
-        assertTrue(plan.baseSummary.wasRecording)
-        assertNull(plan.baseSummary.finalBatchId)
-
-        val decodedSamples = batch.telemetryChunks.flatMap { TelemetryChunkCodec.decode(it.payload) }
-        assertEquals(3, decodedSamples.size)
-
-        val decodedFixes = batch.rideTrackChunks.flatMap { RideTrackChunkCodec.decode(it.payload) }
-        assertEquals(1, decodedFixes.size)
-
-        val markerTypes = batch.markers.map { it.type }
+        val merged = ride.merged()
+        val batch = merged.batches.single()
+        assertEquals(3, merged.samples.size)
+        assertEquals(1, merged.fixes.size)
         assertEquals(
             listOf(
                 MARKER_CONNECTED,
@@ -194,20 +91,15 @@ class StandaloneRecordingTest {
                 MARKER_CONNECTION_LOST,
                 MARKER_GAP,
                 MARKER_ERROR,
-                MARKER_RECORDING_STOP,
+                MARKER_DISCONNECTED,
             ),
-            markerTypes,
+            merged.markers.map { it.type },
         )
-        assertEquals(1, batch.faultOccurrences.size)
-        assertEquals(5, batch.faultOccurrences.single().code)
-        assertNotNull(batch.faultOccurrences.single().clearedAtMs)
-        assertEquals(1, batch.faultCaptures.size)
+        assertEquals(5, merged.faults.single().code)
+        assertNotNull(merged.faults.single().clearedAtMs)
         assertTrue(batch.faultCaptures.single().samples.size >= 2)
-
-        assertEquals(1, batch.boardWarnings.size)
         assertEquals(BoardWarningKind.CELL_SPREAD.wire, batch.boardWarnings.single().kind)
         assertEquals(BoardWarningSeverity.CRITICAL, batch.boardWarnings.single().severity)
-
         assertEquals(82.0, batch.lastBattery!!.percent, 1e-6)
         assertEquals(1090.0, batch.lastOdometer!!.meters, 1e-6)
     }
@@ -268,144 +160,192 @@ class StandaloneRecordingTest {
         assertEquals(wallNowMs - 500L, impreciseGpsFix.timestamp)
     }
 
-    @Test
-    fun `H2 rollover keeps memory on failed seal, preserves concurrent arrivals, and write failure bounds memory`() {
-        var wallMs = baseMinuteMs
-        var elapsedMs = 0L
-        var idSeq = 0
-        val core = StandaloneRideRecorderCore(
-            board = testBoard(),
-            settings = StandaloneSettings(),
-            readClockOffsetMs = { 0L },
-            wallNowMs = { wallMs },
-            elapsedNowMs = { elapsedMs },
-            newId = { "h2-${++idSeq}" },
-        )
-        core.onBoardReady()
-        for (minute in 0..ROLLOVER_COMPLETED_MINUTES) {
-            wallMs = baseMinuteMs + minute * STANDALONE_MINUTE_BUCKET_MS + 5_000L
-            elapsedMs = minute * STANDALONE_MINUTE_BUCKET_MS + 5_000L
-            core.onTelemetry(telemetry(wallMs, speed = 15.0 + minute), 80.0, false)
-            core.onGpsFix(fix(wallMs, minute * 0.0001), false)
-        }
+    private fun RideHarness.rideMinutes(minutes: Int) =
+        ride(samples = minutes * 2, stepMs = STANDALONE_MINUTE_BUCKET_MS / 2, withFixes = true)
 
-        val failedPlan = requireNotNull(core.planRolloverIfDue())
-        assertEquals(ROLLOVER_COMPLETED_MINUTES, failedPlan.sealedBatch.telemetryChunks.size)
-
-        val failState = core.markWriteFailed("disk full")
-        assertFalse(failState.recording)
-        assertEquals("disk full", failState.writeFailure)
-        assertTrue(core.isDirty)
-        assertEquals(
-            "Not recording (storage error)",
-            standaloneRecordingStatusLabel(
-                StandaloneRide("board-1", "Floatwheel", BoardPhase.Connected, recording = failState.recording, writeFailure = failState.writeFailure),
-            ),
-        )
-
-        val droppedAtMs = wallMs + 2_000L
-        wallMs = droppedAtMs
-        elapsedMs += 2_000L
-        core.onTelemetry(telemetry(droppedAtMs, speed = 99.0), 79.0, false)
-        core.onGpsFix(fix(droppedAtMs, 0.05), false)
-
-        val retryPlan = requireNotNull(core.planRolloverIfDue())
-        assertEquals(failedPlan.oldPartialId, retryPlan.oldPartialId)
-        assertEquals(ROLLOVER_COMPLETED_MINUTES, retryPlan.sealedBatch.telemetryChunks.size)
-
-        core.clearWriteFailed()
-        val concurrentAtMs = wallMs + 1_000L
-        wallMs = concurrentAtMs
-        elapsedMs += 1_000L
-        core.onTelemetry(telemetry(concurrentAtMs, speed = 22.0), 78.0, false)
-        core.onGpsFix(fix(concurrentAtMs, 0.02), false)
-
-        val nextPartialId = core.commitRollover(retryPlan)
-        assertFalse(nextPartialId == retryPlan.oldPartialId)
-
-        val finishPlan = core.finish(MARKER_DISCONNECTED)
-        val remainingSamples = finishPlan.finalBatch!!.telemetryChunks.flatMap { TelemetryChunkCodec.decode(it.payload) }
-        assertTrue(remainingSamples.any { it.capturedAtMs == concurrentAtMs })
-        assertFalse(remainingSamples.any { it.capturedAtMs == droppedAtMs })
+    private fun RideHarness.rollOver() {
+        rideMinutes(ROLLOVER_COMPLETED_MINUTES + 1)
+        recorder.onError("roll over now")
     }
 
     @Test
-    fun `H3 recovery skips live registered partial, sealBatch forbids id reuse, and channel copy times out`() {
-        val root = tempFolder.newFolder("rides-h3")
-        val store = StandaloneBatchStore(root, nowMs = { baseMinuteMs })
-        store.registerActivePartial("live-partial")
+    fun `H2 a failed rollover keeps the ride in memory and resumes once writes work`() {
+        val ride = RideHarness(tempFolder.newFolder("h2"))
+        val blocker = File(ride.root, "queue").apply { writeText("not a directory") }
+        ride.recorder.onBoardReady()
+        ride.rollOver()
+        awaitUntil("write failure") { ride.recorder.stateSnapshot.writeFailure != null }
+        assertFalse(ride.recorder.stateSnapshot.recording)
+        assertTrue(ride.recorder.stateSnapshot.recordingWanted)
+        assertTrue(ride.store.pendingBatches().isEmpty())
 
-        val liveCore = StandaloneRideRecorderCore(testBoard(), StandaloneSettings(), { 0L }, wallNowMs = { baseMinuteMs }, elapsedNowMs = { 0L }, newId = { "live-partial" })
-        liveCore.onBoardReady()
-        liveCore.onTelemetry(telemetry(baseMinuteMs + 1_000L), 80.0, false)
-        assertTrue(store.writePartial(requireNotNull(liveCore.snapshotPartialForFlush()).batch) is PartialWriteResult.Written)
+        assertTrue(blocker.delete())
+        ride.recorder.onError("try again")
+        awaitUntil("recording resumes") { ride.recorder.stateSnapshot.recording }
+        ride.ride(samples = 3, withFixes = true)
+        ride.finish()
 
-        val crashedCore = StandaloneRideRecorderCore(testBoard(), StandaloneSettings(), { 0L }, wallNowMs = { baseMinuteMs }, elapsedNowMs = { 0L }, newId = { "crashed-partial" })
-        crashedCore.onBoardReady()
-        crashedCore.onTelemetry(telemetry(baseMinuteMs + 2_000L), 80.0, false)
-        assertTrue(store.writePartial(requireNotNull(crashedCore.snapshotPartialForFlush()).batch) is PartialWriteResult.Written)
+        val merged = ride.merged()
+        assertEquals(ride.expectedPhoneTimesMs, merged.samples.map { it.capturedAtMs })
+        assertEquals(ride.expectedPhoneTimesMs, merged.fixes.map { it.fixAtMs })
+    }
 
-        val recovery = store.recoverPartials()
-        assertEquals(1, recovery.recovered)
-        assertEquals(listOf("crashed-partial"), store.pendingBatches().map { it.batchId })
-        assertTrue(File(File(root, "partials"), "live-partial.json").exists())
+    @Test
+    fun `H2 a finish that cannot seal reports failure and leaves the ride recoverable`() {
+        val ride = RideHarness(tempFolder.newFolder("h2-finish"))
+        val blocker = File(ride.root, "queue").apply { writeText("not a directory") }
+        ride.recorder.onBoardReady()
+        ride.ride(samples = 5, withFixes = true)
+        val summary = ride.finish()
+        assertTrue(summary.seal is RideSealResult.Failed)
+        assertEquals(1, ride.partialFiles().size)
 
-        val differentSameId = crashedCore.finish(MARKER_RECORDING_STOP).finalBatch!!
-        assertNull(store.sealBatch(differentSameId))
+        assertTrue(blocker.delete())
+        assertEquals(1, ride.store.recoverPartials().recovered)
+        assertTrue(ride.partialFiles().isEmpty())
+        val merged = ride.merged()
+        assertEquals(ride.expectedPhoneTimesMs, merged.samples.map { it.capturedAtMs })
+        assertEquals(listOf(MARKER_CONNECTED, MARKER_DISCONNECTED), merged.markers.map { it.type })
+    }
 
-        val payloadFile = File(tempFolder.newFolder("stream"), "batch.json").apply { writeText("payload-bytes") }
-        val unblock = CountDownLatch(1)
-        val closedOnTimeout = AtomicBoolean(false)
-        val stalledOutput = object : OutputStream() {
-            override fun write(b: Int) {
-                unblock.await(5, TimeUnit.SECONDS)
-                throw IOException("closed")
-            }
+    @Test
+    fun `an exception while sealing still finishes the ride`() {
+        val ride = RideHarness(tempFolder.newFolder("crash-seal"))
+        ride.recorder.onBoardReady()
+        ride.ride(samples = 5)
+        ride.storeCrash = IllegalStateException("boom")
+        val summary = ride.finish()
+        assertEquals(RideSealResult.Failed("boom"), summary.seal)
+        assertTrue(ride.recorder.awaitFinished(1_000L))
 
-            override fun write(b: ByteArray, off: Int, len: Int) {
-                unblock.await(5, TimeUnit.SECONDS)
-                throw IOException("closed")
-            }
+        ride.storeCrash = null
+        ride.store.recoverPartials()
+        assertEquals(ride.expectedPhoneTimesMs, ride.merged().samples.map { it.capturedAtMs })
+        assertTrue(ride.partialFiles().isEmpty())
+    }
 
-            override fun close() {
-                unblock.countDown()
-            }
-        }
+    @Test
+    fun `H3 recovery leaves the partial of a running ride alone and never reuses a sealed id`() {
+        val ride = RideHarness(tempFolder.newFolder("h3"))
+        assertEquals(PartialWriteResult.Written, ride.store.writePartial(testBatch("crashed")))
+        ride.recorder.onBoardReady()
+        ride.ride(samples = PARTIAL_FLUSH_SAMPLE_THRESHOLD)
+        awaitUntil("live partial") { ride.partialFiles().any { it.name != "crashed.json" } }
+
+        ride.store.recoverPartials()
+        assertEquals(listOf("crashed"), ride.store.pendingBatches().map { it.batchId })
+        assertEquals(1, ride.partialFiles().size)
+
+        val differentSameId = testBatch("crashed").copy(controllerId = "other")
+        assertEquals(BatchSealResult.IdInUse, ride.store.sealBatch(differentSameId))
+        ride.finish()
+        assertEquals(ride.expectedPhoneTimesMs, ride.merged().samples.map { it.capturedAtMs })
+    }
+
+    private fun copyThrough(bytes: Int, stallTimeoutMs: Long, output: OutputStream, onStalled: () -> Unit): BatchSendOutcome {
+        val payload = File(tempFolder.newFolder(), "batch.json").apply { writeBytes(ByteArray(bytes)) }
         val io = Executors.newSingleThreadExecutor()
-        try {
-            val outcome = copyFileToOutputWithTimeout(
-                file = payloadFile,
-                output = stalledOutput,
-                timeoutMs = 50L,
-                ioExecutor = io,
-                onTimeout = {
-                    closedOnTimeout.set(true)
-                    unblock.countDown()
-                },
-            )
-            assertTrue(outcome is BatchSendOutcome.TransientFailure)
-            assertTrue(closedOnTimeout.get())
+        return try {
+            copyFileUntilStalled(payload, output, stallTimeoutMs, io, onStalled)
         } finally {
             io.shutdownNow()
         }
     }
 
     @Test
+    fun `N7 a slow but moving copy outlives the stall timeout`() {
+        val received = ByteArrayOutputStream()
+        val slow = object : OutputStream() {
+            override fun write(b: Int) = received.write(b)
+            override fun write(b: ByteArray, off: Int, len: Int) {
+                Thread.sleep(60L)
+                received.write(b, off, len)
+            }
+        }
+        val bytes = 10 * 16 * 1024
+        assertEquals(BatchSendOutcome.Sent, copyThrough(bytes, stallTimeoutMs = 200L, output = slow) { error("not stalled") })
+        assertEquals(bytes, received.size())
+    }
+
+    @Test
+    fun `N7 a copy without progress is aborted`() {
+        val unblock = CountDownLatch(1)
+        val stalled = AtomicBoolean(false)
+        val stuck = object : OutputStream() {
+            override fun write(b: Int) = blocked()
+            override fun write(b: ByteArray, off: Int, len: Int) = blocked()
+            override fun close() = unblock.countDown()
+            private fun blocked() {
+                unblock.await(5, TimeUnit.SECONDS)
+                throw IOException("closed")
+            }
+        }
+        val outcome = copyThrough(bytes = 16, stallTimeoutMs = 50L, output = stuck) { stalled.set(true) }
+        assertTrue(outcome is BatchSendOutcome.TransientFailure)
+        assertTrue(stalled.get())
+    }
+
+    @Test
+    fun `N7 a batch that keeps failing does not block the next one`() {
+        val store = StandaloneBatchStore(tempFolder.newFolder("n7"), nowMs = { BASE_MINUTE_MS })
+        seedBatch(store, "stuck")
+        seedBatch(store, "fine")
+        var elapsed = 0L
+        val sent = mutableListOf<String>()
+        val controller = StandaloneTransferController(
+            store = store,
+            sendFile = { file ->
+                val id = file.name.removeSuffix(".json")
+                sent.add(id)
+                if (id == "stuck") BatchSendOutcome.TransientFailure("channel write stalled") else BatchSendOutcome.Sent
+            },
+            elapsedNowMs = { elapsed },
+            wallNowMs = { BASE_MINUTE_MS },
+        )
+        assertEquals(5_000L, controller.drainPending())
+        assertEquals(listOf("stuck", "fine"), sent)
+        store.applyAck(BatchAck(batchId = "fine", status = BatchAckStatus.COMMITTED))
+        assertEquals(5_000L, controller.drainPending())
+        elapsed += 5_000L
+        assertEquals(15_000L, controller.drainPending())
+        assertEquals(listOf("stuck", "fine", "stuck"), sent)
+    }
+
+    @Test
+    fun `N6 a batch corrupted on the watch is parked instead of resent forever`() {
+        val store = StandaloneBatchStore(tempFolder.newFolder("n6"), nowMs = { BASE_MINUTE_MS })
+        seedBatch(store, "torn")
+        store.batchFile("torn").writeText("""{"schemaVersion":1,"batchId":"torn"""")
+        var elapsed = 0L
+        var sends = 0
+        val controller = StandaloneTransferController(
+            store = store,
+            sendFile = {
+                sends += 1
+                BatchSendOutcome.Sent
+            },
+            elapsedNowMs = { elapsed },
+            wallNowMs = { BASE_MINUTE_MS },
+        )
+        controller.drainPending()
+        elapsed += RETRY_BACKOFF_MS.last()
+        assertNull(controller.drainPending())
+        assertEquals(1, sends)
+        val record = store.snapshot().attentionRecords.single()
+        assertEquals(QueuedBatchState.REJECTED, record.state)
+        assertTrue(record.reason!!.startsWith("Local batch file corrupt"))
+        assertTrue(store.batchFile("torn").exists())
+    }
+
+    @Test
     fun `H4 transfer controller resends old STAGED batches after interval and STAGED cannot replace REJECTED`() {
         val root = tempFolder.newFolder("rides-h4")
-        var wallMs = baseMinuteMs
+        var wallMs = BASE_MINUTE_MS
         var elapsedMs = 1_000L
         val store = StandaloneBatchStore(root, nowMs = { wallMs })
 
-        fun seed(id: String) {
-            val core = StandaloneRideRecorderCore(testBoard(), StandaloneSettings(), { 0L }, wallNowMs = { wallMs }, elapsedNowMs = { 0L }, newId = { id })
-            core.onBoardReady()
-            core.onTelemetry(telemetry(wallMs + 1_000L), 80.0, false)
-            assertNotNull(store.sealBatch(core.finish(MARKER_DISCONNECTED).finalBatch!!))
-        }
-
-        seed("b-staged")
-        seed("b-rejected")
+        seedBatch(store, "b-staged")
+        seedBatch(store, "b-rejected")
         store.applyAck(BatchAck(batchId = "b-staged", status = BatchAckStatus.STAGED))
         store.applyAck(BatchAck(batchId = "b-rejected", status = BatchAckStatus.REJECTED, reason = "bad"))
         store.applyAck(BatchAck(batchId = "b-rejected", status = BatchAckStatus.STAGED))
@@ -446,260 +386,163 @@ class StandaloneRecordingTest {
     }
 
     @Test
-    fun `H6 onFaultObserved(null) returns early without dirtying when no fault is open`() {
-        var wallMs = baseMinuteMs + 1_000L
-        var elapsedMs = 1_000L
+    fun `H6 a healthy frame without an open fault does not dirty the ride`() {
+        var wallMs = BASE_MINUTE_MS + 1_000L
         val core = StandaloneRideRecorderCore(
             board = testBoard(),
             settings = StandaloneSettings(autoRecording = false),
             readClockOffsetMs = { 0L },
             wallNowMs = { wallMs },
-            elapsedNowMs = { elapsedMs },
+            elapsedNowMs = { wallMs - BASE_MINUTE_MS },
         )
-        assertFalse(core.isDirty)
-        assertFalse(core.onFaultObserved(null, wallMs))
-        assertFalse(core.isDirty)
+        core.onFaultObserved(null, wallMs)
         assertFalse(core.needsImmediateFlush)
+        assertNull(core.partial())
 
-        assertTrue(core.onFaultObserved(5, wallMs))
-        assertTrue(core.isDirty)
-        assertTrue(core.needsImmediateFlush)
-
-        val partial = requireNotNull(core.snapshotPartialForFlush())
-        core.markPartialFlushed(partial.generation)
-        assertFalse(core.isDirty)
-
-        wallMs += 1_000L
-        elapsedMs += 1_000L
-        assertTrue(core.onFaultObserved(null, wallMs))
-        assertTrue(core.isDirty)
-
-        val cleared = requireNotNull(core.snapshotPartialForFlush())
-        core.markPartialFlushed(cleared.generation)
-        assertFalse(core.isDirty)
-
-        wallMs += 1_000L
-        elapsedMs += 1_000L
-        assertFalse(core.onFaultObserved(null, wallMs))
-        assertFalse(core.isDirty)
-    }
-
-    @Test
-    fun `M1 rollover seeds in-memory carryover so late fixes for sealed minute survive 5s precedence`() {
-        var idSeq = 0
-        val core = StandaloneRideRecorderCore(
-            board = testBoard(),
-            settings = StandaloneSettings(),
-            readClockOffsetMs = { 0L },
-            wallNowMs = { baseMinuteMs },
-            elapsedNowMs = { 0L },
-            newId = { "m1-${++idSeq}" },
-        )
-        core.onBoardReady()
-        for (minute in 0..ROLLOVER_COMPLETED_MINUTES) {
-            val atMs = baseMinuteMs + minute * STANDALONE_MINUTE_BUCKET_MS + 10_000L
-            core.onGpsFix(fix(atMs, minute * 0.0001), idlePaused = false)
-            core.onGpsFix(fix(atMs + 10_000L, minute * 0.0001 + 0.00005), idlePaused = false)
+        repeat(2) { cleared ->
+            core.onFaultObserved(if (cleared == 1) null else 5, wallMs)
+            assertTrue(core.needsImmediateFlush)
+            core.beginFlush()
+            core.markPartialWritten(requireNotNull(core.partial()))
+            assertNull(core.partial())
+            wallMs += 1_000L
         }
-        val rollover = requireNotNull(core.planRolloverIfDue())
-        core.commitRollover(rollover)
-
-        val lastSealedMinute = baseMinuteMs + (ROLLOVER_COMPLETED_MINUTES - 1) * STANDALONE_MINUTE_BUCKET_MS
-        val lateFixAtMs = lastSealedMinute + 21_000L
-        core.onGpsFix(fix(lateFixAtMs, 0.009), idlePaused = false)
-
-        val finishPlan = core.finish(MARKER_DISCONNECTED)
-        val norm1 = rollover.sealedBatch.normalizeClockOffset()
-        val norm2 = finishPlan.finalBatch!!.normalizeClockOffset()
-
-        val fixes1 = norm1.rideTrackChunks.single { it.minuteStartMs == lastSealedMinute }
-            .let { RideTrackChunkCodec.decode(it.payload) }
-        val fixes2 = norm2.rideTrackChunks.single { it.minuteStartMs == lastSealedMinute }
-            .let { RideTrackChunkCodec.decode(it.payload) }
-
-        val merged = mergeRideTrackFixes(fixes1, fixes2)
-        assertEquals(
-            listOf(lastSealedMinute + 10_000L, lastSealedMinute + 20_000L, lateFixAtMs),
-            merged.map { it.fixAtMs },
-        )
+        core.onFaultObserved(null, wallMs)
+        assertFalse(core.needsImmediateFlush)
+        assertNull(core.partial())
     }
 
     @Test
-    fun `M2 clock offset tracker anchors with wall-minus-elapsed, adjusts on wall jump, and expires on reboot or age`() {
-        val file = File(tempFolder.newFolder("clock-m2"), "offset.json")
+    fun `M1 late fixes for a sealed minute survive the phone merge`() {
+        val ride = RideHarness(tempFolder.newFolder("m1"))
+        ride.recorder.onBoardReady()
+        ride.rollOver()
+        awaitUntil("rollover sealed") { ride.store.pendingBatches().size == 1 }
+        val lastSealedFixMs = ride.merged().fixes.last().fixAtMs
+        ride.recorder.onGpsFix(testFix(lastSealedFixMs + 5_000L, 0.009), idlePaused = false)
+        ride.finish()
+        assertEquals(
+            (ride.expectedPhoneTimesMs + (lastSealedFixMs + 5_000L)).sorted(),
+            ride.merged().fixes.map { it.fixAtMs },
+        )
+    }
+
+    private inner class SyncedClock {
+        private val file = File(tempFolder.newFolder(), "offset.json")
         var wall = 100_000L
         var elapsed = 1_000L
-        var boot = 1
-        val tracker = StandaloneClockOffsetTracker(
-            file = file,
-            wallNowMs = { wall },
-            elapsedNowMs = { elapsed },
-            bootCount = { boot },
-            maxAgeMs = 1_000_000L,
-        )
 
-        val (ping, pending) = tracker.beginPing()
-        wall += 200L
-        elapsed += 200L
-        val accepted = requireNotNull(tracker.acceptPong(ClockPong(watchSentAtMs = ping.watchSentAtMs, phoneAtMs = 105_100L), pending))
-        assertEquals(5_000L, accepted.offsetMs)
+        fun tracker(boot: Int = 1) =
+            StandaloneClockOffsetTracker(file, wallNowMs = { wall }, elapsedNowMs = { elapsed }, bootCount = { boot })
 
-        wall += 61_000L
-        elapsed += 1_000L
+        fun advance(ms: Long) {
+            wall += ms
+            elapsed += ms
+        }
+
+        fun sync(tracker: StandaloneClockOffsetTracker, offsetMs: Long) {
+            val (ping, pending) = tracker.beginPing()
+            advance(200L)
+            assertNotNull(tracker.acceptPong(ClockPong(watchSentAtMs = ping.watchSentAtMs, phoneAtMs = wall - 100L + offsetMs), pending))
+        }
+    }
+
+    @Test
+    fun `M2 clock offset follows wall clock jumps in both directions`() {
+        val clock = SyncedClock()
+        val tracker = clock.tracker()
+        clock.sync(tracker, offsetMs = 5_000L)
+        assertEquals(5_000L, tracker.currentOffsetMs())
+
+        clock.wall += 61_000L
+        clock.elapsed += 1_000L
         assertEquals(-55_000L, tracker.currentOffsetMs())
-        assertEquals(106_200L, wall + tracker.currentOffsetMs())
-
-        wall -= 90_000L
-        elapsed += 1_000L
+        clock.wall -= 90_000L
+        clock.elapsed += 1_000L
         assertEquals(36_000L, tracker.currentOffsetMs())
-        assertEquals(107_200L, wall + tracker.currentOffsetMs())
+        assertEquals(36_000L, clock.tracker().currentOffsetMs())
+    }
 
-        val reloaded = StandaloneClockOffsetTracker(file, wallNowMs = { wall }, elapsedNowMs = { elapsed }, bootCount = { boot }, maxAgeMs = 1_000_000L)
-        assertEquals(36_000L, reloaded.currentOffsetMs())
-
-        val afterReboot = StandaloneClockOffsetTracker(file, wallNowMs = { wall }, elapsedNowMs = { elapsed }, bootCount = { boot + 1 }, maxAgeMs = 1_000_000L)
-        assertEquals(DEFAULT_CLOCK_OFFSET_MS, afterReboot.currentOffsetMs())
-        assertFalse(afterReboot.current().synced)
-        assertTrue(afterReboot.shouldSync())
-
-        elapsed += 1_000_001L
-        wall += 1_000_001L
-        assertEquals(DEFAULT_CLOCK_OFFSET_MS, tracker.currentOffsetMs())
-        assertFalse(tracker.current().synced)
+    @Test
+    fun `N4 clock offset never expires within a boot and only asks for a new sync`() {
+        val clock = SyncedClock()
+        val tracker = clock.tracker()
+        clock.sync(tracker, offsetMs = 5_000L)
+        assertFalse(tracker.shouldSync())
+        clock.advance(72L * 60L * 60L * 1_000L)
+        assertEquals(5_000L, tracker.currentOffsetMs())
+        assertTrue(tracker.current().synced)
         assertTrue(tracker.shouldSync())
     }
 
     @Test
-    fun `M2 offset change at seal and wall clock jump mid-ride produce zero loss or duplication through normalize and merge`() {
-        var wall = baseMinuteMs + 10_000L
-        var elapsed = 10_000L
-        val clockFile = File(tempFolder.newFolder("clock-jump"), "offset.json")
-        val tracker = StandaloneClockOffsetTracker(clockFile, wallNowMs = { wall }, elapsedNowMs = { elapsed }, bootCount = { 1 })
+    fun `N4 clock offset survives a reboot as unsynced`() {
+        val clock = SyncedClock()
+        clock.sync(clock.tracker(), offsetMs = 5_000L)
+        val rebooted = clock.tracker(boot = 2)
+        assertEquals(5_000L, rebooted.currentOffsetMs())
+        assertFalse(rebooted.current().synced)
+        assertTrue(rebooted.shouldSync())
 
-        val (ping, pending) = tracker.beginPing()
-        wall += 100L
-        elapsed += 100L
-        requireNotNull(tracker.acceptPong(ClockPong(watchSentAtMs = ping.watchSentAtMs, phoneAtMs = wall - 50L + 5_000L), pending))
-        assertEquals(5_000L, tracker.currentOffsetMs())
-
-        var idSeq = 0
-        val core = StandaloneRideRecorderCore(
-            board = testBoard(),
-            settings = StandaloneSettings(),
-            readClockOffsetMs = { tracker.currentOffsetMs() },
-            wallNowMs = { wall },
-            elapsedNowMs = { elapsed },
-            newId = { "m2-${++idSeq}" },
-        )
-        core.onBoardReady()
-
-        val expectedPhoneSampleTimes = mutableListOf<Long>()
-        val expectedPhoneFixTimes = mutableListOf<Long>()
-
-        val t1Wall = wall
-        expectedPhoneSampleTimes.add(t1Wall + 5_000L)
-        expectedPhoneFixTimes.add(t1Wall + 5_000L)
-        core.onTelemetry(telemetry(t1Wall, speed = 12.0), 80.0, false)
-        core.onGpsFix(fix(t1Wall, 0.0001), false)
-
-        wall += 121_000L
-        elapsed += 1_000L
-        assertEquals(-115_000L, tracker.currentOffsetMs())
-
-        val t2Wall = wall
-        val shiftedOffset = -113_000L
-        expectedPhoneSampleTimes.add(t2Wall + shiftedOffset)
-        expectedPhoneFixTimes.add(t2Wall + shiftedOffset)
-        core.onTelemetry(telemetry(t2Wall, speed = 13.0), 80.0, false)
-        core.onGpsFix(fix(t2Wall, 0.0002), false)
-
-        val forced = requireNotNull(core.peekForcedSeal())
-        core.commitForcedSeal(forced)
-
-        for (minute in 1..ROLLOVER_COMPLETED_MINUTES) {
-            wall += STANDALONE_MINUTE_BUCKET_MS
-            elapsed += STANDALONE_MINUTE_BUCKET_MS
-            expectedPhoneSampleTimes.add(wall + shiftedOffset)
-            expectedPhoneFixTimes.add(wall + shiftedOffset)
-            core.onTelemetry(telemetry(wall, speed = 14.0 + minute), 79.0, false)
-            core.onGpsFix(fix(wall, minute * 0.0001), false)
-        }
-
-        val rollover = requireNotNull(core.planRolloverIfDue(freshClockOffsetMs = shiftedOffset))
-        core.commitRollover(rollover)
-        val finishPlan = core.finish(MARKER_DISCONNECTED, freshClockOffsetMs = shiftedOffset)
-
-        val batches = listOf(forced.sealedBatch, rollover.sealedBatch, finishPlan.finalBatch!!)
-            .map { it.normalizeClockOffset() }
-
-        val mergedTelemetryByMinute = LinkedHashMap<Long, List<app.vescape.core.recording.TelemetrySample>>()
-        val mergedFixesByMinute = LinkedHashMap<Long, List<app.vescape.core.recording.RideTrackFix>>()
-        for (batch in batches) {
-            for (chunk in batch.telemetryChunks) {
-                val incoming = TelemetryChunkCodec.decode(chunk.payload)
-                val stored = mergedTelemetryByMinute[chunk.minuteStartMs].orEmpty()
-                mergedTelemetryByMinute[chunk.minuteStartMs] = mergeTelemetrySamples(stored, incoming)
-            }
-            for (chunk in batch.rideTrackChunks) {
-                val incoming = RideTrackChunkCodec.decode(chunk.payload)
-                val stored = mergedFixesByMinute[chunk.minuteStartMs].orEmpty()
-                mergedFixesByMinute[chunk.minuteStartMs] = mergeRideTrackFixes(stored, incoming)
-            }
-        }
-
-        val allMergedSamples = mergedTelemetryByMinute.values.flatten().map { it.capturedAtMs }.sorted()
-        val allMergedFixes = mergedFixesByMinute.values.flatten().map { it.fixAtMs }.sorted()
-
-        assertEquals(expectedPhoneSampleTimes.sorted(), allMergedSamples)
-        assertEquals(expectedPhoneFixTimes.sorted(), allMergedFixes)
-        assertEquals(expectedPhoneFixTimes[0] + 3_000L, expectedPhoneFixTimes[1])
+        clock.elapsed = 100L
+        val elapsedReset = clock.tracker()
+        assertEquals(5_000L, elapsedReset.currentOffsetMs())
+        assertFalse(elapsedReset.current().synced)
     }
 
     @Test
-    fun `M3 disconnect and give-up emit disconnected without extra error marker, Stop recording emits recording_stop`() {
+    fun `N4 a pong after a sealed rollover does not shift the rest of the ride`() {
+        val ride = RideHarness(tempFolder.newFolder("n4"))
+        ride.recorder.onBoardReady()
+        ride.rollOver()
+        awaitUntil("rollover sealed") { ride.store.pendingBatches().size == 1 }
+        ride.clockOffsetMs = 45_000L
+        ride.ride(samples = 5, withFixes = true)
+        val summary = ride.finish()
+        assertEquals(0L, summary.clockOffsetMs)
+        assertEquals(ride.expectedPhoneTimesMs, ride.merged().samples.map { it.capturedAtMs })
+        assertEquals(ride.expectedPhoneTimesMs, ride.merged().fixes.map { it.fixAtMs })
+    }
+
+    @Test
+    fun `N4 a pong before the first sealed batch applies to the whole ride`() {
+        val ride = RideHarness(tempFolder.newFolder("n4-first"))
+        ride.recorder.onBoardReady()
+        ride.ride(samples = PARTIAL_FLUSH_SAMPLE_THRESHOLD)
+        awaitUntil("partial") { ride.partialFiles().isNotEmpty() }
+        ride.clockOffsetMs = 45_000L
+        ride.ride(samples = 5)
+        assertEquals(45_000L, ride.finish().clockOffsetMs)
+        assertEquals(ride.expectedPhoneTimesMs.map { it + 45_000L }, ride.merged().samples.map { it.capturedAtMs })
+    }
+
+    @Test
+    fun `M3 disconnect and give-up emit disconnected, stop recording emits recording_stop`() {
         assertEquals(MARKER_DISCONNECTED, standaloneDisconnectEndMarker())
         assertEquals(MARKER_DISCONNECTED, standaloneGiveUpEndMarker(everConnected = true))
         assertNull(standaloneGiveUpEndMarker(everConnected = false))
 
-        var wallMs = baseMinuteMs + 5_000L
-        val disconnectCore = StandaloneRideRecorderCore(testBoard(), StandaloneSettings(), { 0L }, wallNowMs = { wallMs }, elapsedNowMs = { 5_000L })
-        disconnectCore.onBoardReady()
-        val disconnectBatch = disconnectCore.finish(endMarker = standaloneDisconnectEndMarker()).finalBatch!!
-        assertEquals(listOf(MARKER_CONNECTED, MARKER_DISCONNECTED), disconnectBatch.markers.map { it.type })
-
-        val stopRecCore = StandaloneRideRecorderCore(testBoard(), StandaloneSettings(), { 0L }, wallNowMs = { wallMs }, elapsedNowMs = { 5_000L })
-        stopRecCore.onBoardReady()
-        stopRecCore.setRecordingEnabled(false)
-        val stopRecBatch = stopRecCore.finish(endMarker = standaloneDisconnectEndMarker()).finalBatch!!
-        assertEquals(listOf(MARKER_CONNECTED, MARKER_RECORDING_STOP), stopRecBatch.markers.map { it.type })
-
-        val appStopCore = StandaloneRideRecorderCore(testBoard(), StandaloneSettings(), { 0L }, wallNowMs = { wallMs }, elapsedNowMs = { 5_000L })
-        appStopCore.onBoardReady()
-        val appStopBatch = appStopCore.finish(endMarker = MARKER_APP_STOP).finalBatch!!
-        assertEquals(listOf(MARKER_CONNECTED, MARKER_APP_STOP), appStopBatch.markers.map { it.type })
-
-        val yieldCore = StandaloneRideRecorderCore(testBoard(), StandaloneSettings(), { 1_500L }, wallNowMs = { wallMs }, elapsedNowMs = { 5_000L })
-        yieldCore.onBoardReady()
-        yieldCore.onTelemetry(telemetry(wallMs, odometer = 500.0), batteryPercent = 70.0, idlePaused = false)
-        wallMs += 1_000L
-        yieldCore.onFaultObserved(faultCode = 7, atMs = wallMs)
-        val yieldPlan = yieldCore.finish(endMarker = null)
-        assertEquals(listOf(MARKER_CONNECTED), yieldPlan.finalBatch!!.markers.map { it.type })
-        assertEquals(1_500L, yieldPlan.baseSummary.clockOffsetMs)
-        assertEquals(7, yieldPlan.baseSummary.openFault?.code)
-        assertNull(yieldPlan.baseSummary.openFault?.clearedAtMs)
-        assertEquals(70.0, yieldPlan.baseSummary.lastBattery!!.percent, 1e-6)
-        assertEquals(500.0, yieldPlan.baseSummary.lastOdometer!!.meters, 1e-6)
+        fun markersAfter(endMarker: String?, beforeEnd: (StandaloneRideRecorder) -> Unit = {}): List<String> {
+            val ride = RideHarness(tempFolder.newFolder())
+            ride.recorder.onBoardReady()
+            beforeEnd(ride.recorder)
+            ride.finish(endMarker)
+            return ride.merged().markers.map { it.type }
+        }
+        assertEquals(listOf(MARKER_CONNECTED, MARKER_DISCONNECTED), markersAfter(standaloneDisconnectEndMarker()))
+        assertEquals(listOf(MARKER_CONNECTED, MARKER_APP_STOP), markersAfter(MARKER_APP_STOP))
+        assertEquals(listOf(MARKER_CONNECTED), markersAfter(null))
+        assertEquals(
+            listOf(MARKER_CONNECTED, MARKER_RECORDING_STOP),
+            markersAfter(standaloneDisconnectEndMarker()) { it.setRecordingEnabled(false) },
+        )
     }
 
     @Test
     fun `M4 transfer controller backs off per batch by attempts after Sent`() {
         val root = tempFolder.newFolder("rides-m4")
-        val store = StandaloneBatchStore(root, nowMs = { baseMinuteMs })
-        val core = StandaloneRideRecorderCore(testBoard(), StandaloneSettings(), { 0L }, wallNowMs = { baseMinuteMs }, elapsedNowMs = { 0L }, newId = { "b-backoff" })
-        core.onBoardReady()
-        core.onTelemetry(telemetry(baseMinuteMs + 1_000L), 80.0, false)
-        assertNotNull(store.sealBatch(core.finish(MARKER_DISCONNECTED).finalBatch!!))
+        val store = StandaloneBatchStore(root, nowMs = { BASE_MINUTE_MS })
+        seedBatch(store, "b-backoff")
 
         val sent = mutableListOf<String>()
         var elapsed = 10_000L
@@ -710,7 +553,7 @@ class StandaloneRecordingTest {
                 BatchSendOutcome.Sent
             },
             elapsedNowMs = { elapsed },
-            wallNowMs = { baseMinuteMs },
+            wallNowMs = { BASE_MINUTE_MS },
         )
 
         assertEquals(5_000L, controller.drainPending())
@@ -730,30 +573,6 @@ class StandaloneRecordingTest {
     }
 
     @Test
-    fun `M5 storage full clears recording status and GPS demand, and resumes when space frees`() {
-        val core = StandaloneRideRecorderCore(testBoard(), StandaloneSettings(), { 0L }, wallNowMs = { baseMinuteMs }, elapsedNowMs = { 0L })
-        assertTrue(core.onBoardReady())
-        assertTrue(standaloneGpsWanted(core.stateSnapshot, idlePaused = false, ridingThroughDropout = true))
-
-        val fullState = core.markStorageFull(true)
-        assertFalse(fullState.recording)
-        assertTrue(fullState.recordingWanted)
-        assertTrue(fullState.storageFull)
-        assertFalse(standaloneGpsWanted(fullState, idlePaused = false, ridingThroughDropout = true))
-        assertEquals(
-            "Not recording (storage full)",
-            standaloneRecordingStatusLabel(
-                StandaloneRide("board-1", "Floatwheel", BoardPhase.Connected, recording = fullState.recording, recordingWanted = fullState.recordingWanted, storageFull = fullState.storageFull),
-            ),
-        )
-
-        val freedState = core.markStorageFull(false)
-        assertTrue(freedState.recording)
-        assertFalse(freedState.storageFull)
-        assertTrue(standaloneGpsWanted(freedState, idlePaused = false, ridingThroughDropout = true))
-    }
-
-    @Test
     fun `M6 recoverPartials quarantines corrupt or unsupported partials into cap and keeps files on IOException`() {
         val root = tempFolder.newFolder("rides-m6")
         val partialsDir = File(root, "partials").apply { mkdirs() }
@@ -768,7 +587,7 @@ class StandaloneRecordingTest {
 
         val store = StandaloneBatchStore(
             rootDir = root,
-            nowMs = { baseMinuteMs },
+            nowMs = { BASE_MINUTE_MS },
             readFileBytes = { file ->
                 if (file.name == "iofail.json") throw IOException("transient read error")
                 file.readBytes()
@@ -795,222 +614,146 @@ class StandaloneRecordingTest {
     }
 
     @Test
-    fun `M7 fix-carryover expires after TTL and tolerates malformed entries without crashing`() {
-        val root = tempFolder.newFolder("rides-m7")
-        var now = baseMinuteMs + 5_000L
-        val store = StandaloneBatchStore(root, nowMs = { now })
+    fun `N9 raw carryover fixes are pruned on time after an early commit`() {
+        val ride = RideHarness(tempFolder.newFolder("n9"))
+        val carryoverFile = File(ride.root, "fix-carryover.json")
+        ride.recorder.onBoardReady()
+        ride.ride(samples = 5, withFixes = true)
+        val sealed = ride.finish().seal as RideSealResult.Sealed
+        ride.store.applyAck(BatchAck(batchId = sealed.finalBatchId, status = BatchAckStatus.COMMITTED))
+        assertTrue(carryoverFile.readText().contains("latitudeE7"))
+        assertTrue(ride.store.needsBackgroundSync())
 
+        ride.advance(60_000L)
+        val nextPruneMs = requireNotNull(ride.store.pruneExpiredCarryover())
+        assertEquals(CARRYOVER_EXPIRY_MS - 60_000L, nextPruneMs)
+        assertTrue(carryoverFile.exists())
+
+        ride.advance(nextPruneMs)
+        assertNull(ride.store.pruneExpiredCarryover())
+        assertFalse(carryoverFile.exists())
+        assertFalse(ride.store.needsBackgroundSync())
+    }
+
+    @Test
+    fun `M7 carryover skips malformed entries and removes an unreadable file`() {
+        val root = tempFolder.newFolder("m7")
+        val nowMs = BASE_MINUTE_MS + 5_000L
+        val store = StandaloneBatchStore(root, nowMs = { nowMs })
         val carryoverFile = File(root, "fix-carryover.json")
         carryoverFile.writeText(
-            """{"boards":{"board-1":[{"phoneMinuteStartMs":$baseMinuteMs,"savedAtMs":$now,"fixes":[{"fixAtMs":${baseMinuteMs + 1_000L},"latitudeE7":511000000,"longitudeE7":170000000},{"fixAtMs":${baseMinuteMs + 2_000L}}]}]}}""",
+            """{"boards":{"board-1":[{"phoneMinuteStartMs":$BASE_MINUTE_MS,"savedAtMs":$nowMs,"fixes":[{"fixAtMs":${BASE_MINUTE_MS + 1_000L},"latitudeE7":511000000,"longitudeE7":170000000},{"fixAtMs":${BASE_MINUTE_MS + 2_000L}}]}]}}""",
         )
-
-        val loaded = store.carryoverPhoneFixesFor("board-1", baseMinuteMs)
-        assertEquals(1, loaded.size)
-        assertEquals(baseMinuteMs + 1_000L, loaded.single().fixAtMs)
-
-        val core = StandaloneRideRecorderCore(testBoard(), StandaloneSettings(), { 0L }, wallNowMs = { now }, elapsedNowMs = { 0L }, newId = { "b-m7" })
-        core.onBoardReady()
-        core.onTelemetry(telemetry(now), 80.0, false)
-        assertNotNull(store.sealBatch(core.finish(MARKER_DISCONNECTED).finalBatch!!))
-
-        now += CARRYOVER_EXPIRY_MS + 1_000L
-        store.applyAck(BatchAck(batchId = "b-m7", status = BatchAckStatus.COMMITTED))
-        assertFalse(carryoverFile.exists())
-        assertTrue(store.carryoverPhoneFixesFor("board-1", baseMinuteMs).isEmpty())
-    }
-
-    @Test
-    fun `L1 and 837 seam preserve lastBattery and lastOdometer across rollover and omit finalBatchId on seal failure`() {
-        val root = tempFolder.newFolder("rides-837")
-        val store = StandaloneBatchStore(root, nowMs = { baseMinuteMs })
-        val core = StandaloneRideRecorderCore(testBoard(), StandaloneSettings(), { 0L }, wallNowMs = { baseMinuteMs }, elapsedNowMs = { 0L })
-        core.onBoardReady()
-        for (minute in 0..ROLLOVER_COMPLETED_MINUTES) {
-            val atMs = baseMinuteMs + minute * STANDALONE_MINUTE_BUCKET_MS + 1_000L
-            core.onTelemetry(telemetry(atMs, odometer = 2000.0 + minute * 100.0), batteryPercent = 88.0 - minute, idlePaused = false)
-        }
-        val rollover = requireNotNull(core.planRolloverIfDue())
-        core.commitRollover(rollover)
-        val finishPlan = core.finish(endMarker = null)
-        assertNotNull(finishPlan.baseSummary.lastBattery)
-        assertNotNull(finishPlan.baseSummary.lastOdometer)
-        assertEquals(78.0, finishPlan.baseSummary.lastBattery!!.percent, 1e-6)
-        assertEquals(3000.0, finishPlan.baseSummary.lastOdometer!!.meters, 1e-6)
-
-        val recorder = StandaloneRideRecorder(
-            board = testBoard(),
-            settings = StandaloneSettings(),
-            readClockOffsetMs = { 0L },
-            store = store,
-            onQueueChanged = {},
-            onBatchSealed = {},
-            onRecorderStateChanged = {},
-            wallNowMs = { baseMinuteMs + 5_000L },
-            elapsedNowMs = { 5_000L },
-        )
-        recorder.onBoardReady()
-        recorder.onTelemetry(telemetry(baseMinuteMs + 5_000L, odometer = 4200.0), 65.0, false)
-        val latch = CountDownLatch(1)
-        var asyncSummary: StandaloneFinishSummary? = null
-        recorder.finishAsync(endMarker = null) { summary ->
-            asyncSummary = summary
-            latch.countDown()
-        }
-        assertTrue(latch.await(5, TimeUnit.SECONDS))
-        assertNotNull(asyncSummary?.finalBatchId)
-        assertEquals(65.0, asyncSummary!!.lastBattery!!.percent, 1e-6)
-        assertEquals(4200.0, asyncSummary!!.lastOdometer!!.meters, 1e-6)
-
-        val blockedDir = tempFolder.newFile("not-a-dir")
-        val brokenStore = StandaloneBatchStore(blockedDir, nowMs = { baseMinuteMs })
-        val failingRecorder = StandaloneRideRecorder(
-            board = testBoard(),
-            settings = StandaloneSettings(),
-            readClockOffsetMs = { 0L },
-            store = brokenStore,
-            onQueueChanged = {},
-            onBatchSealed = {},
-            onRecorderStateChanged = {},
-            wallNowMs = { baseMinuteMs + 6_000L },
-            elapsedNowMs = { 6_000L },
-        )
-        failingRecorder.onBoardReady()
-        failingRecorder.onTelemetry(telemetry(baseMinuteMs + 6_000L), 60.0, false)
-        val failLatch = CountDownLatch(1)
-        var failSummary: StandaloneFinishSummary? = null
-        failingRecorder.finishAsync(endMarker = null) { summary ->
-            failSummary = summary
-            failLatch.countDown()
-        }
-        assertTrue(failLatch.await(5, TimeUnit.SECONDS))
-        assertNull(failSummary!!.finalBatchId)
-    }
-
-    @Test
-    fun `crash recovery seals partial with its frozen offset and preserves whole-minute fixes across offset change`() {
-        val root = tempFolder.newFolder("rides-crash")
-        val diagnostics = mutableListOf<Pair<String, Boolean>>()
-        val store = StandaloneBatchStore(root, nowMs = { baseMinuteMs }, onDiagnostic = { m, w -> diagnostics.add(m to w) })
-
-        val offsetBeforeCrash = 30_000L
-        val session1 = StandaloneRideRecorderCore(
-            board = testBoard(),
-            settings = StandaloneSettings(),
-            readClockOffsetMs = { offsetBeforeCrash },
-            wallNowMs = { baseMinuteMs + 5_000L },
-            elapsedNowMs = { 1_000L },
-            newId = { "batch-crashed" },
-        )
-        session1.onBoardReady()
-        session1.onGpsFix(fix(baseMinuteMs + 5_000L, 0.0001), idlePaused = false)
-        session1.onGpsFix(fix(baseMinuteMs + 10_000L, 0.0002), idlePaused = false)
-        val partial1 = requireNotNull(session1.snapshotPartialForFlush()).batch
-        assertTrue(store.writePartial(partial1) is PartialWriteResult.Written)
-
-        File(File(root, "partials"), "torn-partial.json").writeText("{corrupt json")
-
-        val recovery = store.recoverPartials()
-        assertEquals(1, recovery.recovered)
-        assertEquals(1, recovery.corrupt)
-        assertTrue(diagnostics.any { it.second && it.first.contains("corrupt partial") })
-        assertEquals(1, store.snapshot().corruptCount)
-
-        val recoveredBatch = StandaloneRideBatchCodec.decode(store.batchFile("batch-crashed").readBytes())
-        assertEquals(offsetBeforeCrash, recoveredBatch.clockOffsetMs)
-
-        val offsetAfterRecovery = 32_000L
-        val carryoverPhoneFixes = store.carryoverPhoneFixesFor("board-1", baseMinuteMs)
-        assertEquals(2, carryoverPhoneFixes.size)
-
-        val session2 = StandaloneRideRecorderCore(
-            board = testBoard(),
-            settings = StandaloneSettings(),
-            readClockOffsetMs = { offsetAfterRecovery },
-            initialCarryoverPhoneFixesByMinute = mapOf(baseMinuteMs to carryoverPhoneFixes),
-            wallNowMs = { baseMinuteMs + 10_500L },
-            elapsedNowMs = { 500L },
-            newId = { "batch-resumed" },
-        )
-        session2.onBoardReady()
-        session2.onGpsFix(fix(baseMinuteMs + 10_500L, 0.0003), idlePaused = false)
-        val finishPlan = session2.finish(endMarker = MARKER_DISCONNECTED)
-        val resumedBatch = requireNotNull(finishPlan.finalBatch)
-
-        val normalized1 = recoveredBatch.normalizeClockOffset()
-        val normalized2 = resumedBatch.normalizeClockOffset()
-
-        val fixes1 = normalized1.rideTrackChunks.single { it.minuteStartMs == baseMinuteMs }
-            .let { RideTrackChunkCodec.decode(it.payload) }
-        val fixes2 = normalized2.rideTrackChunks.single { it.minuteStartMs == baseMinuteMs }
-            .let { RideTrackChunkCodec.decode(it.payload) }
-
-        val merged = mergeRideTrackFixes(fixes1, fixes2)
         assertEquals(
-            listOf(baseMinuteMs + 35_000L, baseMinuteMs + 40_000L, baseMinuteMs + 42_500L),
-            merged.map { it.fixAtMs },
+            listOf(BASE_MINUTE_MS + 1_000L),
+            store.carryoverPhoneFixesFor("board-1", BASE_MINUTE_MS).map { it.fixAtMs },
+        )
+        carryoverFile.writeText("""{"boards":{"board-1":[{"latitudeE7":5110""")
+        assertNull(store.pruneExpiredCarryover())
+        assertFalse(carryoverFile.exists())
+    }
+
+    @Test
+    fun `N5 summary carries battery, odometer, open fault and recording intent across a rollover`() {
+        val ride = RideHarness(tempFolder.newFolder("n5"), readClockOffsetMs = { 1_500L })
+        val startedAtMs = ride.wallMs
+        ride.recorder.onBoardReady()
+        ride.rollOver()
+        awaitUntil("rollover sealed") { ride.store.pendingBatches().size == 1 }
+        ride.recorder.onFaultObserved(7, ride.wallMs)
+        val summary = ride.finish(endMarker = null)
+
+        assertEquals(RideSealResult.Sealed(ride.store.pendingBatches().last().batchId), summary.seal)
+        assertEquals(StandaloneRecordingIntent.CONTINUE, summary.recordingIntent)
+        assertEquals(startedAtMs, summary.recordingStartedAtMs)
+        assertEquals(7, summary.openFault!!.code)
+        assertNull(summary.openFault!!.clearedAtMs)
+        assertEquals(80.0, summary.lastBattery!!.percent, 1e-6)
+        assertEquals(1234.0, summary.lastOdometer!!.meters, 1e-6)
+        assertEquals(1_500L, summary.clockOffsetMs)
+    }
+
+    @Test
+    fun `N5 summary tells a stopped recording from the default and an empty ride from a failed one`() {
+        val stopped = RideHarness(tempFolder.newFolder("n5-stopped"))
+        stopped.recorder.onBoardReady()
+        stopped.recorder.setRecordingEnabled(false)
+        val stoppedSummary = stopped.finish(endMarker = null)
+        assertEquals(StandaloneRecordingIntent.STOPPED, stoppedSummary.recordingIntent)
+        assertNull(stoppedSummary.recordingStartedAtMs)
+        assertTrue(stoppedSummary.seal is RideSealResult.Sealed)
+
+        val untouched = RideHarness(tempFolder.newFolder("n5-default"), settings = StandaloneSettings(autoRecording = false))
+        untouched.recorder.onBoardReady()
+        val defaultSummary = untouched.finish(endMarker = null)
+        assertEquals(StandaloneRecordingIntent.DEFAULT, defaultSummary.recordingIntent)
+        assertEquals(RideSealResult.NothingToSeal, defaultSummary.seal)
+    }
+
+    @Test
+    fun `N5 every stop caller gets the current ride once the seal and the Board link are both done`() {
+        val summary = RideHarness(tempFolder.newFolder("n5-end")).finish()
+        val end = StandaloneRideEnd()
+        val results = mutableListOf<StandaloneFinishSummary?>()
+        end.whenDone { results.add(it) }
+        end.onSealed(summary)
+        end.whenDone { results.add(it) }
+        assertTrue(results.isEmpty())
+        end.onLinkReleased()
+        assertEquals(listOf<StandaloneFinishSummary?>(summary, summary), results)
+        end.whenDone { results.add(it) }
+        end.onLinkReleased()
+        assertEquals(3, results.size)
+    }
+
+    @Test
+    fun `crash recovery keeps the old offset and whole-minute fixes across an offset change`() {
+        val root = tempFolder.newFolder("crash")
+        val crashed = RideHarness(root, startWallMs = BASE_MINUTE_MS + 5_000L, readClockOffsetMs = { 30_000L })
+        crashed.recorder.onBoardReady()
+        crashed.ride(samples = 2, stepMs = 5_000L, withFixes = true)
+        crashed.recorder.onError("flush")
+        awaitUntil("partial") {
+            crashed.partialFiles().any { RideTrackChunkCodec.decode(StandaloneRideBatchCodec.decode(it.readBytes()).rideTrackChunks.single().payload).size == 2 }
+        }
+
+        val resumed = RideHarness(root, startWallMs = BASE_MINUTE_MS + 15_500L, readClockOffsetMs = { 32_000L })
+        resumed.recorder.onBoardReady()
+        resumed.recorder.onGpsFix(testFix(BASE_MINUTE_MS + 15_500L, 0.0003), idlePaused = false)
+        resumed.finish()
+
+        assertEquals(2, resumed.merged().batches.size)
+        assertEquals(
+            listOf(BASE_MINUTE_MS + 35_000L, BASE_MINUTE_MS + 40_000L, BASE_MINUTE_MS + 47_500L),
+            resumed.merged().fixes.map { it.fixAtMs },
         )
     }
 
     @Test
-    fun `mid-ride rollover cuts on phoneMinuteStartMs into disjoint normalized minutes`() {
-        val offsetMs = 30_000L
-        var idCounter = 0
-        val core = StandaloneRideRecorderCore(
-            board = testBoard(),
-            settings = StandaloneSettings(),
-            readClockOffsetMs = { offsetMs },
-            wallNowMs = { baseMinuteMs },
-            elapsedNowMs = { 0L },
-            newId = { "roll-${++idCounter}" },
-        )
-        core.onBoardReady()
-        for (minute in 0..ROLLOVER_COMPLETED_MINUTES) {
-            val rawAtMs = baseMinuteMs + minute * STANDALONE_MINUTE_BUCKET_MS + 29_000L
-            core.onGpsFix(fix(rawAtMs, minute * 0.0001), idlePaused = false)
-            core.onGpsFix(fix(rawAtMs + 1_000L, minute * 0.0001 + 0.00005), idlePaused = false)
-        }
-        val rollover = requireNotNull(core.planRolloverIfDue())
-        core.commitRollover(rollover)
-        val finishPlan = core.finish(endMarker = MARKER_DISCONNECTED)
-
-        val norm1 = rollover.sealedBatch.normalizeClockOffset()
-        val norm2 = finishPlan.finalBatch!!.normalizeClockOffset()
-        val minutes1 = norm1.rideTrackChunks.map { it.minuteStartMs }.toSet()
-        val minutes2 = norm2.rideTrackChunks.map { it.minuteStartMs }.toSet()
-        assertTrue((minutes1 intersect minutes2).isEmpty())
+    fun `mid-ride rollover cuts on phone minutes`() {
+        val ride = RideHarness(tempFolder.newFolder("phone-minutes"), readClockOffsetMs = { 30_000L })
+        ride.recorder.onBoardReady()
+        ride.rollOver()
+        awaitUntil("rollover sealed") { ride.store.pendingBatches().size == 1 }
+        ride.finish()
+        val (first, second) = ride.merged().batches.map { batch -> batch.rideTrackChunks.map { it.minuteStartMs }.toSet() }
+        assertTrue(first.isNotEmpty() && second.isNotEmpty())
+        assertTrue((first intersect second).isEmpty())
     }
 
     @Test
-    fun `queue cap warns before full, stops writes at cap, and never deletes unacknowledged rides`() {
-        val root = tempFolder.newFolder("rides-cap")
-        val core1 = StandaloneRideRecorderCore(testBoard(), StandaloneSettings(), { 0L }, wallNowMs = { baseMinuteMs }, elapsedNowMs = { 0L }, newId = { "b-1" })
-        core1.onBoardReady()
-        for (i in 0 until 20) {
-            core1.onTelemetry(telemetry(baseMinuteMs + i * 600L, speed = 15.0 + i * 0.5), 80.0, false)
-        }
-        val firstBatch = core1.finish(MARKER_DISCONNECTED).finalBatch!!
-        val firstSize = StandaloneRideBatchCodec.encode(firstBatch).size.toLong()
+    fun `queue cap warns before full, refuses writes at cap, and never deletes unacknowledged rides`() {
+        val sizeBytes = StandaloneRideBatchCodec.encode(testBatch("b-1")).size.toLong()
         val store = StandaloneBatchStore(
-            rootDir = root,
-            nowMs = { baseMinuteMs },
-            capBytes = firstSize + 100L,
-            warnBytes = firstSize,
+            rootDir = tempFolder.newFolder("cap"),
+            nowMs = { BASE_MINUTE_MS },
+            capBytes = sizeBytes + 100L,
+            warnBytes = sizeBytes,
         )
-
-        assertNotNull(store.sealBatch(firstBatch))
-        val afterFirst = store.snapshot()
-        assertEquals(1, afterFirst.records.size)
-        assertEquals(StandaloneStorageLevel.NEAR_FULL, afterFirst.storageLevel)
-
-        val core2 = StandaloneRideRecorderCore(testBoard(), StandaloneSettings(), { 0L }, wallNowMs = { baseMinuteMs + 60_000L }, elapsedNowMs = { 60_000L }, newId = { "b-2" })
-        core2.onBoardReady()
-        for (i in 0 until 40) {
-            core2.onTelemetry(telemetry(baseMinuteMs + 60_000L + i * 600L, speed = 10.0 + i * 0.4), 75.0, false)
-            core2.onGpsFix(fix(baseMinuteMs + 60_000L + i * 1_000L, i * 0.0001), false)
-        }
-        val oversizedPartial = requireNotNull(core2.snapshotPartialForFlush()).batch
-        assertEquals(PartialWriteResult.CapReached, store.writePartial(oversizedPartial))
+        seedBatch(store, "b-1")
+        assertEquals(StandaloneStorageLevel.NEAR_FULL, store.snapshot().storageLevel)
+        assertEquals(PartialWriteResult.CapReached, store.writePartial(testBatch("b-2")))
+        assertEquals(StandaloneStorageLevel.FULL, store.snapshot().storageLevel)
         assertTrue(store.batchFile("b-1").exists())
         assertEquals(listOf("b-1"), store.snapshot().records.map { it.batchId })
     }
@@ -1019,20 +762,13 @@ class StandaloneRecordingTest {
     fun `typed BatchAck handling deletes only on committed or fenced, pauses staged, and surfaces blocked or rejected`() {
         val root = tempFolder.newFolder("rides-acks")
         val diagnostics = mutableListOf<Pair<String, Boolean>>()
-        val store = StandaloneBatchStore(root, nowMs = { baseMinuteMs }, onDiagnostic = { m, w -> diagnostics.add(m to w) })
+        val store = StandaloneBatchStore(root, nowMs = { BASE_MINUTE_MS }, onDiagnostic = { m, w -> diagnostics.add(m to w) })
 
-        fun seed(id: String) {
-            val core = StandaloneRideRecorderCore(testBoard(), StandaloneSettings(), { 0L }, wallNowMs = { baseMinuteMs }, elapsedNowMs = { 0L }, newId = { id })
-            core.onBoardReady()
-            core.onTelemetry(telemetry(baseMinuteMs + 1_000L), 80.0, false)
-            assertNotNull(store.sealBatch(core.finish(MARKER_DISCONNECTED).finalBatch!!))
-        }
-
-        seed("b-commit")
-        seed("b-staged")
-        seed("b-fenced")
-        seed("b-blocked")
-        seed("b-rejected")
+        seedBatch(store, "b-commit")
+        seedBatch(store, "b-staged")
+        seedBatch(store, "b-fenced")
+        seedBatch(store, "b-blocked")
+        seedBatch(store, "b-rejected")
 
         store.applyAck(BatchAck(batchId = "b-commit", status = BatchAckStatus.COMMITTED))
         assertFalse(store.batchFile("b-commit").exists())
@@ -1067,20 +803,13 @@ class StandaloneRecordingTest {
     @Test
     fun `transfer controller keeps stable batchId across resends and isolates missing files`() {
         val root = tempFolder.newFolder("rides-transfer")
-        val store = StandaloneBatchStore(root, nowMs = { baseMinuteMs })
+        val store = StandaloneBatchStore(root, nowMs = { BASE_MINUTE_MS })
         val sentIds = mutableListOf<String>()
         var elapsed = 10_000L
         var outcome: BatchSendOutcome = BatchSendOutcome.TransientFailure("bt busy")
 
-        fun seed(id: String) {
-            val core = StandaloneRideRecorderCore(testBoard(), StandaloneSettings(), { 0L }, wallNowMs = { baseMinuteMs }, elapsedNowMs = { 0L }, newId = { id })
-            core.onBoardReady()
-            core.onTelemetry(telemetry(baseMinuteMs + 1_000L), 80.0, false)
-            assertNotNull(store.sealBatch(core.finish(MARKER_DISCONNECTED).finalBatch!!))
-        }
-
-        seed("missing-file")
-        seed("stable-batch")
+        seedBatch(store, "missing-file")
+        seedBatch(store, "stable-batch")
         assertTrue(store.batchFile("missing-file").delete())
 
         val controller = StandaloneTransferController(
@@ -1091,7 +820,7 @@ class StandaloneRecordingTest {
                 outcome
             },
             elapsedNowMs = { elapsed },
-            wallNowMs = { baseMinuteMs },
+            wallNowMs = { BASE_MINUTE_MS },
         )
 
         val delay1 = controller.drainPending()

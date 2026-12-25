@@ -104,7 +104,7 @@ class WatchBatchTransferTest {
   }
 
   @Test
-  fun `M4 receiveWatchBatchStream rejects malformed or truncated batch with batchId and ignores garbage`() = runBlocking {
+  fun `M4 receiveWatchBatchStream rejects parsed but unsupported or invalid batches and ignores garbage`() = runBlocking {
     val dir = tempFolder.newFolder("malformed")
     val badVersion = """{"schemaVersion":99,"minReaderVersion":99,"batchId":"b-future","boardId":"board-1"}""".toByteArray()
     val rejected = receiveWatchBatchStream(
@@ -117,16 +117,15 @@ class WatchBatchTransferTest {
     assertEquals("b-future", (rejected as WatchBatchReceiveOutcome.Ack).ack.batchId)
     assertEquals(BatchAckStatus.REJECTED, rejected.ack.status)
 
-    val truncatedJson = """{"schemaVersion":1,"minReaderVersion":1,"batchId":"b-trunc","boardId":"board-1","telemetryChunks":[{""".toByteArray()
-    val rejectedTruncated = receiveWatchBatchStream(
+    val invalidContent = """{"schemaVersion":1,"minReaderVersion":1,"batchId":"b-bad","telemetryChunks":[]}""".toByteArray()
+    val rejectedContent = receiveWatchBatchStream(
       tempDir = dir,
-      openStream = { ByteArrayInputStream(truncatedJson) },
+      openStream = { ByteArrayInputStream(invalidContent) },
       takeTicket = { "epoch-1" },
-      ingest = { _, _ -> error("must not ingest truncated batch") },
+      ingest = { _, _ -> error("must not ingest a batch without a Board") },
     )
-    assertTrue(rejectedTruncated is WatchBatchReceiveOutcome.Ack)
-    assertEquals("b-trunc", (rejectedTruncated as WatchBatchReceiveOutcome.Ack).ack.batchId)
-    assertEquals(BatchAckStatus.REJECTED, rejectedTruncated.ack.status)
+    assertEquals("b-bad", (rejectedContent as WatchBatchReceiveOutcome.Ack).ack.batchId)
+    assertEquals(BatchAckStatus.REJECTED, rejectedContent.ack.status)
 
     val garbage = receiveWatchBatchStream(
       tempDir = dir,
@@ -137,6 +136,38 @@ class WatchBatchTransferTest {
     assertTrue(garbage is WatchBatchReceiveOutcome.Failed)
     assertEquals("malformed_batch", (garbage as WatchBatchReceiveOutcome.Failed).reason)
     assertTrue(dir.listFiles().orEmpty().isEmpty())
+  }
+
+  @Test
+  fun `N6 a truncated stream stays retryable and the resend is ingested`() = runBlocking {
+    val dir = tempFolder.newFolder("truncated")
+    val bytes = StandaloneRideBatchCodec.encode(sampleBatch("b-trunc"))
+    for (cutAt in listOf(bytes.size - 1, bytes.size / 2)) {
+      val truncated = receiveWatchBatchStream(
+        tempDir = dir,
+        openStream = { ByteArrayInputStream(bytes.copyOf(cutAt)) },
+        takeTicket = { "epoch-1" },
+        ingest = { _, _ -> error("must not ingest a truncated batch") },
+      )
+      assertEquals("malformed_batch", (truncated as WatchBatchReceiveOutcome.Failed).reason)
+    }
+    val resent = receiveWatchBatchStream(
+      tempDir = dir,
+      openStream = { ByteArrayInputStream(bytes) },
+      takeTicket = { "epoch-1" },
+      ingest = { _, batch -> BatchAck(batchId = batch.batchId, status = BatchAckStatus.COMMITTED) },
+    )
+    assertEquals(BatchAckStatus.COMMITTED, (resent as WatchBatchReceiveOutcome.Ack).ack.status)
+  }
+
+  @Test
+  fun `N7 receive stall is measured from the last progress`() = runBlocking {
+    var reads = 0
+    awaitStall(stallTimeoutMs = 5L) {
+      reads += 1
+      minOf(reads, 4).toLong()
+    }
+    assertEquals(5, reads)
   }
 
   @Test

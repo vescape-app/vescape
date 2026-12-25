@@ -86,7 +86,7 @@ internal fun DiagnosticsScreen(standaloneActions: StandaloneActions? = null) {
         item {
             StatLine(
                 "Clock offset",
-                if (clock.synced) "${clock.offsetMs}ms" else "0ms (unsynced)",
+                if (clock.synced) "${clock.offsetMs}ms" else "${clock.offsetMs}ms (unsynced)",
             )
         }
         ride?.let { activeRide ->

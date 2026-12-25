@@ -20,6 +20,8 @@ import org.junit.runner.RunWith
 import org.mockito.ArgumentMatchers.any
 import org.mockito.ArgumentMatchers.anyInt
 import org.mockito.Mockito.mock
+import org.mockito.Mockito.never
+import org.mockito.Mockito.verify
 import org.mockito.Mockito.`when`
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
@@ -142,6 +144,54 @@ class VescGattClientStackLossTest {
         assertEquals(0, written.size)
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(25))
         assertEquals(listOf(VescPacketCodec.encode(byteArrayOf(4)).toList()), written.map { it.toList() })
+    }
+
+    private fun connectedClient(gatt: BluetoothGatt): Pair<VescGattClient, BluetoothGattCallback> {
+        val client = VescGattClient(
+            context = RuntimeEnvironment.getApplication(),
+            handler = Handler(Looper.getMainLooper()),
+            listener = listener,
+            dispatchListener = { it() },
+        )
+        client.setField("gatt", gatt)
+        val callback = client.getField("gattCallback") as BluetoothGattCallback
+        callback.onConnectionStateChange(gatt, BluetoothGatt.GATT_SUCCESS, BluetoothProfile.STATE_CONNECTED)
+        return client to callback
+    }
+
+    @Test
+    fun `release reports only after the stack confirms the link is down`() {
+        val gatt = mock(BluetoothGatt::class.java)
+        val (client, callback) = connectedClient(gatt)
+        var released = 0
+
+        client.release { released += 1 }
+        client.release { released += 1 }
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(0, released)
+        verify(gatt).disconnect()
+        verify(gatt, never()).close()
+
+        callback.onConnectionStateChange(gatt, BluetoothGatt.GATT_SUCCESS, BluetoothProfile.STATE_DISCONNECTED)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(2, released)
+        verify(gatt).close()
+        assertEquals(emptyList<Boolean>(), disconnects)
+    }
+
+    @Test
+    fun `release gives up waiting for a silent stack`() {
+        val gatt = mock(BluetoothGatt::class.java)
+        val (client, _) = connectedClient(gatt)
+        var released = 0
+
+        client.release { released += 1 }
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(2))
+        assertEquals(1, released)
+        verify(gatt).close()
+
+        client.release { released += 1 }
+        assertEquals(2, released)
     }
 
     private fun VescGattClient.setField(name: String, value: Any) {

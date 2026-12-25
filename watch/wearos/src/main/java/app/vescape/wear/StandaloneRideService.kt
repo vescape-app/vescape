@@ -36,6 +36,8 @@ private const val ACTION_DISCONNECT = "app.vescape.wear.DISCONNECT"
 private const val EXTRA_BOARD_ID = "boardId"
 private const val WAKE_LOCK_TAG = "vescape:standalone-ride"
 private const val LAST_BATTERY_SAVE_INTERVAL_MS = 60_000L
+private const val DESTROY_SEAL_TIMEOUT_MS = 1_500L
+private const val SEAL_WAKE_LOCK_TIMEOUT_MS = 30_000L
 
 /**
  * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/watch/WatchMirrorCoordinator.kt `WATCH_FRAME_AMBIENT_INTERVAL_MS`
@@ -97,7 +99,9 @@ class StandaloneRideService : Service() {
     private var promotedWithLocation = false
     private var session: StandaloneSession? = null
     private var recorder: StandaloneRideRecorder? = null
-    private var sealingRecorder: StandaloneRideRecorder? = null
+    private var endingRecorder: StandaloneRideRecorder? = null
+    private var ending: StandaloneRideEnd? = null
+    private var nextBoardId: String? = null
     private var gps: WatchGpsSource? = null
     private var dropoutGrace: RideDropoutGrace? = null
     private var lastBattery: StandaloneLastBattery? = null
@@ -105,8 +109,6 @@ class StandaloneRideService : Service() {
     private var lastFaultCode: Int? = null
     private var latestFrame: ByteArray? = null
     private var lastFrameShownAtMs: Long? = null
-    private var lastFinishSummary: StandaloneFinishSummary? = null
-    private var rideGeneration = 0L
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -115,22 +117,24 @@ class StandaloneRideService : Service() {
             ACTION_CONNECT -> connect(intent.getStringExtra(EXTRA_BOARD_ID))
             ACTION_DISCONNECT -> stopRide(endMarker = standaloneDisconnectEndMarker())
         }
-        if (session == null && sealingRecorder == null) stopSelf()
+        if (session == null && ending == null) stopSelf()
         return START_NOT_STICKY
     }
 
     override fun onDestroy() {
-        if (cleanup.pending) {
-            stopRideBlocking(endMarker = MARKER_APP_STOP, timeoutMs = DESTROY_SEAL_TIMEOUT_MS)
-        } else {
-            sealingRecorder?.awaitFinish(DESTROY_SEAL_TIMEOUT_MS)
-            sealingRecorder = null
+        stopRide(endMarker = MARKER_APP_STOP)
+        if (endingRecorder?.awaitFinished(DESTROY_SEAL_TIMEOUT_MS) == false) {
+            WatchDiagnostics.recordStandalone("ride save still running at service stop", warn = true)
         }
         super.onDestroy()
     }
 
     private fun connect(boardId: String?) {
         if (session != null) return
+        if (ending != null) {
+            nextBoardId = boardId
+            return
+        }
         StandaloneConfigState.attach(this)
         StandaloneClockSync.attach(this)
         StandaloneRideState.failure.value = null
@@ -150,18 +154,17 @@ class StandaloneRideService : Service() {
     }
 
     private fun startRide(board: StandaloneBoard, address: String, settings: StandaloneSettings) {
-        rideGeneration += 1
+        running = this
         activeBoard = board
         promotedWithLocation = false
-        promote(board, BoardPhase.Connecting)
         cleanup.add("ride state") {
             activeBoard = null
             StandaloneRideState.ride.value = null
             MirrorIntakeState.apply { endStandalone(SystemClock.elapsedRealtime()) }
         }
+        promote(board, BoardPhase.Connecting)
         StandaloneRideState.ride.value = StandaloneRide(board.id, board.name, BoardPhase.Connecting)
         MirrorIntakeState.apply { beginStandalone(settings.units) }
-        cleanup.add("wake lock", ::releaseWakeLock)
         acquireWakeLock()
         val output = WristAlertPlayer(this)
         cleanup.add("alert player", output::release)
@@ -191,7 +194,7 @@ class StandaloneRideService : Service() {
             settings = settings,
             readClockOffsetMs = { StandaloneClockSync.currentOffsetMs(applicationContext) },
             store = StandaloneSyncRuntime.store(this),
-            onQueueChanged = StandaloneSyncRuntime::publishSnapshot,
+            onQueueChanged = { StandaloneSyncRuntime.onRecorderQueueChanged(applicationContext, it) },
             onBatchSealed = { StandaloneSyncRuntime.kick(applicationContext) },
             onRecorderStateChanged = {
                 handler.post {
@@ -210,7 +213,9 @@ class StandaloneRideService : Service() {
             bleId = address,
             settings = settings,
             scheduler = scheduler,
-            openTransport = { listener -> VescGattClient(applicationContext, handler, listener) },
+            openTransport = { listener ->
+                StandaloneGattTransport(VescGattClient(applicationContext, handler, listener))
+            },
             reconnectPort = ReconnectBleScanner(
                 scanner = { getSystemService(BluetoothManager::class.java)?.adapter?.bluetoothLeScanner },
                 scheduler = scheduler,
@@ -222,7 +227,6 @@ class StandaloneRideService : Service() {
         )
         cleanup.add("session") {
             session = null
-            running = null
             latestFrame = null
             lastFrameShownAtMs = null
             lastFaultCode = null
@@ -230,7 +234,6 @@ class StandaloneRideService : Service() {
         }
         cleanup.add("link", next::end)
         session = next
-        running = this
         next.wakeLevel = wakeLevel
         WatchDiagnostics.recordStandalone("standalone connect")
         next.start()
@@ -248,51 +251,51 @@ class StandaloneRideService : Service() {
         promotedWithLocation = hasLocation
     }
 
-    internal fun stopRide(
+    private fun stopRide(
         endMarker: String?,
-        endMarkerMessage: String? = null,
         failure: String? = null,
-        onFinished: ((StandaloneFinishSummary?) -> Unit)? = null,
+        onFinished: (StandaloneFinishSummary?) -> Unit = {},
     ) {
-        if (!cleanup.pending) {
-            onFinished?.invoke(lastFinishSummary)
-            return
-        }
-        val finishingGeneration = rideGeneration
-        val activeRecorder = recorder
+        nextBoardId = null
+        ending?.let { return it.whenDone(onFinished) }
+        if (!cleanup.pending) return onFinished(null)
+        val end = StandaloneRideEnd()
+        ending = end
+        val finalRecorder = recorder
+        val finalSession = session
         recorder = null
+        endingRecorder = finalRecorder
+        wakeLock.acquire(SEAL_WAKE_LOCK_TIMEOUT_MS)
         cleanup.run()
         StandaloneRideState.failure.value = failure
         WatchDiagnostics.recordStandalone(failure ?: "standalone ended", warn = failure != null)
-        if (activeRecorder == null) {
-            finishForeground(finishingGeneration)
-            onFinished?.invoke(null)
-            return
-        }
-        sealingRecorder = activeRecorder
-        activeRecorder.finishAsync(endMarker, endMarkerMessage) { summary ->
+        end.whenDone { finishRide() }
+        end.whenDone(onFinished)
+        end.whenDone { startNextRideOrStop() }
+        if (finalRecorder == null) end.onSealed(null)
+        else finalRecorder.finishAsync(endMarker) { summary ->
             handler.post {
-                lastFinishSummary = summary
-                if (sealingRecorder === activeRecorder) sealingRecorder = null
-                finishForeground(finishingGeneration)
-                onFinished?.invoke(summary)
+                if (summary.seal is RideSealResult.Failed) StandaloneSyncRuntime.kick(applicationContext)
+                end.onSealed(summary)
             }
         }
+        if (finalSession == null) end.onLinkReleased()
+        else finalSession.whenLinkReleased(end::onLinkReleased)
     }
 
-    private fun stopRideBlocking(endMarker: String?, timeoutMs: Long) {
-        if (!cleanup.pending) return
-        val finishingGeneration = rideGeneration
-        val activeRecorder = recorder
-        recorder = null
-        cleanup.run()
-        val summary = activeRecorder?.finishBlocking(endMarker = endMarker, timeoutMs = timeoutMs)
-        lastFinishSummary = summary
-        finishForeground(finishingGeneration)
+    private fun finishRide() {
+        ending = null
+        endingRecorder = null
+        if (wakeLock.isHeld) wakeLock.release()
     }
 
-    private fun finishForeground(generation: Long) {
-        if (rideGeneration != generation) return
+    private fun startNextRideOrStop() {
+        nextBoardId?.let { boardId ->
+            nextBoardId = null
+            connect(boardId)
+        }
+        if (session != null || ending != null) return
+        running = null
         promotedWithLocation = false
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         stopSelf()
@@ -315,15 +318,8 @@ class StandaloneRideService : Service() {
     private fun toggleRecordingInternal() {
         val board = activeBoard ?: return
         val activeRecorder = recorder ?: return
-        val nextEnabled = !activeRecorder.isRecordingWanted
+        val nextEnabled = !activeRecorder.stateSnapshot.recordingWanted
         activeRecorder.setRecordingEnabled(nextEnabled)
-        refreshGps()
-        publishRideState(board)
-    }
-
-    private fun handleQueueSnapshotChanged(snapshot: StandaloneQueueSnapshot) {
-        val board = activeBoard ?: return
-        recorder?.onQueueSnapshotChanged(snapshot)
         refreshGps()
         publishRideState(board)
     }
@@ -354,10 +350,6 @@ class StandaloneRideService : Service() {
 
     @SuppressLint("WakelockTimeout")
     private fun acquireWakeLock() = wakeLock.acquire()
-
-    private fun releaseWakeLock() {
-        if (wakeLock.isHeld) wakeLock.release()
-    }
 
     private fun onWakeLevelChanged(level: WakeLevel) {
         session?.wakeLevel = level
@@ -509,8 +501,11 @@ class StandaloneRideService : Service() {
             WatchDiagnostics.recordStandalone("standalone connect refused, $reason", warn = true)
         }
 
-        fun disconnect() {
-            running?.stopRide(endMarker = standaloneDisconnectEndMarker())
+        fun disconnect() = stopRide(endMarker = standaloneDisconnectEndMarker())
+
+        fun stopRide(endMarker: String? = null, onFinished: (StandaloneFinishSummary?) -> Unit = {}) {
+            val service = running ?: return onFinished(null)
+            service.stopRide(endMarker = endMarker, onFinished = onFinished)
         }
 
         fun toggleRecording() {
@@ -519,10 +514,6 @@ class StandaloneRideService : Service() {
 
         fun refreshLocationPermission() {
             running?.refreshLocationPermissionInternal()
-        }
-
-        fun onQueueSnapshotChanged(snapshot: StandaloneQueueSnapshot) {
-            running?.handleQueueSnapshotChanged(snapshot)
         }
 
         fun setLights(switch: LightSwitch, on: Boolean) {

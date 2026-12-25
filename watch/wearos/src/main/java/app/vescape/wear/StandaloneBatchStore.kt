@@ -86,15 +86,23 @@ internal data class StandaloneQueueSnapshot(
 }
 
 internal sealed interface PartialWriteResult {
-    data class Written(val storageLevel: StandaloneStorageLevel) : PartialWriteResult
+    data object Written : PartialWriteResult
     data object CapReached : PartialWriteResult
     data class Failed(val error: IOException) : PartialWriteResult
+}
+
+internal sealed interface BatchSealResult {
+    data class Sealed(val record: QueuedBatchRecord) : BatchSealResult
+    data object IdInUse : BatchSealResult
+    data class Failed(val reason: String) : BatchSealResult
 }
 
 internal data class PartialRecoveryResult(
     val recovered: Int,
     val corrupt: Int,
 )
+
+private data class RefusedWrite(val batchId: String, val growthBytes: Long)
 
 private data class CarryoverEntry(
     val phoneMinuteStartMs: Long,
@@ -126,6 +134,7 @@ internal class StandaloneBatchStore(
     private val lock = Any()
     private val activePartialsLock = Any()
     private val activePartials = HashSet<String>()
+    private var refusedWrite: RefusedWrite? = null
     private val partialsDir = File(rootDir, "partials")
     private val queueDir = File(rootDir, "queue")
     private val quarantineDir = File(rootDir, "quarantine")
@@ -150,26 +159,22 @@ internal class StandaloneBatchStore(
     fun snapshot(): StandaloneQueueSnapshot = synchronized(lock) { snapshotLocked(loadIndexLocked()) }
 
     @WorkerThread
-    fun writePartial(batch: StandaloneRideBatch): PartialWriteResult = synchronized(lock) {
+    fun writePartial(batch: StandaloneRideBatch, ignoreCap: Boolean = false): PartialWriteResult = synchronized(lock) {
         val bytes = StandaloneRideBatchCodec.encode(batch)
         val target = partialFile(batch.batchId)
         val currentSize = if (target.exists()) target.length() else 0L
-        val projected = totalUsedBytesLocked() - currentSize + bytes.size.toLong()
-        if (projected > capBytes) return PartialWriteResult.CapReached
+        val growthBytes = bytes.size.toLong() - currentSize
+        if (!ignoreCap && totalUsedBytesLocked() + growthBytes > capBytes) {
+            refusedWrite = RefusedWrite(batch.batchId, growthBytes)
+            return PartialWriteResult.CapReached
+        }
         try {
             writeAtomic(target, bytes)
-            PartialWriteResult.Written(storageLevelFor(projected))
+            refusedWrite = null
+            PartialWriteResult.Written
         } catch (error: IOException) {
             onDiagnostic("partial write failed: ${error.message}", true)
             PartialWriteResult.Failed(error)
-        }
-    }
-
-    @WorkerThread
-    fun deletePartial(batchId: String) = synchronized(lock) {
-        val file = partialFile(batchId)
-        if (file.exists() && !file.delete()) {
-            onDiagnostic("partial delete failed: ${file.name}", true)
         }
     }
 
@@ -178,11 +183,8 @@ internal class StandaloneBatchStore(
         batch: StandaloneRideBatch,
         deletePartialId: String? = null,
         carryoverByPhoneMinute: Map<Long, List<RideTrackFix>> = emptyMap(),
-    ): QueuedBatchRecord? = synchronized(lock) {
-        if (!batch.hasContent()) {
-            deletePartialId?.let { deletePartialLocked(it) }
-            return null
-        }
+    ): BatchSealResult = synchronized(lock) {
+        if (!batch.hasContent()) return BatchSealResult.Failed("Batch has no ride data")
         val bytes = StandaloneRideBatchCodec.encode(batch)
         val target = queueFile(batch.batchId)
         val records = loadIndexLocked().toMutableList()
@@ -191,26 +193,26 @@ internal class StandaloneBatchStore(
                 readFileBytes(target)
             } catch (error: IOException) {
                 onDiagnostic("batch seal check failed: ${error.message}", true)
-                return null
+                return BatchSealResult.Failed(error.message ?: "Sealed batch unreadable")
             }
             if (!existingBytes.contentEquals(bytes)) {
                 onDiagnostic("refused to reuse sealed batch id ${batch.batchId.take(8)}", true)
-                return null
+                return BatchSealResult.IdInUse
             }
             val existingRecord = records.firstOrNull { it.batchId == batch.batchId }
             if (existingRecord != null) {
-                deletePartialId?.let { deletePartialLocked(it) }
-                return existingRecord
+                finishSealLocked(batch.batchId, deletePartialId)
+                return BatchSealResult.Sealed(existingRecord)
             }
         } else if (records.any { it.batchId == batch.batchId }) {
             onDiagnostic("refused to reuse indexed batch id ${batch.batchId.take(8)}", true)
-            return null
+            return BatchSealResult.IdInUse
         }
         try {
             writeAtomic(target, bytes)
         } catch (error: IOException) {
             onDiagnostic("batch seal failed: ${error.message}", true)
-            return null
+            return BatchSealResult.Failed(error.message ?: "Batch write failed")
         }
         if (carryoverByPhoneMinute.isNotEmpty()) {
             recordCarryoverLocked(batch.boardId, carryoverByPhoneMinute)
@@ -225,16 +227,16 @@ internal class StandaloneBatchStore(
         )
         records.add(record)
         saveIndexLocked(records)
-        deletePartialId?.let { deletePartialLocked(it) }
-        record
+        finishSealLocked(batch.batchId, deletePartialId)
+        BatchSealResult.Sealed(record)
     }
 
     @WorkerThread
-    fun recoverPartials(extraActivePartialIds: Set<String> = emptySet()): PartialRecoveryResult = synchronized(lock) {
+    fun recoverPartials(): PartialRecoveryResult = synchronized(lock) {
         cleanTempFilesLocked(partialsDir)
         cleanTempFilesLocked(queueDir)
         cleanTempFilesLocked(quarantineDir)
-        pruneExpiredCarryoverLocked()
+        loadAndPruneCarryoverLocked()
         val records = reconcileQueueIndexLocked().toMutableList()
         reconcileQuarantineLocked()
         val queuedIds = records.mapTo(HashSet()) { it.batchId }
@@ -245,7 +247,7 @@ internal class StandaloneBatchStore(
             .sortedBy { it.lastModified() }
         for (file in files) {
             val id = file.name.removeSuffix(BATCH_SUFFIX)
-            if (id in extraActivePartialIds || isPartialActive(id)) continue
+            if (isPartialActive(id)) continue
             if (id in queuedIds) {
                 deleteFileLocked(file, "stale partial")
                 continue
@@ -273,10 +275,10 @@ internal class StandaloneBatchStore(
                 deletePartialId = id,
                 carryoverByPhoneMinute = carryover,
             )
-            if (sealed != null) {
-                queuedIds.add(sealed.batchId)
+            if (sealed is BatchSealResult.Sealed) {
+                queuedIds.add(id)
                 recovered += 1
-                onDiagnostic("recovered partial ride ${sealed.batchId.take(8)}", false)
+                onDiagnostic("recovered partial ride ${id.take(8)}", false)
             }
         }
         PartialRecoveryResult(recovered = recovered, corrupt = corrupt)
@@ -289,15 +291,21 @@ internal class StandaloneBatchStore(
     }
 
     @WorkerThread
-    fun carryoverFixesFor(boardId: String, phoneMinuteStartMs: Long, sessionClockOffsetMs: Long): List<RideTrackFix> =
-        carryoverPhoneFixesFor(boardId, phoneMinuteStartMs).mapNotNull { phoneFix ->
-            val rawFixAtMs = phoneFix.fixAtMs - sessionClockOffsetMs
-            if (rawFixAtMs < 0L) null else phoneFix.copy(fixAtMs = rawFixAtMs)
-        }
+    fun pruneExpiredCarryover(): Long? = synchronized(lock) {
+        val remaining = loadAndPruneCarryoverLocked()
+        if (!carryoverFile.exists()) return null
+        val now = nowMs()
+        remaining.values.flatMap { it.values }
+            .minOfOrNull { CARRYOVER_EXPIRY_MS - (now - it.savedAtMs) }
+            ?.coerceIn(1L, CARRYOVER_EXPIRY_MS)
+            ?: CARRYOVER_EXPIRY_MS
+    }
 
     @WorkerThread
-    fun pruneExpiredCarryover() = synchronized(lock) {
-        pruneExpiredCarryoverLocked()
+    fun needsBackgroundSync(): Boolean = synchronized(lock) {
+        carryoverFile.exists() ||
+            partialsDir.listFiles().orEmpty().any { it.isFile && it.name.endsWith(BATCH_SUFFIX) } ||
+            loadIndexLocked().any { it.state == QueuedBatchState.PENDING || it.state == QueuedBatchState.STAGED }
     }
 
     @WorkerThread
@@ -311,13 +319,13 @@ internal class StandaloneBatchStore(
                 deleteFileLocked(queueFile(ack.batchId), "committed batch")
                 records.removeAt(index)
                 onDiagnostic("synced batch ${ack.batchId.take(8)}", false)
-                pruneExpiredCarryoverLocked()
+                loadAndPruneCarryoverLocked()
             }
             BatchAckStatus.FENCED -> {
                 deleteFileLocked(queueFile(ack.batchId), "fenced batch")
                 records.removeAt(index)
                 onDiagnostic("batch ${ack.batchId.take(8)} fenced by phone reset/restore, discarded", true)
-                pruneExpiredCarryoverLocked()
+                loadAndPruneCarryoverLocked()
             }
             BatchAckStatus.STAGED -> {
                 if (current.state == QueuedBatchState.REJECTED) {
@@ -380,7 +388,7 @@ internal class StandaloneBatchStore(
             saveIndexLocked(records)
             onDiagnostic("discarded batch ${batchId.take(8)}", true)
         }
-        pruneExpiredCarryoverLocked()
+        loadAndPruneCarryoverLocked()
         snapshotLocked(records)
     }
 
@@ -440,6 +448,20 @@ internal class StandaloneBatchStore(
     }
 
     @WorkerThread
+    fun verifyQueuedBatch(batchId: String): Boolean = synchronized(lock) {
+        try {
+            StandaloneRideBatchCodec.decode(readFileBytes(queueFile(batchId)))
+            true
+        } catch (error: StandaloneWireException) {
+            markLocalCorrupt(batchId, "Local batch file corrupt: ${error.message}")
+            false
+        } catch (error: IOException) {
+            onDiagnostic("batch ${batchId.take(8)} check failed: ${error.message}", true)
+            true
+        }
+    }
+
+    @WorkerThread
     fun batchFile(batchId: String): File = queueFile(batchId)
 
     @WorkerThread
@@ -451,7 +473,10 @@ internal class StandaloneBatchStore(
 
     private fun quarantineFile(id: String): File = File(quarantineDir, "$id$CORRUPT_SUFFIX")
 
-    private fun deletePartialLocked(batchId: String) = deleteFileLocked(partialFile(batchId), "partial")
+    private fun finishSealLocked(batchId: String, deletePartialId: String?) {
+        if (refusedWrite?.batchId == batchId || refusedWrite?.batchId == deletePartialId) refusedWrite = null
+        deletePartialId?.let { deleteFileLocked(partialFile(it), "partial") }
+    }
 
     private fun deleteFileLocked(file: File, label: String) {
         if (file.exists() && !file.delete()) {
@@ -473,7 +498,7 @@ internal class StandaloneBatchStore(
     }
 
     private fun storageLevelFor(bytes: Long): StandaloneStorageLevel = when {
-        bytes >= capBytes -> StandaloneStorageLevel.FULL
+        bytes >= capBytes || bytes + (refusedWrite?.growthBytes ?: 0L) > capBytes -> StandaloneStorageLevel.FULL
         bytes >= warnBytes -> StandaloneStorageLevel.NEAR_FULL
         else -> StandaloneStorageLevel.NORMAL
     }
@@ -773,11 +798,6 @@ internal class StandaloneBatchStore(
         saveCarryoverLocked(all)
     }
 
-    private fun pruneExpiredCarryoverLocked() {
-        if (!carryoverFile.exists()) return
-        loadAndPruneCarryoverLocked()
-    }
-
     private fun loadAndPruneCarryoverLocked(): MutableMap<String, MutableMap<Long, CarryoverEntry>> {
         val loaded = loadCarryoverLocked()
         if (loaded.isEmpty()) return loaded
@@ -818,10 +838,11 @@ internal class StandaloneBatchStore(
         val root = try {
             JSONObject(String(bytes, StandardCharsets.UTF_8))
         } catch (error: JSONException) {
-            onDiagnostic("fix carryover corrupt: ${error.message}", true)
+            onDiagnostic("fix carryover corrupt, removed: ${error.message}", true)
+            deleteFileLocked(carryoverFile, "fix carryover")
             return result
         }
-        val boards = root.optJSONObject("boards") ?: return result
+        val boards = root.optJSONObject("boards") ?: JSONObject()
         val boardKeys = boards.keys()
         while (boardKeys.hasNext()) {
             val boardId = boardKeys.next()
@@ -866,6 +887,7 @@ internal class StandaloneBatchStore(
             }
             if (minuteMap.isNotEmpty()) result[boardId] = minuteMap
         }
+        if (result.isEmpty()) deleteFileLocked(carryoverFile, "fix carryover")
         return result
     }
 
