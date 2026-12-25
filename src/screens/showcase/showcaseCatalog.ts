@@ -203,6 +203,7 @@ export const SHOWCASE_GROUPS: readonly ShowcaseGroup[] = [
           item('EdgeDrawer: virtualized list', ['flatlist', 'flashlist']),
           item('EdgeDrawer: late rows', ['async', 'dynamic height']),
           item('EdgeDrawer: initial focus', ['keyboard', 'autofocus']),
+          item('ContextualHelp', ['help', 'docs', 'documentation', 'guide', 'how this works']),
           item('FloatingSheet', ['sheet', 'modal']),
         ],
       },

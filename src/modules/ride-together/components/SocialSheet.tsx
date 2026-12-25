@@ -1,10 +1,11 @@
 import { useMemo } from 'react'
 import { StyleSheet, View } from 'react-native'
 import { useRouter } from 'expo-router'
-import { CaretRightIcon, WarningIcon } from 'phosphor-react-native'
+import { CaretRightIcon, UsersThreeIcon, WarningIcon } from 'phosphor-react-native'
 import type { PublicRideStatus } from 'vescape-core'
 import { Button } from '@/components/base/Button'
 import { Placeholder } from '@/components/base/Placeholder'
+import { ContextualHelp } from '@/components/overlays/ContextualHelp'
 import { useBleStore } from '@/modules/board/store/bleStore'
 import { useRideTogetherStore } from '@/modules/ride-together/store/rideTogetherStore'
 import { useMinuteNow } from '@/hooks/useMinuteNow'
@@ -22,6 +23,10 @@ import { PublicRideSelector } from '@/modules/ride-together/components/PublicRid
 import { AccountPill } from '@/modules/profile/components/AccountPill'
 import { useDeviceAccountReady } from '@/modules/profile/hooks/useDeviceAccountReady'
 import { useRiderProfileStore } from '@/modules/profile/store/riderProfileStore'
+import {
+  RIDE_TOGETHER_HELP_CONTENT,
+  RIDE_TOGETHER_HELP_TITLE,
+} from '@/modules/ride-together/constants/rideTogetherHelp'
 import { routes } from '@/navigation/routes'
 import { SocialRiderPanel, type SocialRiderPanelProps } from './SocialRiderPanel'
 
@@ -30,6 +35,15 @@ export function SocialSheet(props: SocialRiderPanelProps) {
     <View testID="social-sheet" style={styles.list}>
       <PublicRideWidget onNavigate={props.onNavigate} />
       <SocialRiderPanel {...props} />
+      <ContextualHelp
+        title={RIDE_TOGETHER_HELP_TITLE}
+        content={RIDE_TOGETHER_HELP_CONTENT}
+        icon={UsersThreeIcon}
+        iconColor={theme.palette.rideTogether.color}
+        style={styles.help}
+        testID="ride-together-help-trigger"
+        drawerTestID="ride-together-help-drawer"
+      />
     </View>
   )
 }
@@ -160,5 +174,8 @@ const styles = StyleSheet.create({
   blockedAction: { alignSelf: 'flex-end' },
   list: {
     gap: 12,
+  },
+  help: {
+    alignSelf: 'center',
   },
 })

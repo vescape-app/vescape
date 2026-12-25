@@ -1,0 +1,28 @@
+export const RIDE_TOGETHER_HELP_TITLE = 'How Ride Together works'
+
+export const RIDE_TOGETHER_HELP_CONTENT = [
+  'Ride Together lets you see other Vescape riders nearby and optionally share your own live ride.',
+  '',
+  '## Browsing nearby riders',
+  '',
+  '- Opening Social or viewing the **Nearby** list does not share your location.',
+  '- The **Nearby** list and offscreen map arrows show live riders within 50 km. Friends appear on the map at any distance.',
+  '- For up to 30 days, **Recently nearby** may show riders who shared a public ride within 40 km as a rough distance and day only, never on the map. Friends-only rides appear only for friends.',
+  '',
+  '## Sharing your Public Ride',
+  '',
+  '- To share your location, sign in to your Vescape Account, set a nick, and choose a timer (hours) or **Always**.',
+  '- When turned on, sharing starts automatically when your board connects. You can also tap **Share my location without a board** to share from your phone right away.',
+  '- Choose **Everyone** to share with nearby riders within 40 km and friends at any distance, or **Friends** to share only with your friends.',
+  '',
+  '## What others can see',
+  '',
+  '- While live, other riders can see your nick, location, heading, and recent trail, plus your board name, speed, battery estimate, temperatures, and phone battery when available.',
+  '- Your private Ride Recording stays on your phone and is separate from Public Ride.',
+  '- If you have a **Privacy Zone** enabled on a saved Place, your live location is hidden while you are inside it.',
+  '',
+  '## Offline riders and stopping',
+  '',
+  '- If a rider loses signal or stops updating, their indicator turns grey and shows when they were last seen before they leave the live list.',
+  '- Switch Public Ride back to **Off** at any time, or let your timer expire, to stop sharing your location.',
+].join('\n')

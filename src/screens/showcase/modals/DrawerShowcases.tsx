@@ -5,11 +5,11 @@ import { useEffect, useRef, useState } from 'react'
 import { UsersThreeIcon } from 'phosphor-react-native'
 import { Button } from '@/components/base/Button'
 import { FloatingSheet } from '@/components/overlays/AnchoredSheet'
+import { ContextualHelp } from '@/components/overlays/ContextualHelp'
 import { EdgeDrawer } from '@/components/overlays/EdgeDrawer'
 import { useTriggerRef } from '@/components/overlays/measureTrigger'
 import { ShowcaseCard } from '@/components/dev/ShowcaseCard'
-import { OpenButton } from '@/components/dev/ShowcaseControls'
-import { ToggleRow } from '@/components/dev/ShowcaseControls'
+import { ChipRow, OpenButton, ToggleRow } from '@/components/dev/ShowcaseControls'
 import { HistoryTabs } from '@/modules/history/components/HistoryTabs'
 import { theme } from '@/constants/theme'
 
@@ -420,6 +420,75 @@ export function FloatingSheetShowcase() {
           <Text style={styles.tileText}>Option two</Text>
         </View>
       </FloatingSheet>
+    </ShowcaseCard>
+  )
+}
+
+const CONTEXTUAL_HELP_SHORT = [
+  'Privacy Zones hide your location inside an area you mark on a saved Place.',
+  '',
+  '- Ride recording drops GPS points inside the zone.',
+  '- Public Ride pauses live position sharing until you leave the zone.',
+].join('\n')
+
+const CONTEXTUAL_HELP_LONG = [
+  'Use a contextual guide when a feature has rules that are easier to read in plain language than to guess from controls alone.',
+  '',
+  '## How the drawer behaves',
+  '',
+  '- The guide stays local to the app and opens without a network connection.',
+  '- Longer articles scroll smoothly inside the drawer before a drag at the edge dismisses it.',
+  '- Tapping the title, tapping the backdrop, pressing the back button, or tapping **Got it** returns directly to the previous view.',
+  '',
+  '## Formatting support',
+  '',
+  'Because the body uses the shared native **Markdown** renderer, feature modules can combine headings, *emphasis*, bullet lists, and callouts without custom layout code.',
+  '',
+  '> Keep copy focused on what the rider sees and controls, not internal protocol details.',
+  '',
+  '## Accessibility and small screens',
+  '',
+  '- Every paragraph and list item wraps naturally with larger system text sizes.',
+  '- Both the trigger button and the drawer header expose clear labels for screen readers.',
+  '- Closing the guide leaves underlying screen state untouched.',
+].join('\n')
+
+type HelpSample = 'short' | 'long'
+
+export function ContextualHelpShowcase() {
+  const [sample, setSample] = useState<HelpSample>('short')
+  const [edge, setEdge] = useState<'bottom' | 'top'>('bottom')
+
+  return (
+    <ShowcaseCard
+      name="ContextualHelp"
+      controls={
+        <>
+          <ChipRow
+            label="content"
+            options={['short', 'long']}
+            selected={sample}
+            onSelect={(value) => setSample(value as HelpSample)}
+          />
+          <ChipRow
+            label="edge"
+            options={['bottom', 'top']}
+            selected={edge}
+            onSelect={(value) => setEdge(value as 'bottom' | 'top')}
+          />
+        </>
+      }
+    >
+      <Text style={styles.previewHint}>
+        Reusable offline guide trigger and scrollable native drawer with local Markdown copy.
+      </Text>
+      <ContextualHelp
+        title={sample === 'short' ? 'Privacy Zones' : 'Contextual guides'}
+        content={sample === 'short' ? CONTEXTUAL_HELP_SHORT : CONTEXTUAL_HELP_LONG}
+        edge={edge}
+        testID="showcase-contextual-help-trigger"
+        drawerTestID="showcase-contextual-help-drawer"
+      />
     </ShowcaseCard>
   )
 }

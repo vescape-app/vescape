@@ -5,6 +5,7 @@ import { SafeAreaView } from 'react-native-safe-area-context'
 import { IconHero } from '@/components/settings/IconHero'
 import { theme } from '@/constants/theme'
 import {
+  ContextualHelpShowcase,
   EdgeDrawerInitialFocusShowcase,
   EdgeDrawerLateRowsShowcase,
   EdgeDrawerLongContentShowcase,
@@ -44,6 +45,7 @@ export default function DrawersPage() {
         <EdgeDrawerVirtualizedShowcase />
         <EdgeDrawerLateRowsShowcase />
         <EdgeDrawerInitialFocusShowcase />
+        <ContextualHelpShowcase />
         <FloatingSheetShowcase />
       </PageScrollView>
     </SafeAreaView>
