@@ -55,6 +55,10 @@ final class VescFaultCoordinator {
     try tracker.setDismissed(id: id, dismissed: dismissed)
   }
 
+  func refresh(boardId: String) {
+    tracker.refresh(boardId: boardId)
+  }
+
   func allFaults() throws -> [VescFaultOccurrence] {
     try tracker.allFaults()
   }

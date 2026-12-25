@@ -158,6 +158,29 @@ class ProfileStatsRepositoryTest {
     assertEquals(emptyList<ProfileStatsMonth>(), recordingMonthsForSessions(sessions, "board-1", boundary + 500_000, boundary + 600_000, utc))
   }
 
+  /** @parity /modules/vescape-core/ios/telemetry/RideHistoryGroupingTests.swift `testRebuiltMonthsCoverTheWindowsAndTheRidesTheyTouch` */
+  @Test fun rebuiltMonthsCoverTheWindowsAndTheRidesTheyTouch() {
+    val boundary = java.time.Instant.parse("2026-01-01T00:00:00Z").toEpochMilli()
+    val day = 86_400_000L
+    val sessions = groupRideSessions(
+      listOf(
+        bucket(boundary - 90 * day, boundary - 90 * day + 10_000, 0, 100),
+        bucket(boundary - 60_000, boundary - 30_000, 0, 100),
+        bucket(boundary + 30_000, boundary + 60_000, 100, 200),
+      ), emptyList(), DEFAULT_RIDE_SPLIT_GAP_MINUTES * 60_000L,
+    )
+    fun months(vararg windows: RideSummariesWindow) = rebuiltMonthsForSessions(sessions, windows.toList(), utc).toSet()
+    val december = ProfileStatsMonth(2025, 12)
+    val january = ProfileStatsMonth(2026, 1)
+    assertEquals(setOf(december, january), months(RideSummariesWindow(boundary, boundary + 60_000)))
+    assertEquals(setOf(january), months(RideSummariesWindow(boundary + 5 * day, boundary + 5 * day + 60_000)))
+    assertEquals(setOf(december), months(RideSummariesWindow(boundary - 5 * day, boundary - 5 * day + 60_000)))
+    assertEquals(
+      setOf(ProfileStatsMonth(2025, 10), january),
+      months(RideSummariesWindow(boundary - 90 * day, boundary - 90 * day + 60_000), RideSummariesWindow(boundary + 5 * day, boundary + 6 * day)),
+    )
+  }
+
   private fun bucket(
     start: Long,
     end: Long,

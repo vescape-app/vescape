@@ -27,6 +27,7 @@ internal val SHARED_DATABASE_TABLES: Set<String> = setOf(
   "board_config_schemas",
   "board_config_values",
   "board_settings",
+  "board_warning_clearances",
   "board_warnings",
   "boards",
   "diagnostic_events",

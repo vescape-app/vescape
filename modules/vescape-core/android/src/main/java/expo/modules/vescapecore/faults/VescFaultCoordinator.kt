@@ -52,6 +52,8 @@ class VescFaultCoordinator(
 
   suspend fun setDismissed(id: String, dismissed: Boolean) = tracker.setDismissed(id, dismissed)
 
+  suspend fun refresh(boardId: String) = tracker.refresh(boardId)
+
   suspend fun allFaults(): List<VescFaultOccurrence> = tracker.allFaults()
 
   suspend fun emitSnapshot() = tracker.emitSnapshot()
@@ -84,16 +86,6 @@ private fun VescFaultOccurrenceEntity.toModel(): VescFaultOccurrence = VescFault
   dismissed = dismissed,
 )
 
-private fun VescFaultOccurrence.toEntity(): VescFaultOccurrenceEntity = VescFaultOccurrenceEntity(
-  id = id,
-  boardId = boardId,
-  code = code,
-  occurredAtMs = occurredAtMs,
-  lastObservedAtMs = lastObservedAtMs,
-  clearedAtMs = clearedAtMs,
-  dismissed = dismissed,
-)
-
 private class RoomVescFaultStore(
   private val dao: expo.modules.vescapecore.database.VescapeDao,
 ) : VescFaultStore {
@@ -105,7 +97,9 @@ private class RoomVescFaultStore(
   override suspend fun openLive(boardId: String): VescFaultOccurrence? =
     dao.getOpenVescFault(boardId)?.toModel()
 
-  override suspend fun upsert(occurrence: VescFaultOccurrence) = dao.upsertVescFault(occurrence.toEntity())
+  override suspend fun upsert(occurrence: VescFaultOccurrence) {
+    dao.upsertVescFault(occurrence.toEntity())
+  }
 
   override suspend fun setDismissed(id: String, dismissed: Boolean): Boolean =
     dao.setVescFaultDismissed(id, dismissed) > 0

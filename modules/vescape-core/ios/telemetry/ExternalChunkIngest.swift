@@ -19,7 +19,8 @@ enum ExternalChunkIngest {
     isBlocked: isBlocked,
     nowMs: telemetryNowMs,
     reportFailure: report,
-    onChanged: {
+    onChanged: { boardId in
+      refreshBoardState(boardId)
       MaintenanceRunner.shared.notifyHistoryChanged()
       MaintenanceRunner.shared.trigger("external_chunks")
       SyncCoordinator.shared.notifyDataChanged()
@@ -66,6 +67,13 @@ enum ExternalChunkIngest {
   }
 
   static func dispatch(_ acks: [BatchAck]) { acks.forEach { onAck?($0) } }
+
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/ExternalChunkIngest.kt `refreshBoardState`
+  private static func refreshBoardState(_ boardId: String) {
+    AppDataRepository.notifyDataChanged(.boards, triggerSync: false)
+    VescFaultCoordinator.shared.refresh(boardId: boardId)
+    BoardWarningRegistry.shared.refresh(boardId)
+  }
 
   private static func isBlocked() -> Bool { SyncCoordinator.shared.isRidingSamples() || RecordingStorageFailure.value() != nil }
 

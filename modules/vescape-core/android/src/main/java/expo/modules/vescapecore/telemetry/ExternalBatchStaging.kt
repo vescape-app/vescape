@@ -28,7 +28,7 @@ internal class ExternalBatchStaging(
   private val isBlocked: () -> Boolean,
   private val nowMs: () -> Long,
   private val reportFailure: (operation: String, error: Exception) -> Unit,
-  private val onChanged: () -> Unit,
+  private val onChanged: (boardId: String) -> Unit,
 ) {
   private val drainMutex = Mutex()
 
@@ -41,7 +41,7 @@ internal class ExternalBatchStaging(
       return batch.ack(ExternalChunkIngestResult.Rejected(failure.message ?: "unreadable batch"))
     }
     val result = try {
-      fence.writeCurrent { merge(epoch, normalized) }.also(::notifyIfChanged)
+      fence.writeCurrent { merge(epoch, normalized) }.also { notifyIfChanged(it, normalized.boardId) }
     } catch (failure: SQLiteException) {
       reportFailure("external_batch_ingest", failure)
       ExternalChunkIngestResult.Deferred
@@ -55,15 +55,17 @@ internal class ExternalBatchStaging(
     val epoch = dao().externalIngestEpoch()
     for (file in File(directory, epoch).stagedFiles().sortedBy { it.lastModified() }) {
       var merged: ExternalChunkIngestResult? = null
+      var changedBoardId: String? = null
       val batch = try {
         fence.writeCurrent {
           readStaged(file)?.also { batch ->
+            changedBoardId = batch.boardId
             val result = merge(epoch, batch).also { merged = it }
             if (result != ExternalChunkIngestResult.Deferred && result !is ExternalChunkIngestResult.Blocked) delete(file)
           }
         }
       } finally {
-        merged?.let(::notifyIfChanged)
+        merged?.let { result -> changedBoardId?.let { notifyIfChanged(result, it) } }
       }
       val result = merged ?: continue
       if (result == ExternalChunkIngestResult.Deferred) return@withLock
@@ -85,8 +87,8 @@ internal class ExternalBatchStaging(
   private suspend fun merge(epoch: String, batch: StandaloneRideBatch): ExternalChunkIngestResult =
     ingestExternalChunks(dao, epoch, batch.toExternalChunkBatch(), nowMs(), isBlocked)
 
-  private fun notifyIfChanged(result: ExternalChunkIngestResult) {
-    if (result == ExternalChunkIngestResult.Committed(true)) onChanged()
+  private fun notifyIfChanged(result: ExternalChunkIngestResult, boardId: String) {
+    if (result == ExternalChunkIngestResult.Committed(true)) onChanged(boardId)
   }
 
   private suspend fun stage(epoch: String, batch: StandaloneRideBatch): ExternalChunkIngestResult = fence.writeCurrent {

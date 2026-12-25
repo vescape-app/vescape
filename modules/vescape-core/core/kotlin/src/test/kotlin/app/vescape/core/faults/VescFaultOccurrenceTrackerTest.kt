@@ -189,4 +189,25 @@ class VescFaultOccurrenceTrackerTest {
     assertEquals(6_000L, all.first { it.code == 9 }.clearedAtMs)
     assertNull(all.first { it.code == 6 }.clearedAtMs)
   }
+
+  @Test
+  fun refreshReadsTheFaultAnIngestStoredOrClosed() = runSync {
+    tracker.onActiveFault("board", 9)
+    val first = faults().single()
+    store.rows[first.id] = first.copy(clearedAtMs = 2_000)
+    tracker.refresh("board")
+
+    clock = 3_000
+    tracker.onActiveFault("board", 9)
+    assertEquals(2, faults().size)
+    assertEquals(2_000L, store.rows.getValue(first.id).clearedAtMs)
+
+    val ingested = first.copy(id = "watch", boardId = "other", occurredAtMs = 2_500, lastObservedAtMs = 2_500)
+    tracker.onFaultCleared("other")
+    store.rows[ingested.id] = ingested
+    tracker.refresh("other")
+    clock = 4_000
+    tracker.onActiveFault("other", 9)
+    assertEquals(listOf("watch"), faults().filter { it.boardId == "other" }.map { it.id })
+  }
 }

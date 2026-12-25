@@ -39,7 +39,7 @@ class VescFaultOccurrenceTracker(
       if (timestamp - current.lastObservedAtMs < OBSERVATION_WRITE_INTERVAL_MS) return
       val updated = current.copy(lastObservedAtMs = timestamp)
       store.upsert(updated)
-      synchronized(lock) { active[boardId] = updated }
+      cache(updated)
       return
     }
     if (current != null) {
@@ -55,7 +55,7 @@ class VescFaultOccurrenceTracker(
       dismissed = false,
     )
     store.upsert(opened)
-    synchronized(lock) { active[boardId] = opened }
+    cache(opened)
     onOccurrenceOpened?.invoke(opened)
     emit(boardId)
   }
@@ -85,6 +85,19 @@ class VescFaultOccurrenceTracker(
     } catch (failure: Throwable) {
       onReadError?.invoke("vesc_fault_reload_after_dismiss", failure)
     }
+  }
+
+  /** @parity /modules/vescape-core/core/swift/faults/VescFaultOccurrenceTracker.swift `refresh` */
+  suspend fun refresh(boardId: String) {
+    synchronized(lock) {
+      active.remove(boardId)
+      hydrated.remove(boardId)
+    }
+    emit(boardId)
+  }
+
+  private fun cache(occurrence: VescFaultOccurrence) = synchronized(lock) {
+    if (occurrence.boardId in hydrated) active[occurrence.boardId] = occurrence
   }
 
   suspend fun allFaults(): List<VescFaultOccurrence> = store.getAll()

@@ -428,6 +428,14 @@ func runSyncPullApplierContract() throws {
     try h.sql("INSERT INTO board_config_values (board_id, refloat_base_version, values_json, captured_at, schema_hash) VALUES ('\(boardId)', '1.0', '{}', 1, NULL)")
     try h.sql("INSERT INTO board_config_change_notices (board_id, detected_at, diffs_json) VALUES ('\(boardId)', 1, '[]')")
     let deleted = try h.apply(try page("core", 30, ["deleteActions": [["target": "board", "id": boardId, "deletedAt": 1300]]]), nowMs)
+    let clearance = "SELECT cleared_at FROM board_warning_clearances WHERE board_id = '\(boardId)'"
+    try require(try h.long(clearance) == 1300, "the pulled Board delete stamps its warning")
+    for (deletedAt, stamp) in [(Int64(1_400), Int64(1_400)), (1_200, 1_400), (nowMs + 5_000, nowMs)] {
+      try h.apply(try page("core", 30, ["deleteActions": [
+        ["target": "boardWarning", "boardId": boardId, "kind": "battery-sag", "deletedAt": deletedAt],
+      ]]), nowMs)
+      try require(try h.long("\(clearance) AND kind = 'battery-sag'") == stamp, "a pulled delete stamps even without a row")
+    }
     try require(deleted.mutatedTables.isSuperset(of: [.boards, .boardSettings, .boardWarnings, .alerts]), "board delete reports cascaded tables")
     for table in ["board_settings", "board_warnings", "alerts", "board_config_values", "board_config_change_notices"] {
       try require(try h.long("SELECT COUNT(*) FROM \(table) WHERE board_id = '\(boardId)'") == 0, "\(table) is cascaded")

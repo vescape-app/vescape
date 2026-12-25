@@ -3,10 +3,11 @@ import Foundation
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/riderprofiles/RiderStatsSender.kt
 actor RiderStatsSender {
   static let shared = RiderStatsSender()
+  private typealias RideMonths = (ProfileStatsRepository) throws -> Set<String>
   private let defaults = UserDefaults.standard
   private let policy = RiderStatsUploadPolicy(defaults: .standard)
   private var running = false
-  private var pending: [(foreground: Bool, recording: (String, Int64, Int64)?)] = []
+  private var pending: [(foreground: Bool, rideMonths: RideMonths)] = []
   private var removeCredentialListener: (() -> Void)?
   /// @parity /modules/vescape-core/src/index.ts `RiderStats`
   static let fields = ["distanceM", "rideCount", "rideTimeMs", "topSpeedKmh", "avgSpeedKmh", "longestRideM", "batteryUsedWh", "batteryRegenWh"]
@@ -35,22 +36,27 @@ actor RiderStatsSender {
   }
 
   func recordingEnded(boardId: String, sinceMs: Int64, throughMs: Int64) async {
-    await trigger(foreground: false, recording: (boardId, sinceMs, throughMs))
+    await trigger(foreground: false) { try $0.getRecordingMonths(boardId: boardId, sinceMs: sinceMs, throughMs: throughMs) }
   }
 
-  private func trigger(foreground: Bool, recording: (String, Int64, Int64)? = nil) async {
-    pending.append((foreground, recording))
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/riderprofiles/RiderStatsSender.kt `rangeRebuilt`
+  func rangeRebuilt(_ windows: [RideSummariesWindow]) async {
+    if !windows.isEmpty { await trigger(foreground: false) { try $0.getRebuiltMonths(windows) } }
+  }
+
+  private func trigger(foreground: Bool, rideMonths: @escaping RideMonths = { _ in [] }) async {
+    pending.append((foreground, rideMonths))
     guard !running else { return }
     running = true
     defer { running = false }
     while !pending.isEmpty {
       let request = pending.removeFirst()
-      do { try await send(foreground: request.foreground, recording: request.recording) }
+      do { try await send(foreground: request.foreground, readRideMonths: request.rideMonths) }
       catch { UnexpectedNativeError.report(operation: "rider_stats_send", category: "monthly_stats", error: error) }
     }
   }
 
-  private func send(foreground: Bool, recording: (String, Int64, Int64)?) async throws {
+  private func send(foreground: Bool, readRideMonths: RideMonths) async throws {
     let store = DeviceCredentialStore.shared
     guard let credential = try store.read() else { return }
     let origin = AppStatusCoordinator.serverBaseUrl
@@ -59,9 +65,7 @@ actor RiderStatsSender {
     let account = "\(origin)/\(credential.accountId)"
     let backfill = policy.needsBackfill(account)
     guard policy.begin(account, foreground: foreground, now: Date().timeIntervalSince1970) else { return }
-    let rideMonths = try recording.map { board, since, through in
-      try ProfileStatsRepository.shared.getRecordingMonths(boardId: board, sinceMs: since, throughMs: through)
-    } ?? []
+    let rideMonths = try readRideMonths(ProfileStatsRepository.shared)
     var available = Set<String>()
     if backfill {
       let snapshot = try ProfileStatsRepository.shared.getProfileStatsSnapshot([:])

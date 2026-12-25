@@ -8,7 +8,9 @@ import expo.modules.vescapecore.api.VescapeApi
 import expo.modules.vescapecore.appstatus.AppStatusCoordinator
 import expo.modules.vescapecore.auth.DeviceCredentialStore
 import expo.modules.vescapecore.diagnostics.UnexpectedNativeError
+import expo.modules.vescapecore.telemetry.ProfileStatsMonth
 import expo.modules.vescapecore.telemetry.ProfileStatsRepository
+import expo.modules.vescapecore.telemetry.RideSummariesWindow
 import java.time.YearMonth
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
@@ -19,6 +21,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
+
+private typealias RideMonths = suspend (ProfileStatsRepository) -> List<ProfileStatsMonth>
 
 /**
  * @parity /modules/vescape-core/ios/riderprofiles/RiderStatsSender.swift
@@ -41,9 +45,15 @@ class RiderStatsSender private constructor(private val context: Context) {
 
   fun foreground() = trigger(foreground = true)
 
-  fun recordingEnded(boardId: String, sinceMs: Long) = trigger(
-    foreground = false, recording = Triple(boardId, sinceMs, System.currentTimeMillis()),
-  )
+  fun recordingEnded(boardId: String, sinceMs: Long) {
+    val throughMs = System.currentTimeMillis()
+    trigger(foreground = false) { it.getRecordingMonths(boardId, sinceMs, throughMs) }
+  }
+
+  /** @parity /modules/vescape-core/ios/riderprofiles/RiderStatsSender.swift `rangeRebuilt` */
+  internal fun rangeRebuilt(windows: List<RideSummariesWindow>) {
+    if (windows.isNotEmpty()) trigger(foreground = false) { it.getRebuiltMonths(windows) }
+  }
 
   private fun ensureInitialized(): Boolean {
     if (listenerRegistered) return true
@@ -64,12 +74,12 @@ class RiderStatsSender private constructor(private val context: Context) {
     return true
   }
 
-  private fun trigger(foreground: Boolean, recording: Triple<String, Long, Long>? = null) {
+  private fun trigger(foreground: Boolean, rideMonths: RideMonths = { emptyList() }) {
     scope.launch {
       sends.withLock {
         try {
           if (!ensureInitialized()) return@withLock
-          send(foreground, recording)
+          send(foreground, rideMonths)
         }
         catch (error: CancellationException) { throw error }
         catch (error: Exception) {
@@ -79,7 +89,7 @@ class RiderStatsSender private constructor(private val context: Context) {
     }
   }
 
-  private suspend fun send(foreground: Boolean, recording: Triple<String, Long, Long>?) {
+  private suspend fun send(foreground: Boolean, readRideMonths: RideMonths) {
     val credential = store.read() ?: return
     val origin = AppStatusCoordinator.serverBaseUrl(context)
     if (credential.serverUrl.trimEnd('/') != origin || AppStatusCoordinator.get(context).onlineBlocked) return
@@ -87,9 +97,7 @@ class RiderStatsSender private constructor(private val context: Context) {
     val backfill = policy.needsBackfill(account)
     if (!policy.begin(account, foreground, System.currentTimeMillis())) return
     val repository = ProfileStatsRepository.get(context)
-    val rideMonths = recording?.let { (board, since, through) ->
-      repository.getRecordingMonths(board, since, through).map { YearMonth.of(it.year, it.month) }.toSet()
-    } ?: emptySet()
+    val rideMonths = readRideMonths(repository).map { YearMonth.of(it.year, it.month) }.toSet()
     val available = if (backfill) {
       @Suppress("UNCHECKED_CAST")
       val months = repository.getProfileStatsSnapshot(emptyMap())["months"] as List<Map<String, Number>>

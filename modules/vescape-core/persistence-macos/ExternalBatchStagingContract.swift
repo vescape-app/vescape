@@ -38,7 +38,8 @@ private struct Ack: Equatable {
 private final class Harness {
   let root = FileManager.default.temporaryDirectory.appendingPathComponent("external-batches-\(UUID().uuidString)")
   var blocked = false
-  var changes = 0
+  var changedBoards: [String] = []
+  var changes: Int { changedBoards.count }
   var afterChange: () throws -> Void = {}
   let fence = DatabaseReplacementFence()
   var failures: [String] = []
@@ -57,8 +58,8 @@ private final class Harness {
   private func makeStaging() -> ExternalBatchStaging {
     ExternalBatchStaging(
       directory: { self.stagedURL }, writer: { self.queue }, fence: fence, isBlocked: { self.blocked }, nowMs: { now },
-      reportFailure: { operation, _ in self.failures.append(operation) }, onChanged: {
-        self.changes += 1
+      reportFailure: { operation, _ in self.failures.append(operation) }, onChanged: { boardId in
+        self.changedBoards.append(boardId)
         do { try self.afterChange() } catch { self.failures.append("after_change: \(error)") }
       })
   }

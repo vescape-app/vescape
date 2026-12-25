@@ -88,6 +88,20 @@ internal fun recordingMonthsForSessions(
   ?.let { listOf(profileMonth(it.startAtMs, zoneId), profileMonth(minOf(it.endAtMs, throughMs), zoneId)).distinct() }
   ?: emptyList()
 
+/** @parity /modules/vescape-core/ios/telemetry/ProfileStatsRepository.swift `getRebuiltMonths` */
+internal suspend fun readProfileRebuiltMonths(
+  dao: VescapeDao, windows: List<RideSummariesWindow>, gapMs: Long,
+): List<ProfileStatsMonth> = rebuiltMonthsForSessions(readProfileSessions(dao, gapMs), windows)
+
+/** @parity /modules/vescape-core/ios/telemetry/ProfileStatsRepository.swift `rebuiltMonthsForSessions` */
+internal fun rebuiltMonthsForSessions(
+  sessions: List<RideSessionAggregate>, windows: List<RideSummariesWindow>, zoneId: ZoneId = ZoneId.systemDefault(),
+): List<ProfileStatsMonth> {
+  val rides = sessions.filter { ride -> windows.any { ride.startAtMs < it.toMs && ride.endAtMs >= it.fromMs } }
+  return (windows.flatMap { listOf(it.fromMs, it.toMs - 1) } + rides.flatMap { listOf(it.startAtMs, it.endAtMs) })
+    .map { profileMonth(it, zoneId) }.distinct()
+}
+
 private suspend fun readProfileSessions(dao: VescapeDao, gapMs: Long): List<RideSessionAggregate> {
   val buckets = dao.getAllHistoryBucketsAsc()
   val markers = readProfileMarkers(dao, buckets, gapMs)

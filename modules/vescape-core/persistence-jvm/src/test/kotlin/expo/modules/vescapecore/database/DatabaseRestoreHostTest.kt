@@ -125,7 +125,8 @@ class DatabaseRestoreHostTest {
           DatabaseMigrations.MIGRATION_61_62.migrate(connection)
           DatabaseMigrations.MIGRATION_62_63.migrate(connection)
           DatabaseMigrations.MIGRATION_63_64.migrate(connection)
-          connection.execSQL("PRAGMA user_version = 64")
+          DatabaseMigrations.MIGRATION_64_65.migrate(connection)
+          connection.execSQL("PRAGMA user_version = 65")
           connection.execSQL("PRAGMA foreign_keys = ON")
           prepareRestoredDatabase(connection)
         }

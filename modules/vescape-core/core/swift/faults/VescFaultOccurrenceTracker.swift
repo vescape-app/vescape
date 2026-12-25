@@ -50,9 +50,7 @@ public final class VescFaultOccurrenceTracker {
       updated.lastObservedAtMs = timestamp
       do { guard try store.upsert(updated) else { return } }
       catch { onWriteError?("vesc_fault_observation", error); return }
-      lock.lock()
-      active[boardId] = updated
-      lock.unlock()
+      cache(updated)
       return
     }
 
@@ -74,9 +72,7 @@ public final class VescFaultOccurrenceTracker {
     )
     do { guard try store.upsert(opened) else { return } }
     catch { onWriteError?("vesc_fault_open", error); return }
-    lock.lock()
-    active[boardId] = opened
-    lock.unlock()
+    cache(opened)
     onOccurrenceOpened?(opened)
     do { try emit(boardId) }
     catch { onReadError?("vesc_fault_reload_after_open", error) }
@@ -114,6 +110,22 @@ public final class VescFaultOccurrenceTracker {
     } catch {
       onReadError?("vesc_fault_reload_after_dismiss", error)
     }
+  }
+
+  /// @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/faults/VescFaultOccurrenceTracker.kt `refresh`
+  public func refresh(boardId: String) {
+    lock.lock()
+    active.removeValue(forKey: boardId)
+    hydrated.remove(boardId)
+    lock.unlock()
+    do { try emit(boardId) }
+    catch { onReadError?("vesc_fault_reload_after_refresh", error) }
+  }
+
+  private func cache(_ occurrence: VescFaultOccurrence) {
+    lock.lock()
+    defer { lock.unlock() }
+    if hydrated.contains(occurrence.boardId) { active[occurrence.boardId] = occurrence }
   }
 
   public func allFaults() throws -> [VescFaultOccurrence] { try store.getAll() }

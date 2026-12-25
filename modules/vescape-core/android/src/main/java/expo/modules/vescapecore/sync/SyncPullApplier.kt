@@ -175,6 +175,7 @@ internal class SyncPullApplier(
       when (delete.target) {
         "telemetryRange" -> deleteTelemetryRange(delete)
         "board" -> {
+          db.vescapeDao().stampBoardWarningClearances(delete.boardId!!, minOf(delete.deletedAt, nowMs))
           for (table in BOARD_CHILD_TABLES) {
             execute(listOf(table), "DELETE FROM ${table.cursorName} WHERE board_id = ? AND updated_at <= ?", listOf(delete.boardId, delete.deletedAt))
           }
@@ -207,6 +208,9 @@ internal class SyncPullApplier(
         else -> {
           if (delete.target == "appSetting" && SyncActionLog.isLocalOnlyAppSetting(delete.entityId!!)) return
           val target = SYNC_PULL_DELETE_TARGETS[delete.target] ?: return
+          if (target.table == SyncTable.BOARD_WARNINGS) {
+            db.vescapeDao().stampBoardWarningClearance(delete.boardId!!, delete.entityId!!, minOf(delete.deletedAt, nowMs))
+          }
           val boardClause = target.boardColumn?.let { "$it = ? AND " }.orEmpty()
           val changed = execute(
             listOf(target.table),

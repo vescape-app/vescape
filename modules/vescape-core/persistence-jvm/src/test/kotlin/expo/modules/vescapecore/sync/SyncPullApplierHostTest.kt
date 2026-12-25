@@ -451,7 +451,14 @@ class SyncPullApplierHostTest {
     apply(page(section("core")), nowMs)
     sql("INSERT INTO board_config_values (board_id, refloat_base_version, values_json, captured_at, schema_hash) VALUES ('$boardId', '1.0', '{}', 1, NULL)")
     sql("INSERT INTO board_config_change_notices (board_id, detected_at, diffs_json) VALUES ('$boardId', 1, '[]')")
+    val clearance = "SELECT cleared_at FROM board_warning_clearances WHERE board_id = '$boardId'"
     val deleted = apply(page("core", 30, "deleteActions" to listOf(json("target" to "board", "id" to boardId, "deletedAt" to 1300))), nowMs)
+    assertEquals("the pulled Board delete stamps its warning", 1300L, long(clearance))
+    for ((deletedAt, stamp) in listOf(1_400L to 1_400L, 1_200L to 1_400L, nowMs + 5_000 to nowMs)) {
+      apply(page("core", 30, "deleteActions" to listOf(
+        json("target" to "boardWarning", "boardId" to boardId, "kind" to "battery-sag", "deletedAt" to deletedAt))), nowMs)
+      assertEquals("a pulled delete stamps even without a row", stamp, long("$clearance AND kind = 'battery-sag'"))
+    }
     assertTrue(
       deleted.mutatedTables.containsAll(listOf(SyncTable.BOARDS, SyncTable.BOARD_SETTINGS, SyncTable.BOARD_WARNINGS, SyncTable.ALERTS)),
     )

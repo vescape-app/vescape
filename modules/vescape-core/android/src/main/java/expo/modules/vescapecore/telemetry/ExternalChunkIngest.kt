@@ -6,8 +6,11 @@ import app.vescape.core.standalone.BatchAckStatus
 import app.vescape.core.standalone.StandaloneRideBatch
 import expo.modules.vescapecore.database.DatabaseReplacementFence
 import expo.modules.vescapecore.database.VescapeDatabase
+import expo.modules.vescapecore.faults.VescFaultCoordinator
 import expo.modules.vescapecore.recording.RecordingStorageFailure
+import expo.modules.vescapecore.service.BoardSessionHost
 import expo.modules.vescapecore.sync.SyncCoordinator
+import expo.modules.vescapecore.warnings.BoardWarningRegistry
 import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -66,6 +69,25 @@ internal object ExternalChunkIngest {
 
   fun dispatch(acks: List<BatchAck>) = acks.forEach { onAck?.invoke(it) }
 
+  /** @parity /modules/vescape-core/ios/telemetry/ExternalChunkIngest.swift `refreshBoardState` */
+  private fun refreshBoardState(context: Context, boardId: String) {
+    AppDataRepository.notifyDataChanged(AppDataScope.BOARDS, triggerSync = false)
+    scope.launch(BoardSessionHost.warningWriteDispatcher) {
+      refreshing("external_batch_faults_refresh") { VescFaultCoordinator.get(context).refresh(boardId) }
+      refreshing("external_batch_warnings_refresh") { BoardWarningRegistry.get(context).refresh(boardId) }
+    }
+  }
+
+  private suspend fun refreshing(operation: String, refresh: suspend () -> Unit) {
+    try {
+      refresh()
+    } catch (error: CancellationException) {
+      throw error
+    } catch (error: Exception) {
+      RecordingStorageFailure.reportRead(operation, error)
+    }
+  }
+
   private fun isBlocked(context: Context) =
     SyncCoordinator.get(context).isRidingSamples() || RecordingStorageFailure.value() != null
 
@@ -80,7 +102,8 @@ internal object ExternalChunkIngest {
         isBlocked = { isBlocked(appContext) },
         nowMs = System::currentTimeMillis,
         reportFailure = ::report,
-        onChanged = {
+        onChanged = { boardId ->
+          refreshBoardState(appContext, boardId)
           MaintenanceRunner.notifyHistoryChanged()
           MaintenanceRunner.trigger("external_chunks")
           SyncCoordinator.get(appContext).notifyDataChanged()

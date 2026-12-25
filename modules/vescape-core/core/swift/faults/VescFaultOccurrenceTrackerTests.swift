@@ -192,4 +192,25 @@ final class VescFaultOccurrenceTrackerTests: XCTestCase {
     XCTAssertEqual(store.all[1].code, 6)
     XCTAssertNil(store.all[1].clearedAtMs)
   }
+
+  func testRefreshReadsTheFaultAnIngestStoredOrClosed() {
+    let tracker = makeTracker()
+    tracker.onActiveFault(boardId: "board", code: 9)
+    let first = store.all[0]
+    store.rows[first.id]?.clearedAtMs = 2_000
+    tracker.refresh(boardId: "board")
+
+    clock = 3_000
+    tracker.onActiveFault(boardId: "board", code: 9)
+    XCTAssertEqual(store.all.count, 2)
+    XCTAssertEqual(store.rows[first.id]?.clearedAtMs, 2_000)
+
+    tracker.onFaultCleared(boardId: "other")
+    store.upsert(VescFaultOccurrence(
+      id: "watch", boardId: "other", code: 9, occurredAtMs: 2_500, lastObservedAtMs: 2_500, clearedAtMs: nil, dismissed: false))
+    tracker.refresh(boardId: "other")
+    clock = 4_000
+    tracker.onActiveFault(boardId: "other", code: 9)
+    XCTAssertEqual(store.all.filter { $0.boardId == "other" }.map(\.id), ["watch"])
+  }
 }

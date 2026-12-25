@@ -73,6 +73,8 @@ val extractProductionPersistence by tasks.registering {
       "expo/modules/vescapecore/telemetry/RideSummariesRange.kt",
       "expo/modules/vescapecore/telemetry/ExternalBatchStaging.kt",
       "expo/modules/vescapecore/telemetry/ExternalChunkPersistence.kt",
+      "expo/modules/vescapecore/telemetry/ExternalBoardStatePersistence.kt",
+      "expo/modules/vescapecore/faults/VescFaultEntities.kt",
       "expo/modules/vescapecore/telemetry/ExternalIngestLedger.kt",
       "expo/modules/vescapecore/telemetry/PrivacyZonePersistence.kt",
       "expo/modules/vescapecore/weather/Weather.kt",

@@ -50,7 +50,8 @@ class ExternalBatchStagingHostTest {
   private val database = File(root, "test.db")
   private val staged = File(root, "staged")
   private var blocked = false
-  private var changes = 0
+  private val changedBoards = mutableListOf<String>()
+  private val changes get() = changedBoards.size
   private var afterChange: suspend () -> Unit = {}
   private val fence = DatabaseReplacementFence()
   private val failures = mutableListOf<String>()
@@ -67,7 +68,7 @@ class ExternalBatchStagingHostTest {
     .setDriver(BundledSQLiteDriver()).build()
 
   private fun staging() = ExternalBatchStaging(staged, { db.vescapeDao() }, fence, { blocked }, { now },
-    { operation, _ -> failures += operation }, { changes++; runBlocking { withTimeout(10_000) { afterChange() } } })
+    { operation, _ -> failures += operation }, { changedBoards += it; runBlocking { withTimeout(10_000) { afterChange() } } })
 
   private fun restart(whileClosed: () -> Unit = {}) {
     db.close()

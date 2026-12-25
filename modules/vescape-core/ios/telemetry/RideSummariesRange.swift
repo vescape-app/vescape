@@ -64,14 +64,15 @@ func rideSummariesRangeWindows(_ db: Database, _ range: RideSummariesDirtyRange)
 }
 
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/RideSummariesRange.kt `rebuildRideSummariesRangeStepImpl`
+@discardableResult
 func rebuildRideSummariesRangeStep(
   _ db: Database, window: RideSummariesWindow?, finishing: RideSummariesDirtyRange?, config: MetricSanitizerConfig, nowMs: Int64
-) throws {
+) throws -> Bool {
   if let window { try rebuildWindow(db, window, config: config) }
-  if let finishing, try pendingRideSummariesRange(db)?.token == finishing.token {
-    try forgetRideSummariesRange(db)
-    try rewindWeatherBackfill(db, fromMs: finishing.fromMs, nowMs: nowMs)
-  }
+  guard let finishing, try pendingRideSummariesRange(db)?.token == finishing.token else { return false }
+  try forgetRideSummariesRange(db)
+  try rewindWeatherBackfill(db, fromMs: finishing.fromMs, nowMs: nowMs)
+  return true
 }
 
 private func rebuildWindow(_ db: Database, _ window: RideSummariesWindow, config: MetricSanitizerConfig) throws {

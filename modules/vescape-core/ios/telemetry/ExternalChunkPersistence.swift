@@ -26,6 +26,7 @@ struct ExternalChunkBatch {
   var telemetry: [ExternalChunk] = []
   var rideTrack: [ExternalChunk] = []
   var markers: [ExternalMarker] = []
+  var boardState: ExternalBoardState?
 }
 
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/ExternalChunkPersistence.kt `ExternalChunkIngestResult`
@@ -46,6 +47,7 @@ struct DecodedExternalBatch {
   fileprivate let telemetry: [TelemetryMinuteKey: [TelemetrySample]]
   fileprivate let rideTrack: [TelemetryMinuteKey: [RideTrackFix]]
   fileprivate let markers: [ExternalMarker]
+  fileprivate let boardState: ExternalBoardState?
 
   fileprivate func withoutPrivacyZones(_ zones: [PrivacyZone]) -> DecodedExternalBatch {
     if zones.isEmpty { return self }
@@ -54,7 +56,8 @@ struct DecodedExternalBatch {
       batchId: batchId,
       telemetry: telemetry.mapValues { $0.filter(filter.keeps) }.filter { !$0.value.isEmpty },
       rideTrack: rideTrack.mapValues { $0.filter(filter.keeps) }.filter { !$0.value.isEmpty },
-      markers: markers)
+      markers: markers,
+      boardState: boardState)
   }
 }
 
@@ -72,12 +75,14 @@ extension StandaloneRideBatch {
         ExternalMarker(
           occurredAtMs: $0.occurredAtMs, elapsedRealtimeMs: $0.elapsedRealtimeMs, type: $0.type, boardId: boardId, message: $0.message,
           gapMs: $0.gapMs)
-      })
+      },
+      boardState: ExternalBoardState(
+        boardId: boardId, faults: faultOccurrences, captures: faultCaptures, warnings: boardWarnings, lastBattery: lastBattery,
+        lastOdometer: lastOdometer))
   }
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/ExternalChunkPersistence.kt `normalizedForIngest`
   func normalizedForIngest() throws -> StandaloneRideBatch {
-    guard isWireKey(boardId) else { throw ChunkFormatError(description: "invalid board id") }
     var extraTimes: [Int64?] = [lastBattery?.at, lastOdometer?.at]
     for occurrence in faultOccurrences { extraTimes += [occurrence.occurredAtMs, occurrence.lastObservedAtMs, occurrence.clearedAtMs] }
     for item in faultCaptures {
@@ -128,15 +133,17 @@ private func decodeExternalBatch(_ batch: ExternalChunkBatch) throws -> DecodedE
     || (marker.message ?? "").utf16.count > MAX_MARKER_MESSAGE_LENGTH {
     throw ChunkFormatError(description: "invalid marker at \(marker.occurredAtMs)")
   }
+  try batch.boardState?.requireValid()
   return DecodedExternalBatch(
     batchId: batch.batchId,
     telemetry: try decodeExternal(telemetryChunks, batch.telemetry),
     rideTrack: try decodeExternal(rideTrackChunks, batch.rideTrack),
-    markers: batch.markers
+    markers: batch.markers,
+    boardState: batch.boardState
   )
 }
 
-private func isWireKey(_ value: String) -> Bool { !value.allSatisfy(\.isWhitespace) && value.utf16.count <= MAX_SYNC_KEY_LENGTH }
+func isWireKey(_ value: String) -> Bool { !value.allSatisfy(\.isWhitespace) && value.utf16.count <= MAX_SYNC_KEY_LENGTH }
 
 private func decodeExternal<Sample>(
   _ table: MinuteChunkTable<Sample>, _ chunks: [ExternalChunk]
@@ -194,6 +201,7 @@ private func mergeExternalBatch(
       ])
     if db.changesCount > 0 { changed = true }
   }
+  if let boardState = batch.boardState, try mergeBoardState(db, boardState, nowMs: nowMs) { changed = true }
   return .committed(changed: changed)
 }
 
@@ -233,7 +241,7 @@ private func mergeMinute<Sample>(
 }
 
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/ExternalChunkPersistence.kt `ensureBoard`
-private func ensureBoard(_ db: Database, _ boardId: String) throws {
+func ensureBoard(_ db: Database, _ boardId: String) throws {
   if try Bool.fetchOne(db, sql: "SELECT EXISTS(SELECT 1 FROM boards WHERE id = ?)", arguments: [boardId]) == true { return }
   try SyncSchema.setPullActive(db, 1)
   _ = try resolveBoardKey(db, boardId)

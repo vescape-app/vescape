@@ -126,6 +126,27 @@ final class RideHistoryGroupingTests: XCTestCase {
     XCTAssertEqual(recordingMonthsForSessions(sessions, boardId: "board-1", sinceMs: boundary + 500_000, throughMs: boundary + 600_000, calendar: calendar), [])
   }
 
+  /// @parity /modules/vescape-core/android/src/test/java/expo/modules/vescapecore/telemetry/ProfileStatsRepositoryTest.kt `rebuiltMonthsCoverTheWindowsAndTheRidesTheyTouch`
+  func testRebuiltMonthsCoverTheWindowsAndTheRidesTheyTouch() throws {
+    let boundary: Int64 = 1_767_225_600_000
+    let day: Int64 = 86_400_000
+    let sessions = try groupRideSessions(buckets: [
+      bucket(start: boundary - 90 * day, end: boundary - 90 * day + 10_000),
+      bucket(start: boundary - 60_000, end: boundary - 30_000),
+      bucket(start: boundary + 30_000, end: boundary + 60_000),
+    ], markers: [], gapMs: gapMs)
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+    func months(_ windows: (Int64, Int64)...) -> Set<String> {
+      rebuiltMonthsForSessions(sessions, windows: windows.map { RideSummariesWindow(fromMs: $0.0, toMs: $0.1) }, calendar: calendar)
+    }
+    XCTAssertEqual(months((boundary, boundary + 60_000)), ["2025-12", "2026-01"])
+    XCTAssertEqual(months((boundary + 5 * day, boundary + 5 * day + 60_000)), ["2026-01"])
+    XCTAssertEqual(months((boundary - 5 * day, boundary - 5 * day + 60_000)), ["2025-12"])
+    XCTAssertEqual(
+      months((boundary - 90 * day, boundary - 90 * day + 60_000), (boundary + 5 * day, boundary + 6 * day)), ["2025-10", "2026-01"])
+  }
+
   private func marker(_ at: Int64, _ type: String, boardId: String = "board-1") -> Row {
     Row(["occurred_at_ms": at, "type": type, "board_id": boardId])
   }

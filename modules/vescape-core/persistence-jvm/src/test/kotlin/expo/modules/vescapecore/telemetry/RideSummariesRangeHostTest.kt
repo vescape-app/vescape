@@ -35,7 +35,8 @@ class RideSummariesRangeHostTest {
 
   private fun scope(
     dao: VescapeDao, pullHeld: () -> Boolean = { false }, isRecording: () -> Boolean = { false }, committed: () -> Unit = {}, at: Long = now,
-  ) = MaintenanceJobScope({ dao }, fence, fence.ticket(), { at }, committed = committed, pullHeld = pullHeld, isRecording = isRecording)
+    rangeRebuilt: (List<RideSummariesWindow>) -> Unit = {},
+  ) = MaintenanceJobScope({ dao }, fence, fence.ticket(), { at }, committed = committed, rangeRebuilt = rangeRebuilt, pullHeld = pullHeld, isRecording = isRecording)
 
   private suspend fun runJob(scope: MaintenanceJobScope): MaintenanceJobOutcome {
     assertTrue(RideSummariesJob.hasWork(scope, settings))
@@ -181,13 +182,17 @@ class RideSummariesRangeHostTest {
     assertTrue(dao.getAllHistoryBucketsAsc().isEmpty())
 
     var recording = false
-    assertTrue(runJob(scope(dao, isRecording = { recording }, committed = { recording = true })) is MaintenanceJobOutcome.Deferred)
+    val rebuilt = mutableListOf<List<RideSummariesWindow>>()
+    assertTrue(runJob(scope(dao, isRecording = { recording }, committed = { recording = true }, rangeRebuilt = rebuilt::add)) is MaintenanceJobOutcome.Deferred)
     assertEquals("an interrupted rebuild restarts from the durable range", range, dao.pendingRideSummariesRange())
 
+    assertTrue("an unfinished range reports nothing", rebuilt.isEmpty())
     var steps = 0
     val outcome = runJob(scope(dao, pullHeld = { true }, committed = {
       if (steps++ == 1) runBlocking { dao.watchRide(edge + minute..edge + minute step minute, board) }
-    }))
+    }, rangeRebuilt = { runBlocking { assertEquals(7, dao.getAllHistoryBucketsAsc().size) }; rebuilt += it }))
+    assertEquals("the range reports once, after its last bucket", listOf(edge to edge + 2 * hour + 31 * minute),
+      rebuilt.map { windows -> windows.minOf { it.fromMs } to windows.maxOf { it.toMs } })
     assertEquals(MaintenanceJobOutcome.RangeCompleted, outcome)
     assertNull(dao.pendingRideSummariesRange())
     assertTrue("a minute ingested behind the rebuild cursor is rebuilt too",

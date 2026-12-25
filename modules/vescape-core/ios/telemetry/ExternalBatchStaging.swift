@@ -13,7 +13,7 @@ final class ExternalBatchStaging: @unchecked Sendable {
   private let isBlocked: () -> Bool
   private let nowMs: () -> Int64
   private let reportFailure: (_ operation: String, _ error: Error) -> Void
-  private let onChanged: () -> Void
+  private let onChanged: (_ boardId: String) -> Void
   private let drainLock = NSLock()
 
   init(
@@ -23,7 +23,7 @@ final class ExternalBatchStaging: @unchecked Sendable {
     isBlocked: @escaping () -> Bool,
     nowMs: @escaping () -> Int64,
     reportFailure: @escaping (_ operation: String, _ error: Error) -> Void,
-    onChanged: @escaping () -> Void
+    onChanged: @escaping (_ boardId: String) -> Void
   ) {
     self.directory = directory
     self.writer = writer
@@ -46,7 +46,7 @@ final class ExternalBatchStaging: @unchecked Sendable {
     let result: ExternalChunkIngestResult
     do {
       result = try fence.writeCurrent { try merge(epoch: epoch, normalized) }
-      notifyIfChanged(result)
+      notifyIfChanged(result, boardId: normalized.boardId)
     } catch let failure as DatabaseError {
       reportFailure("external_batch_ingest", failure)
       result = .deferred
@@ -61,14 +61,14 @@ final class ExternalBatchStaging: @unchecked Sendable {
     try fence.writeCurrent { try discardFenced() }.forEach(onAck)
     let epoch = try externalIngestEpoch(writer())
     for file in try stagedFiles(in: directory().appendingPathComponent(epoch)) {
-      var merged: ExternalChunkIngestResult?
+      var merged: (result: ExternalChunkIngestResult, boardId: String)?
       let batch: StandaloneRideBatch?
       do {
-        defer { if let merged { notifyIfChanged(merged) } }
+        defer { if let merged { notifyIfChanged(merged.result, boardId: merged.boardId) } }
         batch = try fence.writeCurrent {
           guard let batch = try readStaged(file) else { return nil }
           let result = try merge(epoch: epoch, batch)
-          merged = result
+          merged = (result, batch.boardId)
           switch result {
           case .deferred, .blocked: break
           case .committed, .fenced, .rejected: try delete(file)
@@ -76,7 +76,7 @@ final class ExternalBatchStaging: @unchecked Sendable {
           return batch
         }
       }
-      guard let batch, let result = merged else { continue }
+      guard let batch, let result = merged?.result else { continue }
       if result == .deferred { return }
       onAck(batch.ack(result))
     }
@@ -98,8 +98,8 @@ final class ExternalBatchStaging: @unchecked Sendable {
     try ingestExternalChunks(writer: writer, epoch: epoch, batch: batch.externalChunkBatch, nowMs: nowMs(), isRecording: isBlocked)
   }
 
-  private func notifyIfChanged(_ result: ExternalChunkIngestResult) {
-    if result == .committed(changed: true) { onChanged() }
+  private func notifyIfChanged(_ result: ExternalChunkIngestResult, boardId: String) {
+    if result == .committed(changed: true) { onChanged(boardId) }
   }
 
   private func stage(epoch: String, _ batch: StandaloneRideBatch) throws -> ExternalChunkIngestResult {

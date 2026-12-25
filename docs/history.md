@@ -228,6 +228,10 @@ and Restore treat it like the rest of the database it describes.
 - The last window clears the range and rewinds Ride weather in the same transaction, only when the
   token is still the one the run started with. An ingest during the rebuild writes a new token, so its
   range stays pending.
+- Rider Month Stats are sent after that transaction, never from the ingest itself, because they are
+  computed from the rebuilt buckets. The send covers every calendar month the windows touch plus the start and end
+  months of each ride that overlaps them. A range that was deferred, interrupted or superseded sends
+  nothing. A failed send of a month older than the previous one is not retried, as after a recording.
 
 **Ride weather** (`rideWeather`, network) fills `weather_observations` for past ride days that
 have no usable weather under the Ride weather read and 24-hour freshness rule: rides from before
@@ -270,8 +274,9 @@ rebuilding history.
 
 ### External chunk ingest
 
-`ExternalChunkIngest` merges Telemetry Chunks, Ride Track Chunks and markers recorded for this phone
-by another device, such as a standalone watch. It is separate from `SyncPullApplier`: ingested rows are
+`ExternalChunkIngest` merges what another device, such as a standalone watch, recorded for this phone:
+Telemetry Chunks, Ride Track Chunks, markers, Fault Occurrences with their captures, Board Warning findings, and
+the last battery and odometer. It is separate from `SyncPullApplier`: ingested rows are
 new local history and the stored sample wins, while a pulled minute replaces the local one unless that
 has changes the server has not seen, in which case both are merged and the pulled sample wins (see
 [Sync § Minute Chunks](sync.md#minute-chunks)). No transfer channel calls it yet.
@@ -287,6 +292,9 @@ has changes the server has not seen, in which case both are merged and the pulle
   | `rejected`  | The batch itself is bad: unknown codec version, unreadable payload, a sample outside its minute, or an ID, marker, size or time Sync could not upload. Sending it again cannot help |
   | `blocked`   | The batch is good but a local minute cannot take it: the stored one is unreadable, or the merge would exceed `MinuteChunkBlob.MAX_SAMPLES` or `MAX_MERGED_CHUNK_BYTES`              |
 
+  A fault of another Board, a warning payload that is not a JSON object, and a battery or odometer that is
+  not a usable number are `rejected` too.
+
   `rejected` and `blocked` write nothing. If the batch can be neither merged nor staged, `ingest` throws and
   sends no ack, so the sender keeps its copy.
 
@@ -296,7 +304,8 @@ has changes the server has not seen, in which case both are merged and the pulle
   incoming fix is at most 15 s away (inclusive) and inside a zone is dropped; a tie between a fix inside and
   one outside drops it. Then all fixes inside a zone are dropped. A sample with no incoming fix within
   15 s is kept, as in a phone recording. The same filter runs before a batch is staged, so in-zone data
-  never reaches the disk either.
+  never reaches the disk either. Faults, captures, warnings and Board stats carry no position and are not
+  filtered.
 - **Ledger.** `external_ingest_batches` records each batch ID as `committed` or `fenced`, in the merge
   transaction. A repeated ID gets the recorded answer and merges nothing, also after a restart. Rows survive
   Clear all, or a lost ack would let a resend bring cleared rides back. Cleanup deletes them after 90 days.
@@ -322,6 +331,21 @@ has changes the server has not seen, in which case both are merged and the pulle
   transfer merges to the same minute. This needs whole minutes: a sender puts every fix it holds for
   a minute in one batch and repeats them all if the minute grows, or its earlier fixes count as phone
   fixes and drop later ones within 5 s. Markers are deduplicated by time, type, Board, message and gap.
+- **Faults.** Occurrences are merged by ID in the same transaction, never through the live fault path. The latest
+  `last_observed_at` and the earliest `cleared_at` win, so an older batch cannot reopen a fault, and a
+  Rider's dismissal is kept. A capture is stored once per occurrence, with one sample per
+  `capturedAtMs`. After the samples are merged, each fault of the Board that is still open closes at the first
+  stored Telemetry Sample after its last observation. With no such sample it stays open until a later batch
+  or a live session closes it.
+- **Board Warnings.** A batch carries findings only, and only `cell-spread` is accepted. The earliest first detection and
+  the latest last detection win, and severity and payload come from the newer finding. A batch never
+  clears a warning. A finding last detected at or before the warning's stored clear time is skipped (see
+  [Board Warnings § Clear semantics](board-warnings.md#clear-semantics-all-kinds)).
+- **Board stats.** `lastBattery` and `lastOdometer` are written only when newer than the stored value, for live
+  readings too. A time in the future is stored as the phone's current time.
+- **Unknown or deleted Board.** Its faults and captures are kept. Its warnings and stats are skipped.
+- **After the commit.** A batch that changed only faults, warnings or stats counts as changed like any other. The
+  phone rereads the Board's faults and warnings, so a live session continues from the merged state.
 - **Sync.** Changed minutes and new markers upload like recorded ones. An unchanged minute is not
   rewritten, so a retry uploads nothing. A minute ingested before its server version was pulled keeps both
   parts. An unknown Board gets a placeholder that is not uploaded.

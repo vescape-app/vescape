@@ -1077,9 +1077,16 @@ data class AccessoryCapabilitySettingsEntity(
   var updatedAt: Long = 0
 }
 
-/**
- * @parity /modules/vescape-core/ios/database/PersistenceSchema.swift `createWeatherObservations`
- */
+/** @parity /modules/vescape-core/ios/warnings/BoardWarningStore.swift `stampClearance` */
+@Entity(tableName = "board_warning_clearances", primaryKeys = ["board_id", "kind"])
+data class BoardWarningClearanceEntity(
+  @ColumnInfo(name = "board_id")
+  val boardId: String,
+  val kind: String,
+  @ColumnInfo(name = "cleared_at")
+  val clearedAt: Long,
+)
+
 @Entity(tableName = "external_ingest_batches")
 data class ExternalIngestBatchEntity(
   @PrimaryKey
@@ -1090,6 +1097,9 @@ data class ExternalIngestBatchEntity(
   val recordedAtMs: Long,
 )
 
+/**
+ * @parity /modules/vescape-core/ios/database/PersistenceSchema.swift `createWeatherObservations`
+ */
 @Entity(tableName = "weather_observations")
 data class WeatherObservationEntity(
   @PrimaryKey

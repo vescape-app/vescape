@@ -42,6 +42,8 @@ import expo.modules.vescapecore.telemetry.firstTelemetrySampleAtOrAfter
 import expo.modules.vescapecore.telemetry.packRideTrackMinuteImpl
 import expo.modules.vescapecore.telemetry.readTelemetryFramesImpl
 import expo.modules.vescapecore.telemetry.rideTrackPageImpl
+import expo.modules.vescapecore.telemetry.saveNewerLastBatteryImpl
+import expo.modules.vescapecore.telemetry.saveNewerLastOdometerImpl
 import expo.modules.vescapecore.telemetry.sealTelemetryMinuteImpl
 import expo.modules.vescapecore.telemetry.telemetryAnchorMs
 import expo.modules.vescapecore.telemetry.telemetrySampleExists
@@ -887,7 +889,7 @@ interface VescapeDao {
     finishing: RideSummariesDirtyRange?,
     config: MetricSanitizerConfig,
     nowMs: Long,
-  ) = rebuildRideSummariesRangeStepImpl(window, finishing, config, nowMs)
+  ): Boolean = rebuildRideSummariesRangeStepImpl(window, finishing, config, nowMs)
 
   @Transaction
   suspend fun mergeExternalBatch(
@@ -1037,6 +1039,14 @@ interface VescapeDao {
     AlertPresetPersistence.apply(this, boardId, metric, level, geiger, match)
   }
 
+  @Transaction
+  suspend fun saveNewerLastBattery(boardId: String, percent: Double, voltage: Double?, atMs: Long, nowMs: Long): Boolean =
+    saveNewerLastBatteryImpl(boardId, percent, voltage, atMs, nowMs)
+
+  @Transaction
+  suspend fun saveNewerLastOdometer(boardId: String, meters: Double, atMs: Long, nowMs: Long): Boolean =
+    saveNewerLastOdometerImpl(boardId, meters, atMs, nowMs)
+
   @Query("DELETE FROM board_settings WHERE board_id = :boardId")
   suspend fun deleteBoardSettings(boardId: String)
 
@@ -1044,6 +1054,7 @@ interface VescapeDao {
   suspend fun deleteBoardWithSettings(id: String, deletedAt: Long) {
     val board = getBoard(id)?.takeIf { it.deletedAt == null } ?: return
     deleteBoardSettings(id)
+    stampBoardWarningClearances(id, deletedAt)
     deleteBoardWarnings(id)
     deleteAlertRules(id)
     deleteBoardConfigValues(id)
@@ -1191,13 +1202,37 @@ interface VescapeDao {
   @Query("DELETE FROM board_warnings WHERE board_id = :boardId")
   suspend fun deleteBoardWarnings(boardId: String): Int
 
-  @Transaction
-  suspend fun deleteBoardWarning(boardId: String, kind: String): Int =
-    deleteBoardWarningRow(boardId, kind).also { if (it > 0) recordSyncAction(SyncAction.BoardWarning(boardId, kind)) }
+  /** @parity /modules/vescape-core/ios/warnings/BoardWarningStore.swift `clearance` */
+  @Query("SELECT cleared_at FROM board_warning_clearances WHERE board_id = :boardId AND kind = :kind")
+  suspend fun getBoardWarningClearance(boardId: String, kind: String): Long?
+
+  /** @parity /modules/vescape-core/ios/warnings/BoardWarningStore.swift `stampClearance` */
+  @Query("""
+    INSERT OR REPLACE INTO board_warning_clearances (board_id, kind, cleared_at)
+    VALUES (:boardId, :kind, MAX(:clearedAt, IFNULL(
+      (SELECT cleared_at FROM board_warning_clearances WHERE board_id = :boardId AND kind = :kind), 0)))
+  """)
+  suspend fun stampBoardWarningClearance(boardId: String, kind: String, clearedAt: Long)
+
+  /** @parity /modules/vescape-core/ios/warnings/BoardWarningStore.swift `stampClearances` */
+  @Query("""
+    INSERT OR REPLACE INTO board_warning_clearances (board_id, kind, cleared_at)
+    SELECT w.board_id, w.kind, MAX(:clearedAt, IFNULL(c.cleared_at, 0)) FROM board_warnings w
+    LEFT JOIN board_warning_clearances c ON c.board_id = w.board_id AND c.kind = w.kind
+    WHERE w.board_id = :boardId
+  """)
+  suspend fun stampBoardWarningClearances(boardId: String, clearedAt: Long)
 
   @Transaction
-  suspend fun clearBoardWarnings(boardId: String): Int =
-    getBoardWarnings(boardId).sumOf { deleteBoardWarning(boardId, it.kind) }
+  suspend fun deleteBoardWarning(boardId: String, kind: String, clearedAt: Long = System.currentTimeMillis()): Int {
+    stampBoardWarningClearance(boardId, kind, clearedAt)
+    return deleteBoardWarningRow(boardId, kind)
+      .also { if (it > 0) recordSyncAction(SyncAction.BoardWarning(boardId, kind), clearedAt) }
+  }
+
+  @Transaction
+  suspend fun clearBoardWarnings(boardId: String, clearedAt: Long = System.currentTimeMillis()): Int =
+    getBoardWarnings(boardId).sumOf { deleteBoardWarning(boardId, it.kind, clearedAt) }
 
   // @parity /modules/vescape-core/ios/telemetry/AccessoryPersistence.swift
 
@@ -1321,21 +1356,25 @@ interface VescapeDao {
   @Insert(onConflict = OnConflictStrategy.IGNORE)
   suspend fun insertVescFault(fault: VescFaultOccurrenceEntity): Long
 
-  @Query(
-    "UPDATE vesc_fault_occurrences SET last_observed_at = :lastObservedAt, cleared_at = :clearedAt WHERE id = :id",
-  )
+  @Query("SELECT * FROM vesc_fault_occurrences WHERE board_id = :boardId AND cleared_at IS NULL")
+  suspend fun getOpenVescFaults(boardId: String): List<VescFaultOccurrenceEntity>
+
+  /** @parity /modules/vescape-core/ios/faults/VescFaultStore.swift `upsert` */
+  @Query("""
+    UPDATE vesc_fault_occurrences SET last_observed_at = MAX(last_observed_at, :lastObservedAt),
+      cleared_at = COALESCE(MIN(cleared_at, :clearedAt), cleared_at, :clearedAt)
+    WHERE id = :id AND (last_observed_at < :lastObservedAt
+      OR (:clearedAt IS NOT NULL AND (cleared_at IS NULL OR cleared_at > :clearedAt)))
+  """)
   suspend fun updateVescFaultLifecycle(
     id: String,
     lastObservedAt: Long,
     clearedAt: Long?,
-  )
+  ): Int
 
   @Transaction
-  suspend fun upsertVescFault(fault: VescFaultOccurrenceEntity) {
-    if (insertVescFault(fault) == -1L) {
-      updateVescFaultLifecycle(fault.id, fault.lastObservedAtMs, fault.clearedAtMs)
-    }
-  }
+  suspend fun upsertVescFault(fault: VescFaultOccurrenceEntity): Boolean =
+    insertVescFault(fault) != -1L || updateVescFaultLifecycle(fault.id, fault.lastObservedAtMs, fault.clearedAtMs) > 0
 
   @Query("UPDATE vesc_fault_occurrences SET dismissed = :dismissed WHERE id = :id")
   suspend fun setVescFaultDismissed(id: String, dismissed: Boolean): Int

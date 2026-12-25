@@ -25,6 +25,10 @@ class ProfileStatsRepository private constructor(private val context: Context) {
   suspend fun getRecordingMonths(boardId: String, sinceMs: Long, throughMs: Long): List<ProfileStatsMonth> =
     read { dao, gapMs -> readProfileRecordingMonths(dao, boardId, sinceMs, throughMs, gapMs) }
 
+  /** @parity /modules/vescape-core/ios/telemetry/ProfileStatsRepository.swift `getRebuiltMonths` */
+  suspend fun getRebuiltMonths(windows: List<RideSummariesWindow>): List<ProfileStatsMonth> =
+    read { dao, gapMs -> readProfileRebuiltMonths(dao, windows, gapMs) }
+
   private suspend fun <T> read(block: suspend (VescapeDao, Long) -> T): T {
     val minutes = AppDataRepository.get(context).getSettings()["rideSplitGapMinutes"] as? Number
     val gapMs = (minutes?.toLong() ?: DEFAULT_RIDE_SPLIT_GAP_MINUTES.toLong()) * 60_000L

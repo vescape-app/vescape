@@ -900,6 +900,10 @@ enum VescapeDatabase {
     migrator.registerMigration("v64_external_ingest_batches") { db in
       try db.execute(sql: "CREATE TABLE IF NOT EXISTS external_ingest_batches (batch_id TEXT NOT NULL, outcome TEXT NOT NULL, recorded_at_ms INTEGER NOT NULL, PRIMARY KEY(batch_id))")
     }
+    // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/database/DatabaseMigrations.kt `MIGRATION_64_65`
+    migrator.registerMigration("v65_board_warning_clearances") { db in
+      try db.execute(sql: "CREATE TABLE IF NOT EXISTS board_warning_clearances (board_id TEXT NOT NULL, kind TEXT NOT NULL, cleared_at INTEGER NOT NULL, PRIMARY KEY(board_id, kind))")
+    }
 
     return migrator
   }

@@ -3,8 +3,6 @@ package expo.modules.vescapecore.faults
 import android.content.Context
 import app.vescape.core.faults.VescFaultCaptureTracker
 import expo.modules.vescapecore.database.VescapeDatabase
-import expo.modules.vescapecore.database.VescFaultCaptureEntity
-import expo.modules.vescapecore.database.VescFaultCaptureSampleEntity
 
 typealias VescFaultCaptureSample = app.vescape.core.faults.VescFaultCaptureSample
 typealias VescFaultCapture = app.vescape.core.faults.VescFaultCapture
@@ -56,35 +54,8 @@ class VescFaultCaptureCoordinator(
 private class RoomVescFaultCaptureStore(
   private val dao: expo.modules.vescapecore.database.VescapeDao,
 ) : VescFaultCaptureStore {
-  override suspend fun saveCapture(capture: VescFaultCapture, samples: List<VescFaultCaptureSample>) = dao.saveVescFaultCapture(
-    VescFaultCaptureEntity(
-      occurrenceId = capture.occurrenceId,
-      boardId = capture.boardId,
-      startedAtMs = capture.startedAtMs,
-      openedAtMs = capture.openedAtMs,
-      sampleCount = capture.sampleCount,
-    ),
-    samples.map {
-      VescFaultCaptureSampleEntity(
-        occurrenceId = capture.occurrenceId,
-        capturedAtMs = it.capturedAtMs,
-        speed = it.speed,
-        dutyCycle = it.dutyCycle,
-        erpm = it.erpm,
-        batteryVoltage = it.batteryVoltage,
-        batteryCurrent = it.batteryCurrent,
-        motorCurrent = it.motorCurrent,
-        tempMosfet = it.tempMosfet,
-        tempMotor = it.tempMotor,
-        pitch = it.pitch,
-        roll = it.roll,
-        balancePitch = it.balancePitch,
-        adc1 = it.adc1,
-        adc2 = it.adc2,
-        state = it.state,
-      )
-    },
-  )
+  override suspend fun saveCapture(capture: VescFaultCapture, samples: List<VescFaultCaptureSample>) =
+    dao.saveVescFaultCapture(capture.toEntity(), samples.map { it.toEntity(capture.occurrenceId) })
 
   override suspend fun getCapture(occurrenceId: String): VescFaultCapture? =
     dao.getVescFaultCapture(occurrenceId)?.let {
