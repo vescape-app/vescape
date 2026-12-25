@@ -103,7 +103,7 @@ async function withCompanion(
     await device.companionDisappeared(associationId).catch((error: unknown) => {
       console.warn('Companion presence cleanup failed:', error)
     })
-    await ctx.relaunch()
+    await relaunch(ctx)
     await updateSetting(ctx, 'companionPresenceEnabled', false)
     await updateSetting(ctx, 'autoConnect', false)
     await riderStop(ctx)
