@@ -72,6 +72,7 @@ internal suspend fun buildStandaloneColdState(
   motorConfigValues: suspend (String) -> Map<String, Any>,
   revision: Long,
   generatedAtMs: Long,
+  onConfigReadError: (String, Throwable) -> Unit = RecordingStorageFailure::reportRead,
 ): StandaloneColdState {
   val standaloneSettings = StandaloneSettings(
     units = StandaloneUnits(
@@ -118,10 +119,26 @@ internal suspend fun buildStandaloneColdState(
       warningSpeedKmh = policySpeeds?.warningSpeedKmh,
       limitSpeedKmh = policySpeeds?.limitSpeedKmh,
     )
+    val refloatValues = try {
+      refloatConfigValues(boardId)
+    } catch (error: CancellationException) {
+      throw error
+    } catch (error: Exception) {
+      onConfigReadError("standalone_cold_state_refloat_config_read", error)
+      emptyMap()
+    }
+    val motorValues = try {
+      motorConfigValues(boardId)
+    } catch (error: CancellationException) {
+      throw error
+    } catch (error: Exception) {
+      onConfigReadError("standalone_cold_state_motor_config_read", error)
+      emptyMap()
+    }
     val fixedRules = resolveFixedAlertRules(
       rules = withLegal,
-      refloatConfigValues = refloatConfigValues(boardId),
-      motorConfigValues = motorConfigValues(boardId),
+      refloatConfigValues = refloatValues,
+      motorConfigValues = motorValues,
     ).map(StandaloneAlertRule::fromFixed)
 
     StandaloneBoard(

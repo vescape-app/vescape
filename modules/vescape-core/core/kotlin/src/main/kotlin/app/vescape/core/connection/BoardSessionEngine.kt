@@ -390,10 +390,10 @@ class BoardSessionEngine(
     private fun handleFirmwareVersion(payload: ByteArray) {
         val firmware = parseFwVersion(payload) ?: return
         listener.onFirmwareVersion(firmware)
+        val session = session
+        val spec = spec
+        if (session != null && spec != null) updateLinkIntegrity(session.observeFirmware(spec.linkIdentity, firmware))
         parseFwControllerId(payload)?.let(listener::onControllerId)
-        val session = session ?: return
-        val spec = spec ?: return
-        updateLinkIntegrity(session.observeFirmware(spec.linkIdentity, firmware))
     }
 
     private fun handleBms(payload: ByteArray) {

@@ -79,6 +79,12 @@ fun computeClockOffsetMs(
 fun floorMinuteStartMs(timestampMs: Long): Long =
   Math.floorDiv(timestampMs, STANDALONE_MINUTE_BUCKET_MS) * STANDALONE_MINUTE_BUCKET_MS
 
+/**
+ * @parity /modules/vescape-core/core/swift/standalone/StandaloneWire.swift `phoneMinuteStartMs`
+ */
+fun phoneMinuteStartMs(watchMs: Long, clockOffsetMs: Long): Long =
+  floorMinuteStartMs(watchMs + clockOffsetMs)
+
 internal fun parseRootJson(bytes: ByteArray): JSONObject {
   val raw = String(bytes, StandardCharsets.UTF_8)
   return try {

@@ -7,6 +7,7 @@ final class WatchMirrorCoordinatorTests: XCTestCase {
   private final class Transport: WatchMirrorTransport {
     var reachable = true
     var requiresWakeReport = true
+    var watchAppInstalled = true
     var starts = 0
     var stops = 0
     var frames: [Data] = []

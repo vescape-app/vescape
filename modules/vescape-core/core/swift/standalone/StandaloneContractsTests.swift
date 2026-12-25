@@ -280,6 +280,71 @@ final class StandaloneContractsTests: XCTestCase {
     XCTAssertEqual(try normalized.normalizeClockOffset(), normalized)
   }
 
+  func testAdjacentBatchesCutOnPhoneMinuteStartMsNormalizeIntoDisjointMinutesAndMergeWithoutSeamDrops() throws {
+    let phoneMinute0 = floorMinuteStartMs(1_700_000_040_000)
+    let phoneMinute1 = phoneMinute0 + standaloneMinuteBucketMs
+    let offsetMs: Int64 = 30_000
+
+    let rawFixes = [
+      RideTrackFix(fixAtMs: phoneMinute0 + 28_000, latitudeE7: 520_000_000, longitudeE7: 210_000_000, accuracyCm: 400, gpsSpeedCentiMps: 400, bearingCentiDeg: 9000, altitudeCm: 12_000),
+      RideTrackFix(fixAtMs: phoneMinute0 + 29_000, latitudeE7: 520_000_500, longitudeE7: 210_000_500, accuracyCm: 400, gpsSpeedCentiMps: 405, bearingCentiDeg: 9010, altitudeCm: 12_010),
+      RideTrackFix(fixAtMs: phoneMinute0 + 30_000, latitudeE7: 520_001_000, longitudeE7: 210_001_000, accuracyCm: 400, gpsSpeedCentiMps: 410, bearingCentiDeg: 9020, altitudeCm: 12_020),
+      RideTrackFix(fixAtMs: phoneMinute0 + 31_000, latitudeE7: 520_001_500, longitudeE7: 210_001_500, accuracyCm: 400, gpsSpeedCentiMps: 415, bearingCentiDeg: 9030, altitudeCm: 12_030),
+    ]
+    let byPhoneMinute = Dictionary(grouping: rawFixes) { phoneMinuteStartMs(watchMs: $0.fixAtMs, clockOffsetMs: offsetMs) }
+    XCTAssertEqual(Set(byPhoneMinute.keys), Set([phoneMinute0, phoneMinute1]))
+
+    let fixes0 = try XCTUnwrap(byPhoneMinute[phoneMinute0])
+    let fixes1 = try XCTUnwrap(byPhoneMinute[phoneMinute1])
+    let batch1 = try StandaloneRideBatch(
+      batchId: "batch-min-0",
+      boardId: "board-1",
+      clockOffsetMs: offsetMs,
+      rideTrackChunks: [
+        StandaloneMinuteChunk(
+          minuteStartMs: floorMinuteStartMs(fixes0[0].fixAtMs),
+          codecVersion: RideTrackChunkCodec.version,
+          payload: try RideTrackChunkCodec.encode(fixes0)
+        ),
+      ]
+    ).normalizeClockOffset()
+    let batch2 = try StandaloneRideBatch(
+      batchId: "batch-min-1",
+      boardId: "board-1",
+      clockOffsetMs: offsetMs,
+      rideTrackChunks: [
+        StandaloneMinuteChunk(
+          minuteStartMs: floorMinuteStartMs(fixes1[0].fixAtMs),
+          codecVersion: RideTrackChunkCodec.version,
+          payload: try RideTrackChunkCodec.encode(fixes1)
+        ),
+      ]
+    ).normalizeClockOffset()
+
+    let minutes1 = Set(batch1.rideTrackChunks.map(\.minuteStartMs))
+    let minutes2 = Set(batch2.rideTrackChunks.map(\.minuteStartMs))
+    XCTAssertEqual(minutes1, Set([phoneMinute0]))
+    XCTAssertEqual(minutes2, Set([phoneMinute1]))
+    XCTAssertTrue(minutes1.isDisjoint(with: minutes2))
+
+    var storedByMinute: [Int64: [RideTrackFix]] = [:]
+    for batch in [batch1, batch2] {
+      for chunk in batch.rideTrackChunks {
+        let incoming = try RideTrackChunkCodec.decode(chunk.payload)
+        storedByMinute[chunk.minuteStartMs] = mergeRideTrackFixes(
+          stored: storedByMinute[chunk.minuteStartMs] ?? [],
+          incoming: incoming
+        )
+      }
+    }
+
+    let mergedTimes = storedByMinute.keys.sorted().flatMap { storedByMinute[$0] ?? [] }.map(\.fixAtMs)
+    XCTAssertEqual(
+      mergedTimes,
+      [phoneMinute0 + 58_000, phoneMinute0 + 59_000, phoneMinute1, phoneMinute1 + 1_000]
+    )
+  }
+
   func testMessagesRoundTripIgnoreUnknownKeysAndEnforceMinReaderVersion() throws {
     for status in BatchAckStatus.allCases {
       let ack = BatchAck(batchId: "b-\(status.rawValue)", status: status, reason: status == .blocked ? "corrupt" : nil)
@@ -317,13 +382,62 @@ final class StandaloneContractsTests: XCTestCase {
         lastBattery: StandaloneLastBattery(percent: 62.5, voltage: 76.1, at: 1_700_000_015_000),
         lastOdometer: StandaloneLastOdometer(meters: 9_800.0, at: 1_700_000_016_000),
         watchClockMs: 1_700_000_017_000,
-        finalBatchId: "final-batch-1"
+        finalBatchId: "final-batch-1",
+        clockOffsetMs: intent == .continue ? 30_000 : nil
       )
       XCTAssertEqual(
         try StandaloneMessageCodec.decodeYieldedReply(try withExtraKey(StandaloneMessageCodec.encodeYieldedReply(reply))),
         reply
       )
     }
+
+    var legacyReplyObj = try XCTUnwrap(
+      try JSONSerialization.jsonObject(
+        with: try StandaloneMessageCodec.encodeYieldedReply(
+          YieldedReply(
+            requestId: "req-legacy",
+            recordingIntent: .default,
+            watchClockMs: 1_700_000_017_000,
+            clockOffsetMs: 12_000
+          )
+        )
+      ) as? [String: Any]
+    )
+    legacyReplyObj.removeValue(forKey: "clockOffsetMs")
+    let legacyReplyBytes = try JSONSerialization.data(withJSONObject: legacyReplyObj)
+    XCTAssertNil(try StandaloneMessageCodec.decodeYieldedReply(legacyReplyBytes).clockOffsetMs)
+
+    let replyToNormalize = YieldedReply(
+      requestId: "req-norm",
+      recordingIntent: .continue,
+      recordingStartedAtMs: 1_700_000_001_000,
+      openFault: VescFaultOccurrence(id: "f-open", boardId: "board-1", code: 5, occurredAtMs: 1_700_000_010_000, lastObservedAtMs: 1_700_000_012_000, clearedAtMs: 1_700_000_014_000, dismissed: false),
+      lastBattery: StandaloneLastBattery(percent: 62.5, voltage: 76.1, at: 1_700_000_015_000),
+      lastOdometer: StandaloneLastOdometer(meters: 9_800.0, at: 1_700_000_016_000),
+      watchClockMs: 1_700_000_017_000,
+      finalBatchId: "final-batch-1",
+      clockOffsetMs: 30_000
+    )
+    let normalizedReply = replyToNormalize.normalizeClockOffset()
+    XCTAssertEqual(normalizedReply.clockOffsetMs, 0)
+    XCTAssertEqual(normalizedReply.watchClockMs, 1_700_000_017_000)
+    XCTAssertEqual(normalizedReply.recordingStartedAtMs, 1_700_000_031_000)
+    XCTAssertEqual(normalizedReply.openFault?.occurredAtMs, 1_700_000_040_000)
+    XCTAssertEqual(normalizedReply.openFault?.lastObservedAtMs, 1_700_000_042_000)
+    XCTAssertEqual(normalizedReply.openFault?.clearedAtMs, 1_700_000_044_000)
+    XCTAssertEqual(normalizedReply.lastBattery?.at, 1_700_000_045_000)
+    XCTAssertEqual(normalizedReply.lastOdometer?.at, 1_700_000_046_000)
+    XCTAssertEqual(normalizedReply.normalizeClockOffset(), normalizedReply)
+
+    let withoutOffset = YieldedReply(
+      requestId: "req-no-offset",
+      recordingIntent: .continue,
+      recordingStartedAtMs: 1_700_000_001_000,
+      watchClockMs: 1_700_000_017_000,
+      clockOffsetMs: nil
+    ).normalizeClockOffset()
+    XCTAssertEqual(withoutOffset.clockOffsetMs, 0)
+    XCTAssertEqual(withoutOffset.recordingStartedAtMs, 1_700_000_001_000)
 
     let complete = TakeoverComplete(requestId: "req-1", sessionId: "s-1", boardId: "board-1", success: true, reason: nil)
     XCTAssertEqual(

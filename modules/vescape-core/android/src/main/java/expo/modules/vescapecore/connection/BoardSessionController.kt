@@ -1739,10 +1739,13 @@ internal class BoardSessionController(private val service: CoreForegroundService
      * @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `backfillControllerIdIfNeeded`
      */
     private fun backfillControllerIdIfNeeded(controllerId: String) {
+        if (engine.linkIntegrity != LinkIntegrity.Trusted) return
+        if (controllerId.isBlank()) return
         val config = boardConfig ?: return
         val boardId = config.appBoardId ?: return
         if (config.linkAttemptId != null || config.replay != null) return
-        if (!config.controllerId.isNullOrBlank()) return
+        val previousControllerId = config.controllerId
+        if (previousControllerId == controllerId) return
         boardConfig = config.copy(controllerId = controllerId)
         val appCtx = service.applicationContext
         BoardSessionHost.appDataScope.launch {
@@ -1756,7 +1759,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
                 mainHandler.post {
                     val current = boardConfig
                     if (current?.appBoardId == boardId && current.controllerId == controllerId) {
-                        boardConfig = current.copy(controllerId = null)
+                        boardConfig = current.copy(controllerId = previousControllerId)
                     }
                 }
             }
@@ -2190,7 +2193,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
             try {
                 AppDataRepository.get(appCtx).updateLastBattery(boardId, percent, voltage, now)
                 WatchLastBatteryPusher.push(appCtx)
-                WatchStandaloneConfigPusher.push(appCtx)
+                if (force) WatchStandaloneConfigPusher.push(appCtx)
             } catch (error: Exception) {
                 RecordingStorageFailure.report("last_battery_save", "write_failed", error)
             }

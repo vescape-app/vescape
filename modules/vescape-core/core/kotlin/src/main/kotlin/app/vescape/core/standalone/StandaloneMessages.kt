@@ -105,7 +105,24 @@ data class YieldedReply(
   val lastOdometer: StandaloneLastOdometer? = null,
   val watchClockMs: Long,
   val finalBatchId: String? = null,
-)
+  val clockOffsetMs: Long? = null,
+) {
+  fun normalizeClockOffset(): YieldedReply {
+    val offset = clockOffsetMs ?: 0L
+    if (offset == 0L) return if (clockOffsetMs == 0L) this else copy(clockOffsetMs = 0L)
+    return copy(
+      recordingStartedAtMs = recordingStartedAtMs?.let { it + offset },
+      openFault = openFault?.copy(
+        occurredAtMs = openFault.occurredAtMs + offset,
+        lastObservedAtMs = openFault.lastObservedAtMs + offset,
+        clearedAtMs = openFault.clearedAtMs?.let { it + offset },
+      ),
+      lastBattery = lastBattery?.copy(at = lastBattery.at + offset),
+      lastOdometer = lastOdometer?.copy(at = lastOdometer.at + offset),
+      clockOffsetMs = 0L,
+    )
+  }
+}
 
 /**
  * @parity /modules/vescape-core/core/swift/standalone/StandaloneMessages.swift `TakeoverComplete`
@@ -217,6 +234,7 @@ object StandaloneMessageCodec {
       reply.lastOdometer?.let { put("lastOdometer", encodeLastOdometerJson(it)) }
       put("watchClockMs", reply.watchClockMs)
       reply.finalBatchId?.let { put("finalBatchId", it) }
+      reply.clockOffsetMs?.let { put("clockOffsetMs", it) }
     }
     .toUtf8Bytes()
 
@@ -234,6 +252,7 @@ object StandaloneMessageCodec {
       lastOdometer = root.optionalObject("lastOdometer")?.let(::decodeLastOdometerJson),
       watchClockMs = root.requireLong("watchClockMs"),
       finalBatchId = root.optionalString("finalBatchId"),
+      clockOffsetMs = root.optionalLong("clockOffsetMs"),
     )
   }
 

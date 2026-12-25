@@ -229,29 +229,40 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
   private let configPersistenceQueue = DispatchQueue(label: "app.vescape.config.persistence", qos: .userInitiated)
   private let boardConfigStore = BoardConfigStore.shared
   private let motorConfigStore = MotorConfigStore.shared
-  private lazy var standaloneColdStatePusher = WatchStandaloneColdStatePusher(
-    load: { [weak self] revision, generatedAtMs in
-      guard let self else { return nil }
-      return try buildStandaloneColdState(
-        settings: try self.appData.getSettings(),
-        boards: try self.appData.getBoards(),
-        legalSpeeds: self.legalPolicyCatalog.speeds,
-        enabledAlertRules: { try self.appData.getEnabledAlertRules($0) },
-        refloatConfigValues: { try self.boardConfigStore.loadLatest(boardId: $0)?.values ?? [:] },
-        motorConfigValues: { try self.motorConfigStore.loadLatest(boardId: $0)?.values ?? [:] },
-        revision: revision,
-        generatedAtMs: generatedAtMs
-      )
-    },
-    write: { [weak self] payload in
-      self?.watchMirror.pushStandaloneColdState(payload)
-    },
-    record: { name, props in
-      var merged = props
-      merged["operation"] = "watch"
-      DiagnosticsRecorder.shared.record(eventName: name, properties: merged)
-    }
-  )
+  private lazy var standaloneColdStatePusher: WatchStandaloneColdStatePusher = {
+    let appData = self.appData
+    let boardConfigStore = self.boardConfigStore
+    let motorConfigStore = self.motorConfigStore
+    let catalog = LegalPolicyCatalog()
+    let scheduler = self.scheduler
+    let queue = self.configPersistenceQueue
+    return WatchStandaloneColdStatePusher(
+      canPush: { [weak self] in self?.watchMirror.watchAppInstalled ?? false },
+      load: { revision, generatedAtMs in
+        try buildStandaloneColdState(
+          settings: try appData.getSettings(),
+          boards: try appData.getBoards(),
+          legalSpeeds: catalog.speeds,
+          enabledAlertRules: { try appData.getEnabledAlertRules($0) },
+          refloatConfigValues: { try boardConfigStore.loadLatest(boardId: $0)?.values ?? [:] },
+          motorConfigValues: { try motorConfigStore.loadLatest(boardId: $0)?.values ?? [:] },
+          revision: revision,
+          generatedAtMs: generatedAtMs
+        )
+      },
+      write: { [weak self] payload in
+        scheduler.post { [weak self] in
+          self?.watchMirror.pushStandaloneColdState(payload)
+        }
+      },
+      record: { name, props in
+        var merged = props
+        merged["operation"] = "watch"
+        DiagnosticsRecorder.shared.record(eventName: name, properties: merged)
+      },
+      schedule: { work in queue.async(execute: work) }
+    )
+  }()
   private lazy var configPort = SessionConfigRWPort(controller: self)
   private lazy var configController = ConfigRWController(scheduler: scheduler, port: configPort)
   private lazy var locationTracker = LocationTracker(
@@ -327,7 +338,8 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
     groupFrame: { [weak self] in self?.rideTogetherFrame() },
     command: { [weak self] in self?.acceptWatchCommand($0) },
     record: { [weak self] in self?.recordWatchDiagnostic($0, $1) },
-    onNavigatingChanged: { [weak self] in self?.refreshGpsDemand() }
+    onNavigatingChanged: { [weak self] in self?.refreshGpsDemand() },
+    onWatchAppAvailable: { [weak self] in self?.pushStandaloneColdState() }
   )
   private var criticalNotificationFaultCode: Int?
   private var liveBatteryPercent: Int?
@@ -1835,9 +1847,11 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `backfillControllerIdIfNeeded`
   private func backfillControllerIdIfNeeded(_ controllerId: String) {
+    guard engine.linkIntegrity == .trusted else { return }
+    guard !controllerId.isEmpty else { return }
     guard let config else { return }
     guard config.linkAttemptId == nil, config.replay == nil else { return }
-    guard config.controllerId?.isEmpty ?? true else { return }
+    guard config.controllerId != controllerId else { return }
     do {
       try appData.updateControllerId(boardId: config.appBoardId, controllerId: controllerId)
       self.config?.controllerId = controllerId
@@ -1931,7 +1945,7 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
       try appData.updateLastBattery(boardId: boardId, percent: percent, voltage: voltage, atMs: now)
       lastBatteryPersistedAt = now
       pushWatchLastBattery()
-      pushStandaloneColdState()
+      if force { pushStandaloneColdState() }
     } catch {
       RecordingStorageFailure.report(operation: "last_battery_save", category: "write_failed", error: error)
     }

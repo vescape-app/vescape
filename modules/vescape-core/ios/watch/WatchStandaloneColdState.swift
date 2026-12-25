@@ -33,7 +33,8 @@ func buildStandaloneColdState(
   refloatConfigValues: (String) throws -> [String: Any],
   motorConfigValues: (String) throws -> [String: Any],
   revision: Int64,
-  generatedAtMs: Int64
+  generatedAtMs: Int64,
+  onConfigReadError: (String, Error) -> Void = { RecordingStorageFailure.reportRead(operation: $0, error: $1) }
 ) throws -> StandaloneColdState {
   let distance = (settings["distanceUnit"] ?? nil) as? String == "mi" ? "mi" : "km"
   let temperature = (settings["temperatureUnit"] ?? nil) as? String == "fahrenheit" ? "fahrenheit" : "celsius"
@@ -99,10 +100,24 @@ func buildStandaloneColdState(
       warningSpeedKmh: policySpeeds?.warningSpeedKmh,
       limitSpeedKmh: policySpeeds?.limitSpeedKmh
     )
+    let refloatValues: [String: Any]
+    do {
+      refloatValues = try refloatConfigValues(boardId)
+    } catch {
+      onConfigReadError("standalone_cold_state_refloat_config_read", error)
+      refloatValues = [:]
+    }
+    let motorValues: [String: Any]
+    do {
+      motorValues = try motorConfigValues(boardId)
+    } catch {
+      onConfigReadError("standalone_cold_state_motor_config_read", error)
+      motorValues = [:]
+    }
     let fixedRules = resolveFixedAlertRules(
       withLegal,
-      refloatConfigValues: try refloatConfigValues(boardId),
-      motorConfigValues: try motorConfigValues(boardId)
+      refloatConfigValues: refloatValues,
+      motorConfigValues: motorValues
     ).map(StandaloneAlertRule.fromFixed)
 
     standaloneBoards.append(StandaloneBoard(
@@ -202,30 +217,69 @@ func handleStandaloneClockPing(
 
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/watch/WatchStandaloneConfig.kt `WatchStandaloneConfigPusher`
 final class WatchStandaloneColdStatePusher {
+  private let canPush: () -> Bool
   private let load: (Int64, Int64) throws -> StandaloneColdState?
   private let write: (Data) -> Void
   private let record: (String, [String: Any?]) -> Void
   private let nowMs: () -> Int64
   private let maxBytes: Int
+  private let schedule: (@escaping () -> Void) -> Void
 
+  private let stateLock = NSLock()
+  private var pending = false
+  private var running = false
   private var lastPushedContent: StandaloneColdStateContent?
   private var lastRevision: Int64 = 0
 
   init(
+    canPush: @escaping () -> Bool = { true },
     load: @escaping (Int64, Int64) throws -> StandaloneColdState?,
     write: @escaping (Data) -> Void,
     record: @escaping (String, [String: Any?]) -> Void,
     nowMs: @escaping () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) },
-    maxBytes: Int = standaloneColdStateSoftCapBytes
+    maxBytes: Int = standaloneColdStateSoftCapBytes,
+    schedule: @escaping (@escaping () -> Void) -> Void = { $0() }
   ) {
+    self.canPush = canPush
     self.load = load
     self.write = write
     self.record = record
     self.nowMs = nowMs
     self.maxBytes = maxBytes
+    self.schedule = schedule
   }
 
   func push() {
+    guard canPush() else { return }
+    stateLock.lock()
+    pending = true
+    if running {
+      stateLock.unlock()
+      return
+    }
+    running = true
+    stateLock.unlock()
+    schedule { [weak self] in
+      self?.drain()
+    }
+  }
+
+  private func drain() {
+    while true {
+      stateLock.lock()
+      guard pending else {
+        running = false
+        stateLock.unlock()
+        return
+      }
+      pending = false
+      stateLock.unlock()
+      runOnce()
+    }
+  }
+
+  private func runOnce() {
+    guard canPush() else { return }
     let now = nowMs()
     let nextRevision = max(lastRevision + 1, now)
     let state: StandaloneColdState

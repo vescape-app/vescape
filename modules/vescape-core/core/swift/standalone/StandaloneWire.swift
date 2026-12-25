@@ -59,6 +59,11 @@ public func floorMinuteStartMs(_ timestampMs: Int64) -> Int64 {
   return timestampMs >= 0 ? timestampMs - remainder : timestampMs - remainder - bucket
 }
 
+/// @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/standalone/StandaloneWire.kt `phoneMinuteStartMs`
+public func phoneMinuteStartMs(watchMs: Int64, clockOffsetMs: Int64) -> Int64 {
+  floorMinuteStartMs(watchMs + clockOffsetMs)
+}
+
 struct StandaloneVersionHeader: Decodable {
   let schemaVersion: Int
   let minReaderVersion: Int

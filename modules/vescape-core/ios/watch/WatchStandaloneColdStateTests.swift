@@ -134,6 +134,108 @@ final class WatchStandaloneColdStateTests: XCTestCase {
     XCTAssertEqual(selected.alertRules[1].thresholdMax ?? -1, 20.0, accuracy: 1e-6)
   }
 
+  func testBuilderIsolatesUnreadableBoardConfigPerBoardAndReportsErrors() throws {
+    let boards: [[String: Any?]] = [
+      [
+        "id": "board-bad",
+        "name": "Corrupt",
+        "deletedAt": nil,
+        "link": ["bleId": "11111111-1111-1111-1111-111111111111", "transport": "direct"],
+      ],
+      [
+        "id": "board-good",
+        "name": "Healthy",
+        "deletedAt": nil,
+        "link": ["bleId": "22222222-2222-2222-2222-222222222222", "transport": "direct"],
+      ],
+    ]
+    var reported: [String] = []
+
+    let state = try buildStandaloneColdState(
+      settings: ["selectedBoardId": "board-good"],
+      boards: boards,
+      legalSpeeds: { _ in nil },
+      enabledAlertRules: { boardId in
+        [
+          AlertRule(
+            boardId: boardId,
+            id: "fixed-\(boardId)",
+            controlId: "speed",
+            threshold: 30.0,
+            thresholdMax: nil,
+            enabled: true,
+            spec: "beep:1",
+            createdAt: 0
+          ),
+          AlertRule(
+            boardId: boardId,
+            id: "duty-\(boardId)",
+            controlId: "duty",
+            threshold: 75.0,
+            thresholdMax: nil,
+            thresholdKind: "config-relative",
+            configFieldId: "tiltback_duty",
+            thresholdOffset: -5.0,
+            thresholdMaxOffset: nil,
+            enabled: true,
+            spec: "geiger:soft",
+            createdAt: 0
+          ),
+          AlertRule(
+            boardId: boardId,
+            id: "motor-\(boardId)",
+            controlId: "motor-temp",
+            threshold: 70.0,
+            thresholdMax: nil,
+            thresholdKind: "config-relative",
+            configFieldId: "l_temp_motor_start",
+            thresholdOffset: -10.0,
+            thresholdMaxOffset: nil,
+            enabled: true,
+            spec: "beep:2",
+            createdAt: 0
+          ),
+        ]
+      },
+      refloatConfigValues: { boardId in
+        if boardId == "board-bad" {
+          return try BoardConfigValues.lastKnown(
+            boardId: boardId,
+            refloatBaseVersion: "1.2.0",
+            capturedAtMs: 0,
+            valuesJson: "{not-json",
+            schemaHash: nil,
+            schema: nil
+          ).values
+        }
+        return ["tiltback_duty": 0.85]
+      },
+      motorConfigValues: { boardId in
+        if boardId == "board-bad" {
+          return try MotorConfigValues.lastKnown(
+            boardId: boardId,
+            signature: 1,
+            firmware: "6.05",
+            capturedAtMs: 0,
+            valuesJson: "{not-json"
+          ).values
+        }
+        return ["l_temp_motor_start": 85.0]
+      },
+      revision: 1,
+      generatedAtMs: 1_700_000_000_000,
+      onConfigReadError: { op, _ in reported.append(op) }
+    )
+
+    XCTAssertEqual(reported, ["standalone_cold_state_refloat_config_read", "standalone_cold_state_motor_config_read"])
+    let bad = try XCTUnwrap(state.boards.first(where: { $0.id == "board-bad" }))
+    let good = try XCTUnwrap(state.boards.first(where: { $0.id == "board-good" }))
+    XCTAssertEqual(bad.alertRules.map(\.id), ["fixed-board-bad"])
+    XCTAssertEqual(good.alertRules.map(\.id), ["fixed-board-good", "duty-board-good", "motor-board-good"])
+    XCTAssertEqual(good.alertRules[1].threshold, 80.0, accuracy: 1e-6)
+    XCTAssertEqual(good.alertRules[2].threshold, 75.0, accuracy: 1e-6)
+  }
+
   func testPusherDeduplicatesBumpsRevisionLogsCapDropsAndCoexistsInWatchColdState() throws {
     var pollRate = 20
     var extraBoards = 0
@@ -205,6 +307,97 @@ final class WatchStandaloneColdStateTests: XCTestCase {
     let thirdState = try StandaloneColdStateCodec.decode(thirdPayload)
     XCTAssertTrue(thirdState.boards.contains(where: { $0.id == "board-0" }))
     XCTAssertLessThan(thirdState.boards.count, 9)
+  }
+
+  func testPusherSkipsWhenWatchUnavailableRunsOffMainThreadAndCoalescesRapidTriggers() throws {
+    let queue = DispatchQueue(label: "test.watch.standalone.coldstate")
+    let lock = NSLock()
+    var watchInstalled = false
+    var pollRate = 20
+    var loadCount = 0
+    var loadedOffMain = true
+    var payloads: [Data] = []
+    let firstLoadEntered = DispatchSemaphore(value: 0)
+    let releaseFirstLoad = DispatchSemaphore(value: 0)
+    let secondWriteDone = DispatchSemaphore(value: 0)
+
+    let pusher = WatchStandaloneColdStatePusher(
+      canPush: {
+        lock.lock()
+        defer { lock.unlock() }
+        return watchInstalled
+      },
+      load: { revision, generatedAtMs in
+        let isOffMain = !Thread.isMainThread
+        lock.lock()
+        loadCount += 1
+        let currentLoad = loadCount
+        loadedOffMain = loadedOffMain && isOffMain
+        let rate = pollRate
+        lock.unlock()
+
+        if currentLoad == 1 {
+          firstLoadEntered.signal()
+          _ = releaseFirstLoad.wait(timeout: .now() + 2)
+        }
+        return try buildStandaloneColdState(
+          settings: ["selectedBoardId": "board-0", "telemetryPollRateHz": rate],
+          boards: [
+            [
+              "id": "board-0",
+              "name": "Board 0",
+              "deletedAt": nil,
+              "link": ["bleId": "id-0", "transport": "direct"],
+            ],
+          ],
+          legalSpeeds: { _ in nil },
+          enabledAlertRules: { _ in [] },
+          refloatConfigValues: { _ in [:] },
+          motorConfigValues: { _ in [:] },
+          revision: revision,
+          generatedAtMs: generatedAtMs
+        )
+      },
+      write: { data in
+        lock.lock()
+        payloads.append(data)
+        let count = payloads.count
+        lock.unlock()
+        if count == 2 { secondWriteDone.signal() }
+      },
+      record: { _, _ in },
+      schedule: { work in queue.async(execute: work) }
+    )
+
+    pusher.push()
+    pusher.push()
+    queue.sync {}
+    XCTAssertEqual(loadCount, 0)
+    XCTAssertTrue(payloads.isEmpty)
+
+    lock.lock()
+    watchInstalled = true
+    lock.unlock()
+
+    pusher.push()
+    XCTAssertEqual(firstLoadEntered.wait(timeout: .now() + 2), .success)
+
+    lock.lock()
+    pollRate = 10
+    lock.unlock()
+    pusher.push()
+    pusher.push()
+    pusher.push()
+    releaseFirstLoad.signal()
+
+    XCTAssertEqual(secondWriteDone.wait(timeout: .now() + 2), .success)
+    queue.sync {}
+
+    XCTAssertTrue(loadedOffMain)
+    XCTAssertEqual(loadCount, 2)
+    XCTAssertEqual(payloads.count, 2)
+    XCTAssertEqual(try StandaloneColdStateCodec.decode(payloads[0]).settings.pollRateHz, 20)
+    XCTAssertEqual(try StandaloneColdStateCodec.decode(payloads[1]).settings.pollRateHz, 10)
   }
 
   func testHandleStandaloneClockPingRepliesWithClockPongAndRejectsInvalidPayloads() throws {

@@ -13,6 +13,7 @@ import app.vescape.core.recording.TELEMETRY_CHUNK_VALUE_COLUMNS
 import app.vescape.core.recording.TELEMETRY_FLAG_KEYFRAME
 import app.vescape.core.recording.TelemetryChunkCodec
 import app.vescape.core.recording.TelemetrySample
+import app.vescape.core.recording.mergeRideTrackFixes
 import app.vescape.core.runtime.LinkIdentity
 import app.vescape.core.warnings.BoardWarningKind
 import app.vescape.core.warnings.BoardWarningSeverity
@@ -265,6 +266,70 @@ class StandaloneContractsTest {
   }
 
   @Test
+  fun `adjacent batches cut on phoneMinuteStartMs normalize into disjoint minutes and merge without seam drops`() {
+    val phoneMinute0 = floorMinuteStartMs(1_700_000_040_000L)
+    val phoneMinute1 = phoneMinute0 + STANDALONE_MINUTE_BUCKET_MS
+    val offsetMs = 30_000L
+
+    val rawFixes = listOf(
+      RideTrackFix(phoneMinute0 + 28_000L, 520_000_000, 210_000_000, 400, 400, 9000, 12_000),
+      RideTrackFix(phoneMinute0 + 29_000L, 520_000_500, 210_000_500, 400, 405, 9010, 12_010),
+      RideTrackFix(phoneMinute0 + 30_000L, 520_001_000, 210_001_000, 400, 410, 9020, 12_020),
+      RideTrackFix(phoneMinute0 + 31_000L, 520_001_500, 210_001_500, 400, 415, 9030, 12_030),
+    )
+    val byPhoneMinute = rawFixes.groupBy { phoneMinuteStartMs(it.fixAtMs, offsetMs) }
+    assertEquals(setOf(phoneMinute0, phoneMinute1), byPhoneMinute.keys)
+
+    val batch1 = StandaloneRideBatch(
+      batchId = "batch-min-0",
+      boardId = "board-1",
+      clockOffsetMs = offsetMs,
+      rideTrackChunks = listOf(
+        StandaloneMinuteChunk(
+          minuteStartMs = floorMinuteStartMs(byPhoneMinute.getValue(phoneMinute0).first().fixAtMs),
+          codecVersion = RideTrackChunkCodec.VERSION,
+          payload = RideTrackChunkCodec.encode(byPhoneMinute.getValue(phoneMinute0)),
+        ),
+      ),
+    ).normalizeClockOffset()
+    val batch2 = StandaloneRideBatch(
+      batchId = "batch-min-1",
+      boardId = "board-1",
+      clockOffsetMs = offsetMs,
+      rideTrackChunks = listOf(
+        StandaloneMinuteChunk(
+          minuteStartMs = floorMinuteStartMs(byPhoneMinute.getValue(phoneMinute1).first().fixAtMs),
+          codecVersion = RideTrackChunkCodec.VERSION,
+          payload = RideTrackChunkCodec.encode(byPhoneMinute.getValue(phoneMinute1)),
+        ),
+      ),
+    ).normalizeClockOffset()
+
+    val minutes1 = batch1.rideTrackChunks.map { it.minuteStartMs }.toSet()
+    val minutes2 = batch2.rideTrackChunks.map { it.minuteStartMs }.toSet()
+    assertEquals(setOf(phoneMinute0), minutes1)
+    assertEquals(setOf(phoneMinute1), minutes2)
+    assertTrue((minutes1 intersect minutes2).isEmpty())
+
+    val storedByMinute = LinkedHashMap<Long, List<RideTrackFix>>()
+    for (batch in listOf(batch1, batch2)) {
+      for (chunk in batch.rideTrackChunks) {
+        val incoming = RideTrackChunkCodec.decode(chunk.payload)
+        storedByMinute[chunk.minuteStartMs] = mergeRideTrackFixes(
+          storedByMinute[chunk.minuteStartMs].orEmpty(),
+          incoming,
+        )
+      }
+    }
+
+    val mergedTimes = storedByMinute.values.flatten().map { it.fixAtMs }
+    assertEquals(
+      listOf(phoneMinute0 + 58_000L, phoneMinute0 + 59_000L, phoneMinute1, phoneMinute1 + 1_000L),
+      mergedTimes,
+    )
+  }
+
+  @Test
   fun `messages round trip ignore unknown keys and enforce minReaderVersion`() {
     for (status in BatchAckStatus.entries) {
       val ack = BatchAck(batchId = "b-$status", status = status, reason = if (status == BatchAckStatus.BLOCKED) "corrupt" else null)
@@ -297,9 +362,54 @@ class StandaloneContractsTest {
         lastOdometer = StandaloneLastOdometer(9_800.0, 1_700_000_016_000L),
         watchClockMs = 1_700_000_017_000L,
         finalBatchId = "final-batch-1",
+        clockOffsetMs = if (intent == StandaloneRecordingIntent.CONTINUE) 30_000L else null,
       )
       assertEquals(reply, StandaloneMessageCodec.decodeYieldedReply(withExtraKey(StandaloneMessageCodec.encodeYieldedReply(reply))))
     }
+
+    val legacyReplyJson = JSONObject(
+      String(
+        StandaloneMessageCodec.encodeYieldedReply(
+          YieldedReply(
+            requestId = "req-legacy",
+            recordingIntent = StandaloneRecordingIntent.DEFAULT,
+            watchClockMs = 1_700_000_017_000L,
+            clockOffsetMs = 12_000L,
+          ),
+        ),
+        StandardCharsets.UTF_8,
+      ),
+    )
+    legacyReplyJson.remove("clockOffsetMs")
+    assertNull(
+      StandaloneMessageCodec.decodeYieldedReply(legacyReplyJson.toString().toByteArray(StandardCharsets.UTF_8)).clockOffsetMs,
+    )
+
+    val replyToNormalize = YieldedReply(
+      requestId = "req-norm",
+      recordingIntent = StandaloneRecordingIntent.CONTINUE,
+      recordingStartedAtMs = 1_700_000_001_000L,
+      openFault = VescFaultOccurrence("f-open", "board-1", 5, 1_700_000_010_000L, 1_700_000_012_000L, 1_700_000_014_000L, false),
+      lastBattery = StandaloneLastBattery(62.5, 76.1, 1_700_000_015_000L),
+      lastOdometer = StandaloneLastOdometer(9_800.0, 1_700_000_016_000L),
+      watchClockMs = 1_700_000_017_000L,
+      finalBatchId = "final-batch-1",
+      clockOffsetMs = 30_000L,
+    )
+    val normalizedReply = replyToNormalize.normalizeClockOffset()
+    assertEquals(0L, normalizedReply.clockOffsetMs)
+    assertEquals(1_700_000_017_000L, normalizedReply.watchClockMs)
+    assertEquals(1_700_000_031_000L, normalizedReply.recordingStartedAtMs)
+    assertEquals(1_700_000_040_000L, normalizedReply.openFault?.occurredAtMs)
+    assertEquals(1_700_000_042_000L, normalizedReply.openFault?.lastObservedAtMs)
+    assertEquals(1_700_000_044_000L, normalizedReply.openFault?.clearedAtMs)
+    assertEquals(1_700_000_045_000L, normalizedReply.lastBattery?.at)
+    assertEquals(1_700_000_046_000L, normalizedReply.lastOdometer?.at)
+    assertEquals(normalizedReply, normalizedReply.normalizeClockOffset())
+
+    val withoutOffset = replyToNormalize.copy(clockOffsetMs = null).normalizeClockOffset()
+    assertEquals(0L, withoutOffset.clockOffsetMs)
+    assertEquals(1_700_000_001_000L, withoutOffset.recordingStartedAtMs)
 
     val complete = TakeoverComplete(requestId = "req-1", sessionId = "s-1", boardId = "board-1", success = true, reason = null)
     assertEquals(complete, StandaloneMessageCodec.decodeTakeoverComplete(withExtraKey(StandaloneMessageCodec.encodeTakeoverComplete(complete))))

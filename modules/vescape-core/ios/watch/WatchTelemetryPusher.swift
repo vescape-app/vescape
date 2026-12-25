@@ -10,6 +10,7 @@ import WatchConnectivity
 final class WatchTelemetryPusher: NSObject, WCSessionDelegate {
   private let record: (String, [String: Any?]) -> Void
   var onCommand: ((WatchCommand) -> Void)?
+  var onWatchAppAvailable: (() -> Void)?
   private var session: WCSession?
   private var activeIssue: String?
   private var lastReachable: Bool?
@@ -19,8 +20,7 @@ final class WatchTelemetryPusher: NSObject, WCSessionDelegate {
 
   private lazy var coldState = WatchColdState(
     canWrite: { [weak self] in
-      guard let session = self?.session else { return false }
-      return session.activationState == .activated && session.isPaired && session.isWatchAppInstalled
+      self?.watchAppInstalled ?? false
     },
     context: { [weak self] in self?.session?.applicationContext ?? [:] },
     write: { [weak self] merged in
@@ -43,6 +43,12 @@ final class WatchTelemetryPusher: NSObject, WCSessionDelegate {
   init(record: @escaping (String, [String: Any?]) -> Void) {
     self.record = record
     super.init()
+  }
+
+  var watchAppInstalled: Bool {
+    guard WCSession.isSupported() else { return false }
+    let session = WCSession.default
+    return session.activationState == .activated && session.isPaired && session.isWatchAppInstalled
   }
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/watch/WatchMirrorPresence.kt
@@ -161,7 +167,13 @@ final class WatchTelemetryPusher: NSObject, WCSessionDelegate {
         "error": error?.localizedDescription,
       ]
     )
-    if activationState == .activated { DispatchQueue.main.async { self.coldState.flush(); self.wakeComplication() } }
+    if activationState == .activated {
+      DispatchQueue.main.async {
+        self.coldState.flush()
+        self.wakeComplication()
+        if self.watchAppInstalled { self.onWatchAppAvailable?() }
+      }
+    }
   }
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/watch/WatchCommandListenerService.kt
@@ -212,7 +224,11 @@ final class WatchTelemetryPusher: NSObject, WCSessionDelegate {
     )
     mapTiles.watchStateChanged()
     if session.activationState == .activated && session.isPaired && session.isWatchAppInstalled {
-      DispatchQueue.main.async { self.coldState.flush(); self.wakeComplication() }
+      DispatchQueue.main.async {
+        self.coldState.flush()
+        self.wakeComplication()
+        self.onWatchAppAvailable?()
+      }
     }
   }
 

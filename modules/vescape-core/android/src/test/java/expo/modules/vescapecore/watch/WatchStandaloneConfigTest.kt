@@ -1,6 +1,8 @@
 package expo.modules.vescapecore.watch
 
 import app.vescape.core.alerts.AlertRule
+import app.vescape.core.config.BoardConfigValues
+import app.vescape.core.config.MotorConfigValues
 import app.vescape.core.protocol.BoardTransport
 import app.vescape.core.runtime.LinkIdentity
 import app.vescape.core.standalone.ClockPing
@@ -158,6 +160,98 @@ class WatchStandaloneConfigTest {
     assertEquals(85.0, selected.alertRules[0].thresholdMax!!, 1e-6)
     assertEquals(18.0, selected.alertRules[1].threshold, 1e-6)
     assertEquals(20.0, selected.alertRules[1].thresholdMax!!, 1e-6)
+  }
+
+  @Test
+  fun `builder isolates unreadable board config per board and reports errors`() = runBlocking {
+    val boards = listOf(
+      mapOf(
+        "id" to "board-bad",
+        "name" to "Corrupt",
+        "deletedAt" to null,
+        "link" to mapOf("bleId" to "AA:AA:AA:AA:AA:AA", "transport" to "direct"),
+      ),
+      mapOf(
+        "id" to "board-good",
+        "name" to "Healthy",
+        "deletedAt" to null,
+        "link" to mapOf("bleId" to "BB:BB:BB:BB:BB:BB", "transport" to "direct"),
+      ),
+    )
+    val reported = mutableListOf<String>()
+
+    val state = buildStandaloneColdState(
+      settings = AppSettings(selectedBoardId = "board-good"),
+      boards = boards,
+      legalSpeeds = { null },
+      enabledAlertRules = { boardId ->
+        listOf(
+          AlertRule(
+            boardId = boardId,
+            id = "fixed-$boardId",
+            controlId = "speed",
+            threshold = 30.0,
+            thresholdMax = null,
+            enabled = true,
+            spec = "beep:1",
+            createdAt = 0L,
+          ),
+          AlertRule(
+            boardId = boardId,
+            id = "duty-$boardId",
+            controlId = "duty",
+            threshold = 75.0,
+            thresholdMax = null,
+            thresholdKind = "config-relative",
+            configFieldId = "tiltback_duty",
+            thresholdOffset = -5.0,
+            thresholdMaxOffset = null,
+            enabled = true,
+            spec = "geiger:soft",
+            createdAt = 0L,
+          ),
+          AlertRule(
+            boardId = boardId,
+            id = "motor-$boardId",
+            controlId = "motor-temp",
+            threshold = 70.0,
+            thresholdMax = null,
+            thresholdKind = "config-relative",
+            configFieldId = "l_temp_motor_start",
+            thresholdOffset = -10.0,
+            thresholdMaxOffset = null,
+            enabled = true,
+            spec = "beep:2",
+            createdAt = 0L,
+          ),
+        )
+      },
+      refloatConfigValues = { boardId ->
+        if (boardId == "board-bad") {
+          BoardConfigValues.lastKnown(boardId, "1.2.0", 0L, "{not-json", null, null).values
+        } else {
+          mapOf("tiltback_duty" to 0.85)
+        }
+      },
+      motorConfigValues = { boardId ->
+        if (boardId == "board-bad") {
+          MotorConfigValues.lastKnown(boardId, 1L, "6.05", 0L, "{not-json").values
+        } else {
+          mapOf("l_temp_motor_start" to 85.0)
+        }
+      },
+      revision = 1L,
+      generatedAtMs = 1_700_000_000_000L,
+      onConfigReadError = { op, _ -> reported.add(op) },
+    )
+
+    assertEquals(listOf("standalone_cold_state_refloat_config_read", "standalone_cold_state_motor_config_read"), reported)
+    val bad = state.boards.first { it.id == "board-bad" }
+    val good = state.boards.first { it.id == "board-good" }
+    assertEquals(listOf("fixed-board-bad"), bad.alertRules.map { it.id })
+    assertEquals(listOf("fixed-board-good", "duty-board-good", "motor-board-good"), good.alertRules.map { it.id })
+    assertEquals(80.0, good.alertRules[1].threshold, 1e-6)
+    assertEquals(75.0, good.alertRules[2].threshold, 1e-6)
   }
 
   @Test

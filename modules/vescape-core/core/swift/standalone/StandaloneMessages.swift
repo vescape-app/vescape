@@ -136,6 +136,7 @@ public struct YieldedReply: Equatable, Sendable {
   public let lastOdometer: StandaloneLastOdometer?
   public let watchClockMs: Int64
   public let finalBatchId: String?
+  public let clockOffsetMs: Int64?
 
   public init(
     schemaVersion: Int = standaloneSchemaVersion,
@@ -147,7 +148,8 @@ public struct YieldedReply: Equatable, Sendable {
     lastBattery: StandaloneLastBattery? = nil,
     lastOdometer: StandaloneLastOdometer? = nil,
     watchClockMs: Int64,
-    finalBatchId: String? = nil
+    finalBatchId: String? = nil,
+    clockOffsetMs: Int64? = nil
   ) {
     self.schemaVersion = schemaVersion
     self.minReaderVersion = minReaderVersion
@@ -159,6 +161,39 @@ public struct YieldedReply: Equatable, Sendable {
     self.lastOdometer = lastOdometer
     self.watchClockMs = watchClockMs
     self.finalBatchId = finalBatchId
+    self.clockOffsetMs = clockOffsetMs
+  }
+
+  public func normalizeClockOffset() -> YieldedReply {
+    let offset = clockOffsetMs ?? 0
+    if offset == 0 && clockOffsetMs == 0 { return self }
+    return YieldedReply(
+      schemaVersion: schemaVersion,
+      minReaderVersion: minReaderVersion,
+      requestId: requestId,
+      recordingIntent: recordingIntent,
+      recordingStartedAtMs: recordingStartedAtMs.map { $0 + offset },
+      openFault: openFault.map {
+        VescFaultOccurrence(
+          id: $0.id,
+          boardId: $0.boardId,
+          code: $0.code,
+          occurredAtMs: $0.occurredAtMs + offset,
+          lastObservedAtMs: $0.lastObservedAtMs + offset,
+          clearedAtMs: $0.clearedAtMs.map { $0 + offset },
+          dismissed: $0.dismissed
+        )
+      },
+      lastBattery: lastBattery.map {
+        StandaloneLastBattery(percent: $0.percent, voltage: $0.voltage, at: $0.at + offset)
+      },
+      lastOdometer: lastOdometer.map {
+        StandaloneLastOdometer(meters: $0.meters, at: $0.at + offset)
+      },
+      watchClockMs: watchClockMs,
+      finalBatchId: finalBatchId,
+      clockOffsetMs: 0
+    )
   }
 }
 
@@ -385,6 +420,7 @@ private struct WireYieldedReply: Codable {
   let lastOdometer: WireLastOdometer?
   let watchClockMs: Int64
   let finalBatchId: String?
+  let clockOffsetMs: Int64?
 
   init(_ value: YieldedReply) throws {
     schemaVersion = value.schemaVersion
@@ -397,6 +433,7 @@ private struct WireYieldedReply: Codable {
     lastOdometer = try value.lastOdometer.map(WireLastOdometer.init)
     watchClockMs = value.watchClockMs
     finalBatchId = value.finalBatchId
+    clockOffsetMs = value.clockOffsetMs
   }
 
   func toDomain() throws -> YieldedReply {
@@ -410,7 +447,8 @@ private struct WireYieldedReply: Codable {
       lastBattery: try lastBattery?.toDomain(),
       lastOdometer: try lastOdometer?.toDomain(),
       watchClockMs: watchClockMs,
-      finalBatchId: finalBatchId
+      finalBatchId: finalBatchId,
+      clockOffsetMs: clockOffsetMs
     )
   }
 }
