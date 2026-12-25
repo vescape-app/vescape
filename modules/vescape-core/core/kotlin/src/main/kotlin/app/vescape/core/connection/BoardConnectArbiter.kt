@@ -32,6 +32,13 @@ data class BoardConnectFacts(
 
 /** @parity /modules/vescape-core/core/swift/connection/BoardConnectArbiter.swift `BoardConnectState` */
 sealed interface BoardConnectState {
+  val leavesRadioFree: Boolean
+    get() = when (this) {
+      Idle, is Waiting -> true
+      is Resolving -> replacing == null && origin != BoardConnectOrigin.Restore
+      is Session, Linking -> false
+    }
+
   data object Idle : BoardConnectState
 
   data class Waiting(val token: Long, val boardId: String) : BoardConnectState

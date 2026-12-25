@@ -65,6 +65,14 @@ public enum BoardConnectState: Equatable {
   case resolving(Resolving)
   case session(Session)
   case linking
+
+  public var leavesRadioFree: Bool {
+    switch self {
+    case .idle, .waiting: return true
+    case let .resolving(resolving): return resolving.replacing == nil && resolving.origin != .restore
+    case .session, .linking: return false
+    }
+  }
 }
 
 /// @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/connection/BoardConnectArbiter.kt `BoardConnectEvent`
