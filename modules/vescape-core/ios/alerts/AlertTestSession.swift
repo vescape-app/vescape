@@ -21,7 +21,11 @@ final class AlertTestSession {
       RecordingStorageFailure.reportRead(operation: "alert_test_settings", error: error)
       return
     }
-    let player = AlertAudioPlayer(speedScaleAllowed: false)
+    let player = AlertAudioPlayer(
+      speedScaleAllowed: false,
+      initialSoundPack: settings["soundPack"] as? String ?? effectsPackFallback,
+      reportToSentry: false
+    )
     player.applySoundSettings(settings)
     let coordinator = AlertCoordinator(player: player, vibrateSingles: false)
     coordinator.distanceUnit = settings["distanceUnit"] as? String ?? "km"

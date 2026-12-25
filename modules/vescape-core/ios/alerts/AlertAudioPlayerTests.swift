@@ -1,4 +1,5 @@
 import AVFoundation
+import VescapeCore
 import XCTest
 @testable import VescapeNative
 
@@ -11,7 +12,7 @@ final class AlertAudioPlayerTests: XCTestCase {
   }
 
   private func makePlayer() -> AlertAudioPlayer {
-    AlertAudioPlayer(assetsDirectory: assetsDirectory, outputVolume: 0)
+    AlertAudioPlayer(assetsDirectory: assetsDirectory, outputVolume: 0, reportToSentry: false)
   }
 
   func testReleaseWhileOneShotAndSustainedPlaybackAreInFlight() {
@@ -125,5 +126,128 @@ final class AlertAudioPlayerTests: XCTestCase {
     tracker.cancelAll()
     XCTAssertEqual(outcomes, [.cancelled])
     XCTAssertTrue(second.isDone)
+  }
+
+  func testInitLoadsOnlyActiveEffectsPack() {
+    let player = makePlayer()
+    defer { player.release() }
+    XCTAssertEqual(player.loadedEffectsBufferCount, 12)
+  }
+
+  func testFirstGeigerTickFiresImmediatelyAtStartOfRange() {
+    let queue = DispatchQueue(label: "test.alerts.geiger.immediate")
+    let scheduler = TestScheduler()
+    var summary: [String: Any?]?
+    let player = AlertAudioPlayer(
+      assetsDirectory: assetsDirectory,
+      outputVolume: 0,
+      reportToSentry: false,
+      geigerQueue: queue,
+      scheduler: scheduler,
+      nowMs: { scheduler.currentTimeMs }
+    )
+    player.onDiagnostic = { name, props in
+      if name == "alert_audio_latency_summary" { summary = props }
+    }
+
+    player.updateGeiger(ruleId: "speed", spec: "geiger:hard", rangeDepth: 0.0)
+    queue.sync {}
+    player.release()
+
+    XCTAssertEqual(summary?["critical_tick_count"] as? Int, 1)
+    XCTAssertEqual(summary?["critical_tick_p50_ms"] as? Int64, 0)
+  }
+
+  func testCriticalVoiceCompletesWhileBackgroundQueueIsBlocked() {
+    let bgQueue = DispatchQueue(label: "test.alerts.bg.blocked", qos: .utility)
+    let bgEntered = DispatchSemaphore(value: 0)
+    let releaseBg = DispatchSemaphore(value: 0)
+    bgQueue.async {
+      bgEntered.signal()
+      _ = releaseBg.wait(timeout: .now() + 5)
+    }
+    XCTAssertEqual(bgEntered.wait(timeout: .now() + 2), .success)
+
+    let player = AlertAudioPlayer(
+      assetsDirectory: assetsDirectory,
+      outputVolume: 0,
+      reportToSentry: false,
+      backgroundVoiceQueue: bgQueue
+    )
+    defer {
+      releaseBg.signal()
+      player.release()
+    }
+
+    let done = XCTestExpectation(description: "critical speed voice finishes")
+    var outcome: PlaybackOutcome?
+    player.speakVoice(
+      VoiceAnnouncement(severity: .warning, key: "speed", values: [VoiceValue(type: "number", value: 30)]),
+      onDone: {
+        outcome = $0
+        done.fulfill()
+      }
+    )
+
+    wait(for: [done], timeout: 3.0)
+    XCTAssertEqual(outcome, .completed)
+  }
+
+  func testStartupPrewarmWarmsOnlyCriticalTierAndCoalesces() {
+    let bgQueue = DispatchQueue(label: "test.alerts.prewarm", qos: .utility)
+    let player = AlertAudioPlayer(
+      assetsDirectory: assetsDirectory,
+      outputVolume: 0,
+      reportToSentry: false,
+      backgroundVoiceQueue: bgQueue
+    )
+    defer { player.release() }
+
+    player.applySoundSettings(["soundPack": "arc", "voice": "nova", "voiceLevel": "standard"])
+    player.prepare(Specs: ["geiger:hard"])
+    bgQueue.sync {}
+
+    XCTAssertTrue(player.isVoicePackWarm("nova"))
+    XCTAssertEqual(player.pinnedVoiceClipCount, 107)
+    XCTAssertEqual(player.lazyVoiceClipCount, 0)
+  }
+
+  func testStaleLazyVoiceLineIsDroppedInsteadOfPlayingLate() {
+    let queue = DispatchQueue(label: "test.alerts.geiger.stale")
+    let bgQueue = DispatchQueue(label: "test.alerts.bg.stale", qos: .utility)
+    let scheduler = TestScheduler()
+    var clockMs: Int64 = 1_000
+    var summary: [String: Any?]?
+
+    let bgEntered = DispatchSemaphore(value: 0)
+    let releaseBg = DispatchSemaphore(value: 0)
+    bgQueue.async {
+      bgEntered.signal()
+      _ = releaseBg.wait(timeout: .now() + 5)
+    }
+    XCTAssertEqual(bgEntered.wait(timeout: .now() + 2), .success)
+
+    let player = AlertAudioPlayer(
+      assetsDirectory: assetsDirectory,
+      outputVolume: 0,
+      reportToSentry: false,
+      geigerQueue: queue,
+      backgroundVoiceQueue: bgQueue,
+      scheduler: scheduler,
+      nowMs: { clockMs }
+    )
+    player.onDiagnostic = { name, props in
+      if name == "alert_audio_latency_summary" { summary = props }
+    }
+
+    player.speakVoice(VoiceAnnouncement(severity: .warning, key: "battery", values: [VoiceValue(type: "percent", value: 20)]))
+    queue.sync {}
+    clockMs += 4_000
+    releaseBg.signal()
+    bgQueue.sync {}
+    queue.sync {}
+    player.release()
+
+    XCTAssertEqual(summary?["stale_drops"] as? Int, 1)
   }
 }
