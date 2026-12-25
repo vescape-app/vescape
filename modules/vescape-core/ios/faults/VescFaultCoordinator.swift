@@ -8,6 +8,14 @@ final class VescFaultCoordinator {
   static let shared = VescFaultCoordinator(store: VescFaultStore.shared)
 
   private let tracker: VescFaultOccurrenceTracker
+  private let linkLock = NSLock()
+  private var linkedBoard: String?
+
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/faults/VescFaultCoordinator.kt `linkedBoardId`
+  var linkedBoardId: String? {
+    get { linkLock.withLock { linkedBoard } }
+    set { linkLock.withLock { linkedBoard = newValue } }
+  }
 
   var onChange: ((String, [VescFaultOccurrence]) -> Void)? {
     get { tracker.onChange }
@@ -42,6 +50,9 @@ final class VescFaultCoordinator {
       }
     )
   }
+
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/faults/VescFaultCoordinator.kt `liveFaultId`
+  func liveFaultId(boardId: String) -> String? { linkedBoardId == boardId ? tracker.openFaultId(boardId: boardId) : nil }
 
   func onActiveFault(boardId: String, code: Int) {
     tracker.onActiveFault(boardId: boardId, code: code)

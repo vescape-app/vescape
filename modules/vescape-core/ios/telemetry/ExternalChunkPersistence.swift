@@ -83,20 +83,14 @@ extension StandaloneRideBatch {
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/ExternalChunkPersistence.kt `normalizedForIngest`
   func normalizedForIngest() throws -> StandaloneRideBatch {
-    var extraTimes: [Int64?] = [lastBattery?.at, lastOdometer?.at]
-    for occurrence in faultOccurrences { extraTimes += [occurrence.occurredAtMs, occurrence.lastObservedAtMs, occurrence.clearedAtMs] }
-    for item in faultCaptures {
-      extraTimes += [item.capture.startedAtMs, item.capture.openedAtMs]
-      extraTimes += item.samples.map { $0.capturedAtMs }
-    }
-    for warning in boardWarnings { extraTimes += [warning.firstDetectedAtMs, warning.lastDetectedAtMs] }
+    let batch = externalChunkBatch
     let wireMs: ClosedRange<Int64> = 0...MAX_SYNC_WIRE_MS
     guard (-MAX_SYNC_WIRE_MS...MAX_SYNC_WIRE_MS).contains(clockOffsetMs),
-      extraTimes.compactMap({ $0 }).allSatisfy({ wireMs.contains($0) && wireMs.contains($0 + clockOffsetMs) })
+      (batch.boardState?.times ?? []).allSatisfy({ wireMs.contains($0) && wireMs.contains($0 + clockOffsetMs) })
     else {
       throw ChunkFormatError(description: "invalid batch time")
     }
-    _ = try decodeExternalBatch(externalChunkBatch)
+    _ = try decodeExternalBatch(batch)
     return try normalizeClockOffset()
   }
 }
@@ -107,6 +101,7 @@ func ingestExternalChunks(
   epoch: String,
   batch: ExternalChunkBatch,
   nowMs: Int64,
+  liveFaultId: (_ boardId: String) -> String?,
   isRecording: () -> Bool
 ) throws -> ExternalChunkIngestResult {
   let decoded: DecodedExternalBatch
@@ -117,7 +112,9 @@ func ingestExternalChunks(
   }
   if isRecording() { return .deferred }
   do {
-    return try writer().write { try mergeExternalBatch($0, decoded, epoch: epoch, nowMs: nowMs, isRecording: isRecording) }
+    return try writer().write {
+      try mergeExternalBatch($0, decoded, epoch: epoch, nowMs: nowMs, liveFaultId: liveFaultId, isRecording: isRecording)
+    }
   } catch let failure as ChunkFormatError {
     return .blocked(reason: failure.description)
   } catch let failure as ChunkSealMismatch {
@@ -173,7 +170,8 @@ private func decodeExternal<Sample>(
 
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/ExternalChunkPersistence.kt `mergeExternalBatchImpl`
 private func mergeExternalBatch(
-  _ db: Database, _ received: DecodedExternalBatch, epoch: String, nowMs: Int64, isRecording: () -> Bool
+  _ db: Database, _ received: DecodedExternalBatch, epoch: String, nowMs: Int64, liveFaultId: (_ boardId: String) -> String?,
+  isRecording: () -> Bool
 ) throws -> ExternalChunkIngestResult {
   if isRecording() { return .deferred }
   if let refused = try refuseExternalBatch(db, batchId: received.batchId, epoch: epoch, nowMs: nowMs) { return refused }
@@ -201,7 +199,7 @@ private func mergeExternalBatch(
       ])
     if db.changesCount > 0 { changed = true }
   }
-  if let boardState = batch.boardState, try mergeBoardState(db, boardState, nowMs: nowMs) { changed = true }
+  if let boardState = batch.boardState, try mergeBoardState(db, boardState, nowMs: nowMs, liveFaultId: liveFaultId) { changed = true }
   return .committed(changed: changed)
 }
 

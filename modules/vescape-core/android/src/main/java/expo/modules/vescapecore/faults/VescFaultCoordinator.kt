@@ -46,6 +46,13 @@ class VescFaultCoordinator(
       tracker.onOccurrenceOpened = value
     }
 
+  /** @parity /modules/vescape-core/ios/faults/VescFaultCoordinator.swift `linkedBoardId` */
+  @Volatile
+  var linkedBoardId: String? = null
+
+  /** @parity /modules/vescape-core/ios/faults/VescFaultCoordinator.swift `liveFaultId` */
+  fun liveFaultId(boardId: String): String? = if (linkedBoardId == boardId) tracker.openFaultId(boardId) else null
+
   suspend fun onActiveFault(boardId: String, code: Int) = tracker.onActiveFault(boardId, code)
 
   suspend fun onFaultCleared(boardId: String) = tracker.onFaultCleared(boardId)

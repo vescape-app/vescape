@@ -231,7 +231,11 @@ and Restore treat it like the rest of the database it describes.
 - Rider Month Stats are sent after that transaction, never from the ingest itself, because they are
   computed from the rebuilt buckets. The send covers every calendar month the windows touch plus the start and end
   months of each ride that overlaps them. A range that was deferred, interrupted or superseded sends
-  nothing. A failed send of a month older than the previous one is not retried, as after a recording.
+  nothing. These months, like those of a finished recording, are stored in the app's preferences until each is
+  uploaded or already matches what the server has. Every later send includes them, also within the hour that
+  limits foreground sends. After a failed upload they wait 5 minutes, except for newly added months, which are
+  tried once right away. Months recorded while signed out, or when the credential cannot be read, belong to the
+  next account that sends; after that they stay with it, also when that account cannot go online.
 
 **Ride weather** (`rideWeather`, network) fills `weather_observations` for past ride days that
 have no usable weather under the Ride weather read and 24-hour freshness rule: rides from before
@@ -293,7 +297,7 @@ has changes the server has not seen, in which case both are merged and the pulle
   | `blocked`   | The batch is good but a local minute cannot take it: the stored one is unreadable, or the merge would exceed `MinuteChunkBlob.MAX_SAMPLES` or `MAX_MERGED_CHUNK_BYTES`              |
 
   A fault of another Board, a warning payload that is not a JSON object, and a battery or odometer that is
-  not a usable number are `rejected` too.
+  not a usable number are `rejected` too, as is any of their times outside `0..MAX_SYNC_WIRE_MS`.
 
   `rejected` and `blocked` write nothing. If the batch can be neither merged nor staged, `ingest` throws and
   sends no ack, so the sender keeps its copy.
@@ -335,10 +339,12 @@ has changes the server has not seen, in which case both are merged and the pulle
   `last_observed_at` and the earliest `cleared_at` win, so an older batch cannot reopen a fault, and a
   Rider's dismissal is kept. A capture is stored once per occurrence, with one sample per
   `capturedAtMs`. After the samples are merged, each fault of the Board that is still open closes at the first
-  stored Telemetry Sample after its last observation. With no such sample it stays open until a later batch
-  or a live session closes it.
+  stored Telemetry Sample after its last observation and not in the future. With no such sample it stays open
+  until a later batch or a live session closes it. The fault a linked Board Session is observing is never closed
+  this way; a reconnecting session does not hold its fault open.
 - **Board Warnings.** A batch carries findings only, and only `cell-spread` is accepted. The earliest first detection and
-  the latest last detection win, and severity and payload come from the newer finding. A batch never
+  the latest last detection win, and severity and payload come from the newer finding. Future detection times
+  are stored as the phone's current time, so a clear made later still blocks them. A batch never
   clears a warning. A finding last detected at or before the warning's stored clear time is skipped (see
   [Board Warnings § Clear semantics](board-warnings.md#clear-semantics-all-kinds)).
 - **Board stats.** `lastBattery` and `lastOdometer` are written only when newer than the stored value, for live
@@ -346,6 +352,7 @@ has changes the server has not seen, in which case both are merged and the pulle
 - **Unknown or deleted Board.** Its faults and captures are kept. Its warnings and stats are skipped.
 - **After the commit.** A batch that changed only faults, warnings or stats counts as changed like any other. The
   phone rereads the Board's faults and warnings, so a live session continues from the merged state.
+  An ongoing live fault stays the session's current one even when the batch stored a newer open fault.
 - **Sync.** Changed minutes and new markers upload like recorded ones. An unchanged minute is not
   rewritten, so a retry uploads nothing. A minute ingested before its server version was pulled keeps both
   parts. An unknown Board gets a placeholder that is not uploaded.

@@ -26,6 +26,7 @@ internal class ExternalBatchStaging(
   private val dao: () -> VescapeDao,
   private val fence: DatabaseReplacementFence,
   private val isBlocked: () -> Boolean,
+  private val liveFaultId: (boardId: String) -> String?,
   private val nowMs: () -> Long,
   private val reportFailure: (operation: String, error: Exception) -> Unit,
   private val onChanged: (boardId: String) -> Unit,
@@ -85,7 +86,7 @@ internal class ExternalBatchStaging(
   }
 
   private suspend fun merge(epoch: String, batch: StandaloneRideBatch): ExternalChunkIngestResult =
-    ingestExternalChunks(dao, epoch, batch.toExternalChunkBatch(), nowMs(), isBlocked)
+    ingestExternalChunks(dao, epoch, batch.toExternalChunkBatch(), nowMs(), liveFaultId, isBlocked)
 
   private fun notifyIfChanged(result: ExternalChunkIngestResult, boardId: String) {
     if (result == ExternalChunkIngestResult.Committed(true)) onChanged(boardId)

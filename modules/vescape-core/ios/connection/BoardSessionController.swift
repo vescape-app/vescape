@@ -1347,6 +1347,7 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
       deviceId: bleId,
       connectedBoardId: phase == .connected || phase == .stale ? connectedBoardId : nil
     )
+    VescFaultCoordinator.shared.linkedBoardId = phase == .connected || phase == .stale ? config?.appBoardId : nil
     pushWatchBoard()
     recordingCoordinator.recordState(phase.rawValue)
     onStateChanged?()

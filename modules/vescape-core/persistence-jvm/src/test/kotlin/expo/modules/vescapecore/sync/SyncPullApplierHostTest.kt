@@ -550,4 +550,23 @@ class SyncPullApplierHostTest {
     sql("UPDATE sync_pull_cursors SET readable = '$superset' WHERE tier = 'core'")
     assertEquals(15L, store.readPullCursor(SyncTier.CORE))
   }
+
+  @Test fun pulledFaultsMergeTheirLifecycleWithoutBecomingPending() = harness {
+    suspend fun pull(seq: Long, lastObservedAtMs: Long, clearedAtMs: Long?, updatedAt: Long, dismissed: Boolean = false) =
+      apply(page("rides", seq, "vescFaultOccurrences" to listOf(row("rides", "vescFaultOccurrences", 0,
+        "lastObservedAtMs" to lastObservedAtMs, "clearedAtMs" to clearedAtMs, "updatedAt" to updatedAt, "dismissed" to dismissed))), nowMs)
+    suspend fun stored() = listOf("last_observed_at", "cleared_at", "dismissed", "updated_at", "sync_seq")
+      .map { long("SELECT $it FROM vesc_fault_occurrences WHERE id = 'fault-1'") }
+
+    pull(1, 2_000, 2_100, 10)
+    pull(2, 1_500, null, 20, dismissed = true)
+    assertEquals("a newer row cannot reopen or rewind the fault", listOf(2_000L, 2_100L, 1L, 20L, 0L), stored())
+    pull(3, 2_050, 2_200, 30)
+    assertEquals("the earliest clearance wins", listOf(2_050L, 2_100L, 0L, 30L, 0L), stored())
+    pull(4, 2_050, 2_060, 40)
+    assertEquals(listOf(2_050L, 2_060L, 0L, 40L, 0L), stored())
+    repeat(2) { pull(5L + it, 2_050, 2_060, 40) }
+    assertEquals("the merge settles", listOf(2_050L, 2_060L, 0L, 40L, 0L), stored())
+    assertEquals("a merged row never uploads by itself", 0, store.pendingCount())
+  }
 }

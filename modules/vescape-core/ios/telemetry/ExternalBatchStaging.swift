@@ -11,6 +11,7 @@ final class ExternalBatchStaging: @unchecked Sendable {
   private let writer: () throws -> any DatabaseWriter
   private let fence: DatabaseReplacementFence
   private let isBlocked: () -> Bool
+  private let liveFaultId: (_ boardId: String) -> String?
   private let nowMs: () -> Int64
   private let reportFailure: (_ operation: String, _ error: Error) -> Void
   private let onChanged: (_ boardId: String) -> Void
@@ -21,6 +22,7 @@ final class ExternalBatchStaging: @unchecked Sendable {
     writer: @escaping () throws -> any DatabaseWriter,
     fence: DatabaseReplacementFence,
     isBlocked: @escaping () -> Bool,
+    liveFaultId: @escaping (_ boardId: String) -> String?,
     nowMs: @escaping () -> Int64,
     reportFailure: @escaping (_ operation: String, _ error: Error) -> Void,
     onChanged: @escaping (_ boardId: String) -> Void
@@ -29,6 +31,7 @@ final class ExternalBatchStaging: @unchecked Sendable {
     self.writer = writer
     self.fence = fence
     self.isBlocked = isBlocked
+    self.liveFaultId = liveFaultId
     self.nowMs = nowMs
     self.reportFailure = reportFailure
     self.onChanged = onChanged
@@ -95,7 +98,8 @@ final class ExternalBatchStaging: @unchecked Sendable {
   }
 
   private func merge(epoch: String, _ batch: StandaloneRideBatch) throws -> ExternalChunkIngestResult {
-    try ingestExternalChunks(writer: writer, epoch: epoch, batch: batch.externalChunkBatch, nowMs: nowMs(), isRecording: isBlocked)
+    try ingestExternalChunks(
+      writer: writer, epoch: epoch, batch: batch.externalChunkBatch, nowMs: nowMs(), liveFaultId: liveFaultId, isRecording: isBlocked)
   }
 
   private func notifyIfChanged(_ result: ExternalChunkIngestResult, boardId: String) {

@@ -64,7 +64,7 @@ extension DatabaseQueue {
     try ingestExternalChunks(
       writer: { self }, epoch: try epoch ?? externalIngestEpoch(self),
       batch: ExternalChunkBatch(batchId: UUID().uuidString, telemetry: telemetry, rideTrack: rideTrack, markers: markers), nowMs: 10_000 * minute,
-      isRecording: isRecording)
+      liveFaultId: { _ in nil }, isRecording: isRecording)
   }
 
   fileprivate func range() throws -> RideSummariesDirtyRange? { try read { try pendingRideSummariesRange($0) } }

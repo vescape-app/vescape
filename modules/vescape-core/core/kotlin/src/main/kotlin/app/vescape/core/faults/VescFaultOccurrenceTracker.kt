@@ -29,6 +29,8 @@ class VescFaultOccurrenceTracker(
   private val lock = Any()
   private val active = HashMap<String, VescFaultOccurrence>()
   private val hydrated = HashSet<String>()
+  private val opening = HashMap<String, String>()
+  private var refreshGeneration = 0L
 
   suspend fun onActiveFault(boardId: String, code: Int) {
     if (!collectionEnabled) return
@@ -39,7 +41,7 @@ class VescFaultOccurrenceTracker(
       if (timestamp - current.lastObservedAtMs < OBSERVATION_WRITE_INTERVAL_MS) return
       val updated = current.copy(lastObservedAtMs = timestamp)
       store.upsert(updated)
-      cache(updated)
+      synchronized(lock) { if (active[boardId]?.id == updated.id) active[boardId] = updated }
       return
     }
     if (current != null) {
@@ -54,8 +56,13 @@ class VescFaultOccurrenceTracker(
       clearedAtMs = null,
       dismissed = false,
     )
-    store.upsert(opened)
-    cache(opened)
+    synchronized(lock) { opening[boardId] = opened.id }
+    try {
+      store.upsert(opened)
+      synchronized(lock) { if (boardId in hydrated) active[boardId] = opened }
+    } finally {
+      synchronized(lock) { opening.remove(boardId) }
+    }
     onOccurrenceOpened?.invoke(opened)
     emit(boardId)
   }
@@ -66,7 +73,7 @@ class VescFaultOccurrenceTracker(
     val current = synchronized(lock) { active[boardId] } ?: return
     val timestamp = now()
     store.upsert(current.copy(clearedAtMs = timestamp, lastObservedAtMs = maxOf(current.lastObservedAtMs, timestamp)))
-    synchronized(lock) { active.remove(boardId) }
+    synchronized(lock) { if (active[boardId]?.id == current.id) active.remove(boardId) }
     emit(boardId)
   }
 
@@ -89,16 +96,23 @@ class VescFaultOccurrenceTracker(
 
   /** @parity /modules/vescape-core/core/swift/faults/VescFaultOccurrenceTracker.swift `refresh` */
   suspend fun refresh(boardId: String) {
-    synchronized(lock) {
-      active.remove(boardId)
-      hydrated.remove(boardId)
+    val current = synchronized(lock) {
+      refreshGeneration += 1
+      active[boardId].also { if (it == null) hydrated.remove(boardId) }
     }
-    emit(boardId)
+    val faults = store.getForBoard(boardId)
+    synchronized(lock) {
+      if (current != null && active[boardId]?.id == current.id && faults.none { it.id == current.id && it.clearedAtMs == null }) {
+        active.remove(boardId)
+        hydrated.remove(boardId)
+      }
+    }
+    onChange?.invoke(boardId, faults)
   }
 
-  private fun cache(occurrence: VescFaultOccurrence) = synchronized(lock) {
-    if (occurrence.boardId in hydrated) active[occurrence.boardId] = occurrence
-  }
+  /** @parity /modules/vescape-core/core/swift/faults/VescFaultOccurrenceTracker.swift `openFaultId` */
+  fun openFaultId(boardId: String): String? =
+    if (!collectionEnabled) null else synchronized(lock) { opening[boardId] ?: active[boardId]?.id }
 
   suspend fun allFaults(): List<VescFaultOccurrence> = store.getAll()
 
@@ -109,20 +123,27 @@ class VescFaultOccurrenceTracker(
   }
 
   private suspend fun hydrate(boardId: String): Boolean {
-    synchronized(lock) { if (hydrated.contains(boardId)) return true }
-    val open = try {
-      store.openLive(boardId)
-    } catch (cancellation: CancellationException) {
-      throw cancellation
-    } catch (failure: Throwable) {
-      onReadError?.invoke("vesc_fault_open_read", failure)
-      return false
+    while (true) {
+      val generation = synchronized(lock) {
+        if (hydrated.contains(boardId)) return true
+        refreshGeneration
+      }
+      val open = try {
+        store.openLive(boardId)
+      } catch (cancellation: CancellationException) {
+        throw cancellation
+      } catch (failure: Throwable) {
+        onReadError?.invoke("vesc_fault_open_read", failure)
+        return false
+      }
+      synchronized(lock) {
+        if (generation == refreshGeneration) {
+          hydrated.add(boardId)
+          if (open != null) active.putIfAbsent(boardId, open)
+          return true
+        }
+      }
     }
-    synchronized(lock) {
-      hydrated.add(boardId)
-      if (open != null) active.putIfAbsent(boardId, open)
-    }
-    return true
   }
 
   private suspend fun emit(boardId: String) {

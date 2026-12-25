@@ -368,8 +368,16 @@ let SYNC_PULL_SPECS: [SyncPullTableSpec] = [
     table: .vescFaultOccurrences, write: .upsert, keys: ["id"],
     columns: [
       col("id", .text), col("boardId", .text), col("code", .long), col("occurredAtMs", .long, column: "occurred_at"),
-      col("lastObservedAtMs", .long, column: "last_observed_at"),
-      col("clearedAtMs", .long, nullable: true, column: "cleared_at"), col("dismissed", .bool), col("updatedAt", .long),
+      col(
+        "lastObservedAtMs", .long, column: "last_observed_at",
+        update: "MAX(vesc_fault_occurrences.last_observed_at, excluded.last_observed_at)"
+      ),
+      col(
+        "clearedAtMs", .long, nullable: true, column: "cleared_at",
+        update: "COALESCE(MIN(vesc_fault_occurrences.cleared_at, excluded.cleared_at), "
+          + "vesc_fault_occurrences.cleared_at, excluded.cleared_at)"
+      ),
+      col("dismissed", .bool), col("updatedAt", .long),
     ]
   ),
   SyncPullTableSpec(

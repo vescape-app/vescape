@@ -896,8 +896,9 @@ interface VescapeDao {
     batch: DecodedExternalBatch,
     epoch: String,
     nowMs: Long,
+    liveFaultId: (boardId: String) -> String?,
     isRecording: () -> Boolean,
-  ): ExternalChunkIngestResult = mergeExternalBatchImpl(batch, epoch, nowMs, isRecording)
+  ): ExternalChunkIngestResult = mergeExternalBatchImpl(batch, epoch, nowMs, liveFaultId, isRecording)
 
   /** @parity /modules/vescape-core/ios/telemetry/ExternalIngestLedger.swift `externalIngestEpoch` */
   suspend fun externalIngestEpoch(): String = storedExternalIngestEpoch() ?: ensureExternalIngestEpoch()

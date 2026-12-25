@@ -217,6 +217,9 @@ invalidate derived data such as Ride summaries.
   mutable rows are stored with `sync_seq = 0` and never echo back on upload.
 - **Write order and conflicts**: tables are written in dependency order (Boards first). Except for
   [minute chunks](#minute-chunks), mutable rows upsert with last-writer-wins on `updated_at`, and ties go to the server (`>=`).
+  A pulled Fault Occurrence that wins still keeps the latest `last_observed_at` and the earliest `cleared_at` of
+  both rows, so it cannot reopen a fault. The merged row has `sync_seq = 0` like any pulled row, so a local
+  clear the server lacks is uploaded only with the row's next local change.
   `board_config_schemas` and `board_config_revisions` insert only if absent.
 - **Place presets**: only one Home and one Work Place may exist (`idx_places_preset`). A pulled
   Home or Work Place with another id replaces an older local Place of the same preset, without a

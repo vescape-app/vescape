@@ -17,14 +17,21 @@ final class VescFaultOccurrenceTrackerTests: XCTestCase {
 
     var openLiveFailsOnce = false
 
+    var afterOpenLive: (() -> Void)?
+    var afterWrite: (() -> Void)?
+
     func openLive(_ boardId: String) throws -> VescFaultOccurrence? {
       if openLiveFailsOnce {
         openLiveFailsOnce = false
         throw FakeStoreError.readFailed
       }
-      return all
+      let open = all
         .filter { $0.boardId == boardId && $0.clearedAtMs == nil }
         .max { $0.occurredAtMs < $1.occurredAtMs }
+      let hook = afterOpenLive
+      afterOpenLive = nil
+      hook?()
+      return open
     }
 
     var writesFail = false
@@ -39,6 +46,11 @@ final class VescFaultOccurrenceTrackerTests: XCTestCase {
       }
       guard !writesFail else { return false }
       writes += 1
+      defer {
+        let hook = afterWrite
+        afterWrite = nil
+        hook?()
+      }
       if rows[occurrence.id] == nil {
         order.append(occurrence.id)
         rows[occurrence.id] = occurrence
@@ -212,5 +224,59 @@ final class VescFaultOccurrenceTrackerTests: XCTestCase {
     clock = 4_000
     tracker.onActiveFault(boardId: "other", code: 9)
     XCTAssertEqual(store.all.filter { $0.boardId == "other" }.map(\.id), ["watch"])
+  }
+
+  private func storeWatchFault(code: Int, occurredAtMs: Int64) {
+    store.upsert(VescFaultOccurrence(
+      id: "watch", boardId: "board", code: code, occurredAtMs: occurredAtMs, lastObservedAtMs: occurredAtMs, clearedAtMs: nil,
+      dismissed: false))
+  }
+
+  func testRefreshKeepsAnOngoingFaultWhenAnIngestStoredANewerOne() {
+    let tracker = makeTracker()
+    tracker.onActiveFault(boardId: "board", code: 9)
+    storeWatchFault(code: 6, occurredAtMs: 2_000)
+    tracker.refresh(boardId: "board")
+
+    clock = 3_000
+    tracker.onActiveFault(boardId: "board", code: 9)
+    XCTAssertEqual(store.all.map(\.id), ["id-1", "watch"])
+    XCTAssertEqual(store.rows["id-1"]?.lastObservedAtMs, 3_000)
+    XCTAssertNil(store.rows["watch"]?.clearedAtMs)
+    XCTAssertEqual(tracker.openFaultId(boardId: "board"), "id-1")
+
+    tracker.collectionEnabled = false
+    XCTAssertNil(tracker.openFaultId(boardId: "board"))
+  }
+
+  func testRefreshDuringHydrationDiscardsTheStaleRead() {
+    let tracker = makeTracker()
+    storeWatchFault(code: 9, occurredAtMs: 500)
+    store.afterOpenLive = {
+      self.store.rows["watch"]?.clearedAtMs = 600
+      tracker.refresh(boardId: "board")
+    }
+
+    tracker.onActiveFault(boardId: "board", code: 9)
+    XCTAssertEqual(store.rows["watch"]?.clearedAtMs, 600)
+    XCTAssertEqual(tracker.openFaultId(boardId: "board"), "id-1")
+  }
+
+  func testAnOccurrenceIsOwnedWhileItsFirstWriteRunsAndAClearDropsOnlyItsOwn() {
+    let tracker = makeTracker()
+    var ownedDuringWrite: String?
+    store.afterWrite = { ownedDuringWrite = tracker.openFaultId(boardId: "board") }
+    tracker.onActiveFault(boardId: "board", code: 9)
+    XCTAssertEqual(ownedDuringWrite, "id-1")
+
+    clock = 2_000
+    store.afterWrite = {
+      self.storeWatchFault(code: 6, occurredAtMs: 1_900)
+      tracker.refresh(boardId: "board")
+      tracker.onActiveFault(boardId: "board", code: 6)
+    }
+    tracker.onFaultCleared(boardId: "board")
+    XCTAssertEqual(store.rows["id-1"]?.clearedAtMs, 2_000)
+    XCTAssertEqual(tracker.openFaultId(boardId: "board"), "watch")
   }
 }

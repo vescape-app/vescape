@@ -67,7 +67,7 @@ class ExternalBatchStagingHostTest {
   private fun open() = Room.databaseBuilder<VescapeRoomDatabase>(database.path).addCallback(SyncSchema.onCreate)
     .setDriver(BundledSQLiteDriver()).build()
 
-  private fun staging() = ExternalBatchStaging(staged, { db.vescapeDao() }, fence, { blocked }, { now },
+  private fun staging() = ExternalBatchStaging(staged, { db.vescapeDao() }, fence, { blocked }, { null }, { now },
     { operation, _ -> failures += operation }, { changedBoards += it; runBlocking { withTimeout(10_000) { afterChange() } } })
 
   private fun restart(whileClosed: () -> Unit = {}) {

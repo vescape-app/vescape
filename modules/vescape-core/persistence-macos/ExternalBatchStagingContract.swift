@@ -57,8 +57,8 @@ private final class Harness {
 
   private func makeStaging() -> ExternalBatchStaging {
     ExternalBatchStaging(
-      directory: { self.stagedURL }, writer: { self.queue }, fence: fence, isBlocked: { self.blocked }, nowMs: { now },
-      reportFailure: { operation, _ in self.failures.append(operation) }, onChanged: { boardId in
+      directory: { self.stagedURL }, writer: { self.queue }, fence: fence, isBlocked: { self.blocked }, liveFaultId: { _ in nil },
+      nowMs: { now }, reportFailure: { operation, _ in self.failures.append(operation) }, onChanged: { boardId in
         self.changedBoards.append(boardId)
         do { try self.afterChange() } catch { self.failures.append("after_change: \(error)") }
       })

@@ -1192,6 +1192,21 @@ for (version, format) in [(44, "vesc-db-backup"), (43, "unknown-format")] {
   try require(rejected, "invalid or unsupported archive was accepted")
 }
 
+do {
+  let v64 = try DatabaseQueue()
+  try VescapeDatabase.migrator.migrate(v64, upTo: "v64_external_ingest_batches")
+  try v64.write { db in
+    try require(try !db.tableExists("board_warning_clearances"), "v64 has no warning clearances")
+    try db.execute(sql: "INSERT INTO board_warnings (board_id,kind,severity,first_detected_at,last_detected_at,payload_json) VALUES ('b','cell-spread','warn',1,2,'{}')")
+  }
+  try VescapeDatabase.migrator.migrate(v64)
+  try v64.read { db in
+    try require(try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM board_warning_clearances") == 0, "v65 adds an empty clearance table")
+    try require(try Int64.fetchOne(db, sql: "SELECT last_detected_at FROM board_warnings WHERE board_id = 'b'") == 2, "v65 keeps warnings")
+    try requireSharedSchema("migrated-v64-warning-clearances", db, root: root)
+  }
+}
+
 if let exchangePath = ProcessInfo.processInfo.environment["VESCAPE_BACKUP_EXCHANGE"] {
   let exchange = URL(fileURLWithPath: exchangePath, isDirectory: true)
   let stage = exchange.appendingPathComponent("swift-stage", isDirectory: true)
@@ -1216,6 +1231,8 @@ if let exchangePath = ProcessInfo.processInfo.environment["VESCAPE_BACKUP_EXCHAN
     try require(setting == "\"durable\"", "Android archive lost Board setting on iOS")
     try require(tune == "Cross Tune", "Android archive lost Tune Profile on iOS")
     try require(favorite == "Cross Favorite", "Android archive lost Favorite on iOS")
+    let clearedAtMs = try BoardWarningStore.clearance(db, boardId: "cross-board", kind: "cell-spread")
+    try require(clearedAtMs == 109, "Android archive lost the warning clearance on iOS")
     try require(config == "{\"motor_current_max\":55.5}", "Android archive lost config on iOS")
     try require(configSchemaHash == "cross-schema-hash", "Android archive lost board_config_values.schema_hash on iOS")
     try require(configSchemaXml == "<ConfigParams><Params><kp><type>1</type><vTx>8</vTx><vTxDoubleScale>1000</vTxDoubleScale></kp></Params><SerOrder><ser>kp</ser></SerOrder></ConfigParams>", "Android archive lost board_config_schemas on iOS")
@@ -1382,6 +1399,7 @@ if let exchangePath = ProcessInfo.processInfo.environment["VESCAPE_BACKUP_EXCHAN
     try db.execute(sql: "INSERT INTO board_config_values (board_id,refloat_base_version,values_json,captured_at,schema_hash) VALUES ('cross-board','2.0','{\"motor_current_max\":55.5}',107,'cross-schema-hash')")
     try db.execute(sql: "INSERT INTO board_config_revisions (uuid,board_id,refloat_version,schema_hash,package_signature,raw_config,source,changes_json,tune_profile_id,created_at) VALUES ('cross-revision','cross-board','2.0.0','cross-schema-hash',42,?,'app','[]','cross-tune',108)", arguments: [Data([1, 2, 3])])
     try db.execute(sql: "INSERT INTO telemetry_frames (captured_at_ms,elapsed_realtime_ms,board_id,flags,changed_mask_1,changed_mask_2,speed_centi_kmh) VALUES (1000,10,'cross-board',1,1,0,2468)")
+    try BoardWarningStore.stampClearance(db, boardId: "cross-board", kind: "cell-spread", clearedAtMs: 110)
     try db.execute(sql: "INSERT INTO vesc_fault_occurrences (id,board_id,code,occurred_at,last_observed_at,cleared_at,dismissed) VALUES ('cross-fault','cross-board',7,1000,1001,NULL,0)")
     try db.execute(sql: "INSERT INTO vesc_fault_captures (occurrence_id,board_id,started_at,opened_at,sample_count) VALUES ('cross-fault','cross-board',900,1000,1)")
     try db.execute(sql: "INSERT INTO vesc_fault_capture_samples (occurrence_id,captured_at,speed,state) VALUES ('cross-fault',1000,24.68,1)")

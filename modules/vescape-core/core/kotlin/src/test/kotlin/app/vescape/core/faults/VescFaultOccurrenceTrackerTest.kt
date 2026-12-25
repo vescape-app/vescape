@@ -23,14 +23,19 @@ class VescFaultOccurrenceTrackerTest {
 
     var openLiveFailsOnce = false
 
+    var afterOpenLive: (suspend () -> Unit)? = null
+    var afterWrite: (suspend () -> Unit)? = null
+
     override suspend fun openLive(boardId: String): VescFaultOccurrence? {
       if (openLiveFailsOnce) {
         openLiveFailsOnce = false
         error("store read failed")
       }
-      return rows.values
+      val open = rows.values
         .filter { it.boardId == boardId && it.clearedAtMs == null }
         .maxByOrNull { it.occurredAtMs }
+      afterOpenLive.also { afterOpenLive = null }?.invoke()
+      return open
     }
 
     var writesFail = false
@@ -49,6 +54,7 @@ class VescFaultOccurrenceTrackerTest {
         lastObservedAtMs = occurrence.lastObservedAtMs,
         clearedAtMs = occurrence.clearedAtMs,
       ) ?: occurrence
+      afterWrite.also { afterWrite = null }?.invoke()
     }
 
     override suspend fun setDismissed(id: String, dismissed: Boolean): Boolean {
@@ -209,5 +215,55 @@ class VescFaultOccurrenceTrackerTest {
     clock = 4_000
     tracker.onActiveFault("other", 9)
     assertEquals(listOf("watch"), faults().filter { it.boardId == "other" }.map { it.id })
+  }
+
+  private fun watchFault(code: Int, occurredAtMs: Long) = VescFaultOccurrence("watch", "board", code, occurredAtMs, occurredAtMs, null, false)
+
+  @Test
+  fun refreshKeepsAnOngoingFaultWhenAnIngestStoredANewerOne() = runSync {
+    tracker.onActiveFault("board", 9)
+    store.rows["watch"] = watchFault(6, 2_000)
+    tracker.refresh("board")
+
+    clock = 3_000
+    tracker.onActiveFault("board", 9)
+    assertEquals(listOf("id-1", "watch"), faults().map { it.id })
+    assertEquals(3_000L, store.rows.getValue("id-1").lastObservedAtMs)
+    assertNull(store.rows.getValue("watch").clearedAtMs)
+    assertEquals("id-1", tracker.openFaultId("board"))
+
+    tracker.collectionEnabled = false
+    assertNull(tracker.openFaultId("board"))
+  }
+
+  @Test
+  fun refreshDuringHydrationDiscardsTheStaleRead() = runSync {
+    store.rows["watch"] = watchFault(9, 500)
+    store.afterOpenLive = {
+      store.rows["watch"] = watchFault(9, 500).copy(clearedAtMs = 600)
+      tracker.refresh("board")
+    }
+
+    tracker.onActiveFault("board", 9)
+    assertEquals(600L, store.rows.getValue("watch").clearedAtMs)
+    assertEquals("id-1", tracker.openFaultId("board"))
+  }
+
+  @Test
+  fun anOccurrenceIsOwnedWhileItsFirstWriteRunsAndAClearDropsOnlyItsOwn() = runSync {
+    var ownedDuringWrite: String? = null
+    store.afterWrite = { ownedDuringWrite = tracker.openFaultId("board") }
+    tracker.onActiveFault("board", 9)
+    assertEquals("id-1", ownedDuringWrite)
+
+    clock = 2_000
+    store.afterWrite = {
+      store.rows["watch"] = watchFault(6, 1_900)
+      tracker.refresh("board")
+      tracker.onActiveFault("board", 6)
+    }
+    tracker.onFaultCleared("board")
+    assertEquals(2_000L, store.rows.getValue("id-1").clearedAtMs)
+    assertEquals("watch", tracker.openFaultId("board"))
   }
 }

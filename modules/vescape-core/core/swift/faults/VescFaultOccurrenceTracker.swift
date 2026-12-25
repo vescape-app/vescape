@@ -14,6 +14,8 @@ public final class VescFaultOccurrenceTracker {
   private let lock = NSLock()
   private var active: [String: VescFaultOccurrence] = [:]
   private var hydrated = Set<String>()
+  private var opening: [String: String] = [:]
+  private var refreshGeneration = 0
 
   public var onChange: ((String, [VescFaultOccurrence]) -> Void)?
 
@@ -50,7 +52,7 @@ public final class VescFaultOccurrenceTracker {
       updated.lastObservedAtMs = timestamp
       do { guard try store.upsert(updated) else { return } }
       catch { onWriteError?("vesc_fault_observation", error); return }
-      cache(updated)
+      lock.withLock { if active[boardId]?.id == updated.id { active[boardId] = updated } }
       return
     }
 
@@ -70,9 +72,11 @@ public final class VescFaultOccurrenceTracker {
       clearedAtMs: nil,
       dismissed: false
     )
+    lock.withLock { opening[boardId] = opened.id }
+    defer { lock.withLock { _ = opening.removeValue(forKey: boardId) } }
     do { guard try store.upsert(opened) else { return } }
     catch { onWriteError?("vesc_fault_open", error); return }
-    cache(opened)
+    lock.withLock { if hydrated.contains(boardId) { active[boardId] = opened } }
     onOccurrenceOpened?(opened)
     do { try emit(boardId) }
     catch { onReadError?("vesc_fault_reload_after_open", error) }
@@ -90,9 +94,7 @@ public final class VescFaultOccurrenceTracker {
     current.lastObservedAtMs = max(current.lastObservedAtMs, timestamp)
     do { guard try store.upsert(current) else { return } }
     catch { onWriteError?("vesc_fault_clear", error); return }
-    lock.lock()
-    active.removeValue(forKey: boardId)
-    lock.unlock()
+    lock.withLock { if active[boardId]?.id == current.id { active.removeValue(forKey: boardId) } }
     do { try emit(boardId) }
     catch { onReadError?("vesc_fault_reload_after_clear", error) }
   }
@@ -114,18 +116,26 @@ public final class VescFaultOccurrenceTracker {
 
   /// @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/faults/VescFaultOccurrenceTracker.kt `refresh`
   public func refresh(boardId: String) {
-    lock.lock()
-    active.removeValue(forKey: boardId)
-    hydrated.remove(boardId)
-    lock.unlock()
-    do { try emit(boardId) }
-    catch { onReadError?("vesc_fault_reload_after_refresh", error) }
+    let current = lock.withLock {
+      refreshGeneration += 1
+      if active[boardId] == nil { hydrated.remove(boardId) }
+      return active[boardId]
+    }
+    let faults: [VescFaultOccurrence]
+    do { faults = try store.getForBoard(boardId) }
+    catch { onReadError?("vesc_fault_reload_after_refresh", error); return }
+    lock.withLock {
+      if let current, active[boardId]?.id == current.id, !faults.contains(where: { $0.id == current.id && $0.clearedAtMs == nil }) {
+        active.removeValue(forKey: boardId)
+        hydrated.remove(boardId)
+      }
+    }
+    onChange?(boardId, faults)
   }
 
-  private func cache(_ occurrence: VescFaultOccurrence) {
-    lock.lock()
-    defer { lock.unlock() }
-    if hydrated.contains(occurrence.boardId) { active[occurrence.boardId] = occurrence }
+  /// @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/faults/VescFaultOccurrenceTracker.kt `openFaultId`
+  public func openFaultId(boardId: String) -> String? {
+    collectionEnabled ? lock.withLock { opening[boardId] ?? active[boardId]?.id } : nil
   }
 
   public func allFaults() throws -> [VescFaultOccurrence] { try store.getAll() }
@@ -140,24 +150,24 @@ public final class VescFaultOccurrenceTracker {
   }
 
   private func hydrate(_ boardId: String) -> Bool {
-    lock.lock()
-    let alreadyHydrated = hydrated.contains(boardId)
-    lock.unlock()
-    guard !alreadyHydrated else { return true }
-
-    let open: VescFaultOccurrence?
-    do {
-      open = try store.openLive(boardId)
-    } catch {
-      onReadError?("vesc_fault_open_read", error)
-      return false
+    while true {
+      let (isHydrated, generation) = lock.withLock { (hydrated.contains(boardId), refreshGeneration) }
+      if isHydrated { return true }
+      let open: VescFaultOccurrence?
+      do {
+        open = try store.openLive(boardId)
+      } catch {
+        onReadError?("vesc_fault_open_read", error)
+        return false
+      }
+      let isCurrent = lock.withLock {
+        guard generation == refreshGeneration else { return false }
+        hydrated.insert(boardId)
+        if let open, active[boardId] == nil { active[boardId] = open }
+        return true
+      }
+      if isCurrent { return true }
     }
-
-    lock.lock()
-    hydrated.insert(boardId)
-    if let open, active[boardId] == nil { active[boardId] = open }
-    lock.unlock()
-    return true
   }
 
   private func emit(_ boardId: String) throws {

@@ -228,4 +228,15 @@ class VescFaultCoordinatorTest {
     assertTrue(all.first { it.id == first }.dismissed)
     assertTrue(!all.first { it.id != first }.dismissed)
   }
+
+  @Test
+  fun `a fault is live only while its Board is linked`() = runBlocking {
+    coordinator.onActiveFault("board", 9)
+    assertNull(coordinator.liveFaultId("board"))
+    coordinator.linkedBoardId = "board"
+    assertEquals("id-1", coordinator.liveFaultId("board"))
+    assertNull(coordinator.liveFaultId("other"))
+    coordinator.linkedBoardId = null
+    assertNull(coordinator.liveFaultId("board"))
+  }
 }

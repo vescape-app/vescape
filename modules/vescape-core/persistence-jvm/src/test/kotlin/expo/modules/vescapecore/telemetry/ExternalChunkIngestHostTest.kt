@@ -60,7 +60,7 @@ class ExternalChunkIngestHostTest {
   private suspend fun VescapeDao.ingest(
     telemetry: List<ExternalChunk> = emptyList(), rideTrack: List<ExternalChunk> = emptyList(), markers: List<ExternalMarker> = emptyList(),
     epoch: String? = null, isRecording: () -> Boolean = { false },
-  ) = ingestExternalChunks({ this }, epoch ?: externalIngestEpoch(), externalBatch(telemetry, rideTrack, markers), now, isRecording)
+  ) = ingestExternalChunks({ this }, epoch ?: externalIngestEpoch(), externalBatch(telemetry, rideTrack, markers), now, { null }, isRecording)
 
   private fun keyframe(at: Long, speed: Int, owner: String? = board) = TelemetryFrameEntity(
     capturedAtMs = at, elapsedRealtimeMs = at, boardId = owner, canId = 4, flags = TELEMETRY_FLAG_KEYFRAME,

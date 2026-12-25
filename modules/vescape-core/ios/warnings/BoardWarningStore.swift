@@ -109,17 +109,19 @@ struct BoardWarningStore {
   }
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/ExternalBoardStatePersistence.kt `mergeWarning`
-  static func merge(_ db: Database, boardId: String, _ incoming: StandaloneBoardWarning) throws -> Bool {
+  static func merge(_ db: Database, boardId: String, _ incoming: StandaloneBoardWarning, nowMs: Int64) throws -> Bool {
     guard incoming.kind == BoardWarningKind.cellSpread.rawValue else { return false }
-    if let clearedAtMs = try clearance(db, boardId: boardId, kind: incoming.kind), incoming.lastDetectedAtMs <= clearedAtMs {
+    let lastDetectedAtMs = min(incoming.lastDetectedAtMs, nowMs)
+    let firstDetectedAtMs = min(incoming.firstDetectedAtMs, lastDetectedAtMs)
+    if let clearedAtMs = try clearance(db, boardId: boardId, kind: incoming.kind), lastDetectedAtMs <= clearedAtMs {
       return false
     }
     let stored = try Record.fetchOne(db, key: ["board_id": boardId, "kind": incoming.kind])
-    let kept = stored.flatMap { incoming.lastDetectedAtMs > $0.lastDetectedAt ? nil : $0 }
+    let kept = stored.flatMap { lastDetectedAtMs > $0.lastDetectedAt ? nil : $0 }
     let merged = Record(
       boardId: boardId, kind: incoming.kind, severity: kept?.severity ?? incoming.severity.rawValue,
-      firstDetectedAt: min(incoming.firstDetectedAtMs, stored?.firstDetectedAt ?? incoming.firstDetectedAtMs),
-      lastDetectedAt: max(incoming.lastDetectedAtMs, stored?.lastDetectedAt ?? incoming.lastDetectedAtMs),
+      firstDetectedAt: min(firstDetectedAtMs, stored?.firstDetectedAt ?? firstDetectedAtMs),
+      lastDetectedAt: max(lastDetectedAtMs, stored?.lastDetectedAt ?? lastDetectedAtMs),
       payloadJson: kept?.payloadJson ?? incoming.payloadJson)
     if merged == stored { return false }
     try merged.save(db)

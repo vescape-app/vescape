@@ -2254,10 +2254,9 @@ internal class BoardSessionController(private val service: CoreForegroundService
         if (next == publishedPhase) return
         publishedPhase = next
         rideTogether.onBoardPhaseChanged(next)
-        ExternalBatterySessionManager.setBoardLink(
-            deviceId = boardConfig?.deviceId,
-            connectedBoardId = boardConfig?.appBoardId?.takeIf { isBoardLinked() },
-        )
+        val linkedBoardId = boardConfig?.appBoardId?.takeIf { isBoardLinked() }
+        ExternalBatterySessionManager.setBoardLink(deviceId = boardConfig?.deviceId, connectedBoardId = linkedBoardId)
+        VescFaultCoordinator.get(service.applicationContext).linkedBoardId = linkedBoardId
         pushWatchBoard()
         recordingCoordinator.recordState(next.wireValue)
         rescheduleAutoClose()

@@ -20,6 +20,7 @@ import expo.modules.vescapecore.database.SyncSchema
 import expo.modules.vescapecore.database.VescapeDao
 import expo.modules.vescapecore.database.VescapeRoomDatabase
 import expo.modules.vescapecore.faults.toEntity
+import expo.modules.vescapecore.sync.MAX_SYNC_WIRE_MS
 import java.util.UUID
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
@@ -44,8 +45,9 @@ class ExternalBoardStateIngestHostTest {
     faults: List<VescFaultOccurrence> = emptyList(), captures: List<StandaloneFaultCapture> = emptyList(),
     warnings: List<StandaloneBoardWarning> = emptyList(), battery: StandaloneLastBattery? = null, odometer: StandaloneLastOdometer? = null,
     telemetry: List<ExternalChunk> = emptyList(), owner: String = board,
+    liveFaultId: (String) -> String? = { null },
   ) = ingestExternalChunks({ this }, externalIngestEpoch(), ExternalChunkBatch(UUID.randomUUID().toString(), telemetry,
-    boardState = ExternalBoardState(owner, faults, captures, warnings, battery, odometer)), now) { false }
+    boardState = ExternalBoardState(owner, faults, captures, warnings, battery, odometer)), now, liveFaultId) { false }
 
   private fun committed(changed: Boolean) = ExternalChunkIngestResult.Committed(changed)
 
@@ -177,6 +179,12 @@ class ExternalBoardStateIngestHostTest {
       dao.ingest(warnings = listOf(warning(1, 2, "not json"))),
       dao.ingest(battery = StandaloneLastBattery(Double.NaN, null, 1)),
       dao.ingest(odometer = StandaloneLastOdometer(-1.0, 1)),
+      dao.ingest(listOf(fault("f", Long.MAX_VALUE))),
+      dao.ingest(listOf(fault("f", t0, clearedAtMs = -1))),
+      dao.ingest(captures = listOf(capture("f", MAX_SYNC_WIRE_MS + 1))),
+      dao.ingest(warnings = listOf(warning(-1, 2))),
+      dao.ingest(battery = StandaloneLastBattery(1.0, null, Long.MAX_VALUE)),
+      dao.ingest(odometer = StandaloneLastOdometer(1.0, -1)),
     )
     assertTrue("$rejected", rejected.all { it is ExternalChunkIngestResult.Rejected })
     db.useWriterConnection { it.execSQL("CREATE TRIGGER fail_stats BEFORE INSERT ON board_settings BEGIN SELECT RAISE(ABORT, 'full'); END") }
@@ -188,5 +196,36 @@ class ExternalBoardStateIngestHostTest {
     for (table in listOf("vesc_fault_occurrences", "vesc_fault_captures", "vesc_fault_capture_samples", "board_warnings", "external_ingest_batches")) {
       assertEquals(table, 0L, db.long("SELECT COUNT(*) FROM $table"))
     }
+  }
+
+  @Test fun aLiveFaultAndFutureSamplesNeverCloseAFault() = withDb { _, dao ->
+    dao.upsertVescFault(fault("live", t0 + 100).toEntity())
+    dao.upsertVescFault(fault("orphan", t0 + 100).toEntity())
+    dao.upsertVescFault(fault("recent", now - 1_000).toEntity())
+    dao.upsertVescFault(fault("ahead", Long.MAX_VALUE).toEntity())
+    dao.ingest(telemetry = listOf(telemetryChunk(board, watchSample(t0 + 5_000)), telemetryChunk(board, watchSample(now + 5_000))),
+      liveFaultId = { owner -> "live".takeIf { owner == board } })
+    assertEquals(t0 + 5_000, dao.getVescFault("orphan")?.clearedAtMs)
+    for (id in listOf("live", "recent", "ahead")) assertNull(id, dao.getVescFault(id)?.clearedAtMs)
+    assertEquals("a later batch closes it once the session is gone", committed(true), dao.ingest())
+    assertEquals(t0 + 5_000, dao.getVescFault("live")?.clearedAtMs)
+    assertNull(dao.getVescFault("recent")?.clearedAtMs)
+  }
+
+  @Test fun futureFindingsClampToNowSoAClearStillBlocksThem() = withDb { _, dao ->
+    assertEquals(committed(true), dao.ingest(warnings = listOf(warning(now + 100, now + 500))))
+    with(dao.getBoardWarnings(board).single()) { assertEquals(listOf(now, now), listOf(firstDetectedAt, lastDetectedAt)) }
+    dao.deleteBoardWarning(board, "cell-spread", now)
+    assertEquals(committed(false), dao.ingest(warnings = listOf(warning(now - 100, now + 900))))
+    assertTrue(dao.getBoardWarnings(board).isEmpty())
+  }
+
+  @Test fun clearAllKeepsTheClearanceThatBlocksStaleFindings() = withDb { _, dao ->
+    dao.ingest(warnings = listOf(warning(100, 200)))
+    dao.deleteBoardWarning(board, "cell-spread", 300)
+    dao.clearExcept(emptyList(), now)
+    assertEquals(300L, dao.getBoardWarningClearance(board, "cell-spread"))
+    assertEquals(committed(false), dao.ingest(warnings = listOf(warning(250, 300))))
+    assertEquals(committed(true), dao.ingest(warnings = listOf(warning(250, 301))))
   }
 }

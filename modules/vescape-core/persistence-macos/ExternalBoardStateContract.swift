@@ -42,7 +42,8 @@ private func battery(_ percent: Double, _ voltage: Double?, _ at: Int64) -> Stan
 extension DatabaseQueue {
   fileprivate func ingest(
     _ faults: [VescFaultOccurrence] = [], captures: [StandaloneFaultCapture] = [], warnings: [StandaloneBoardWarning] = [],
-    battery: StandaloneLastBattery? = nil, odometer: StandaloneLastOdometer? = nil, telemetry: [ExternalChunk] = [], owner: String = board
+    battery: StandaloneLastBattery? = nil, odometer: StandaloneLastOdometer? = nil, telemetry: [ExternalChunk] = [], owner: String = board,
+    liveFaultId: (String) -> String? = { _ in nil }
   ) throws -> ExternalChunkIngestResult {
     try ingestExternalChunks(
       writer: { self }, epoch: try externalIngestEpoch(self),
@@ -50,7 +51,7 @@ extension DatabaseQueue {
         batchId: UUID().uuidString, telemetry: telemetry,
         boardState: ExternalBoardState(
           boardId: owner, faults: faults, captures: captures, warnings: warnings, lastBattery: battery, lastOdometer: odometer)),
-      nowMs: now, isRecording: { false })
+      nowMs: now, liveFaultId: liveFaultId, isRecording: { false })
   }
 
   fileprivate func long(_ sql: String) throws -> Int64? { try read { try Int64.fetchOne($0, sql: sql) } }
@@ -209,6 +210,12 @@ func runExternalBoardStateContract() throws {
       try queue.ingest(warnings: [warning(1, 2, "not json")]),
       try queue.ingest(battery: battery(.nan, nil, 1)),
       try queue.ingest(odometer: StandaloneLastOdometer(meters: -1, at: 1)),
+      try queue.ingest([fault("f", Int64.max)]),
+      try queue.ingest([fault("f", t0, -1)]),
+      try queue.ingest(captures: [capture("f", MAX_SYNC_WIRE_MS + 1)]),
+      try queue.ingest(warnings: [warning(-1, 2)]),
+      try queue.ingest(battery: battery(1, nil, Int64.max)),
+      try queue.ingest(odometer: StandaloneLastOdometer(meters: 1, at: -1)),
     ]
     for (index, result) in results.enumerated() {
       guard case .rejected = result else { throw Failure(description: "unusable state \(index) was not rejected") }
@@ -226,5 +233,42 @@ func runExternalBoardStateContract() throws {
     for table in ["vesc_fault_occurrences", "vesc_fault_captures", "vesc_fault_capture_samples", "board_warnings", "external_ingest_batches"] {
       try require(try queue.long("SELECT COUNT(*) FROM \(table)") == 0, "\(table) rolls back")
     }
+  }
+
+  do {
+    let queue = try migrated()
+    let store = VescFaultStore(dbWriter: queue)
+    for (id, lastObservedAtMs) in [("live", t0 + 100), ("orphan", t0 + 100), ("recent", now - 1_000), ("ahead", Int64.max)] {
+      try store.upsert(fault(id, lastObservedAtMs))
+    }
+    let telemetry = [try chunk(board, [watchSample(t0 + 5_000)]), try chunk(board, [watchSample(now + 5_000)])]
+    _ = try queue.ingest(telemetry: telemetry, liveFaultId: { $0 == board ? "live" : nil })
+    try require(try queue.fault("orphan")?.clearedAtMs == t0 + 5_000, "an orphan closes beside a live fault")
+    for id in ["live", "recent", "ahead"] { try require(try queue.fault(id)?.clearedAtMs == nil, "\(id) stays open") }
+    try require(try queue.ingest() == changed, "a later batch closes it once the session is gone")
+    try require(try queue.fault("live")?.clearedAtMs == t0 + 5_000, "the former live fault closes at its first sample")
+    try require(try queue.fault("recent")?.clearedAtMs == nil, "a future sample never closes a fault")
+  }
+
+  do {
+    let queue = try migrated()
+    let store = BoardWarningStore(dbWriter: queue)
+    try require(try queue.ingest(warnings: [warning(now + 100, now + 500)]) == changed, "a future finding is stored")
+    let stored = try store.getForBoard(board).first
+    try require(stored?.firstDetectedAtMs == now && stored?.lastDetectedAtMs == now, "future detections clamp to now")
+    try store.delete(board, "cell-spread", clearedAtMs: now)
+    try require(try queue.ingest(warnings: [warning(now - 100, now + 900)]) == unchanged, "a clear blocks a future finding")
+    try require(try store.getForBoard(board).isEmpty, "the cleared warning stays gone")
+  }
+
+  do {
+    let queue = try migrated()
+    _ = try queue.ingest(warnings: [warning(100, 200)])
+    try BoardWarningStore(dbWriter: queue).delete(board, "cell-spread", clearedAtMs: 300)
+    try TelemetryMaintenancePersistence(writer: queue).clear(protectedRanges: [], nowMs: now)
+    let stamp = try queue.read { try BoardWarningStore.clearance($0, boardId: board, kind: "cell-spread") }
+    try require(stamp == 300, "Clear All keeps the clearance")
+    try require(try queue.ingest(warnings: [warning(250, 300)]) == unchanged, "Clear All does not unblock a stale finding")
+    try require(try queue.ingest(warnings: [warning(250, 301)]) == changed, "a finding after the clear is stored")
   }
 }

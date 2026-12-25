@@ -529,4 +529,30 @@ func runSyncPullApplierContract() throws {
     try h.sql("UPDATE sync_pull_cursors SET readable = '\(superset)' WHERE tier = 'core'")
     try require(try h.store.readPullCursor(.core) == 15, "superset readable keeps after_seq")
   }
+
+  do {
+    let h = try Harness()
+    func pull(_ seq: Int64, _ lastObservedAtMs: Int64, _ clearedAtMs: Int64?, _ updatedAt: Int64, dismissed: Bool = false) throws {
+      let overrides: [String: Any] = [
+        "lastObservedAtMs": lastObservedAtMs, "clearedAtMs": clearedAtMs.map { $0 as Any } ?? NSNull(), "updatedAt": updatedAt,
+        "dismissed": dismissed,
+      ]
+      try h.apply(try page("rides", seq, ["vescFaultOccurrences": [row("rides", "vescFaultOccurrences", 0, overrides)]]), nowMs)
+    }
+    func stored() throws -> [Int64?] {
+      try ["last_observed_at", "cleared_at", "dismissed", "updated_at", "sync_seq"].map {
+        try h.long("SELECT \($0) FROM vesc_fault_occurrences WHERE id = 'fault-1'")
+      }
+    }
+    try pull(1, 2_000, 2_100, 10)
+    try pull(2, 1_500, nil, 20, dismissed: true)
+    try require(try stored() == [2_000, 2_100, 1, 20, 0], "a newer row cannot reopen or rewind the fault")
+    try pull(3, 2_050, 2_200, 30)
+    try require(try stored() == [2_050, 2_100, 0, 30, 0], "the earliest clearance wins")
+    try pull(4, 2_050, 2_060, 40)
+    try require(try stored() == [2_050, 2_060, 0, 40, 0], "an earlier pulled clearance is applied")
+    for seq: Int64 in [5, 6] { try pull(seq, 2_050, 2_060, 40) }
+    try require(try stored() == [2_050, 2_060, 0, 40, 0], "the merge settles")
+    try require(try h.store.pendingCount() == 0, "a merged row never uploads by itself")
+  }
 }

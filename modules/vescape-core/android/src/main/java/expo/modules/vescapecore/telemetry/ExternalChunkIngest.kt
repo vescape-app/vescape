@@ -100,6 +100,7 @@ internal object ExternalChunkIngest {
         dao = { VescapeDatabase.get(appContext).vescapeDao() },
         fence = DatabaseReplacementFence.process,
         isBlocked = { isBlocked(appContext) },
+        liveFaultId = { boardId -> VescFaultCoordinator.get(appContext).liveFaultId(boardId) },
         nowMs = System::currentTimeMillis,
         reportFailure = ::report,
         onChanged = { boardId ->

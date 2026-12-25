@@ -84,13 +84,12 @@ internal fun StandaloneRideBatch.toExternalChunkBatch(): ExternalChunkBatch {
 /** @parity /modules/vescape-core/ios/telemetry/ExternalChunkPersistence.swift `normalizedForIngest` */
 internal fun StandaloneRideBatch.normalizedForIngest(): StandaloneRideBatch {
   val wireMs = 0..MAX_SYNC_WIRE_MS
-  val extraTimes = faultOccurrences.flatMap { listOfNotNull(it.occurredAtMs, it.lastObservedAtMs, it.clearedAtMs) } +
-    faultCaptures.flatMap { item -> listOf(item.capture.startedAtMs, item.capture.openedAtMs) + item.samples.map { it.capturedAtMs } } +
-    boardWarnings.flatMap { listOf(it.firstDetectedAtMs, it.lastDetectedAtMs) } + listOfNotNull(lastBattery?.at, lastOdometer?.at)
-  if (clockOffsetMs !in -MAX_SYNC_WIRE_MS..MAX_SYNC_WIRE_MS || extraTimes.any { it !in wireMs || it + clockOffsetMs !in wireMs }) {
+  val batch = toExternalChunkBatch()
+  val stateTimes = batch.boardState?.times().orEmpty()
+  if (clockOffsetMs !in -MAX_SYNC_WIRE_MS..MAX_SYNC_WIRE_MS || stateTimes.any { it !in wireMs || it + clockOffsetMs !in wireMs }) {
     throw ChunkFormatException("invalid batch time")
   }
-  decodeExternalBatch(toExternalChunkBatch())
+  decodeExternalBatch(batch)
   return normalizeClockOffset()
 }
 
@@ -100,6 +99,7 @@ internal suspend fun ingestExternalChunks(
   epoch: String,
   batch: ExternalChunkBatch,
   nowMs: Long,
+  liveFaultId: (boardId: String) -> String?,
   isRecording: () -> Boolean,
 ): ExternalChunkIngestResult {
   val decoded = try {
@@ -109,7 +109,7 @@ internal suspend fun ingestExternalChunks(
   }
   if (isRecording()) return ExternalChunkIngestResult.Deferred
   return try {
-    dao().mergeExternalBatch(decoded, epoch, nowMs, isRecording)
+    dao().mergeExternalBatch(decoded, epoch, nowMs, liveFaultId, isRecording)
   } catch (failure: ChunkFormatException) {
     ExternalChunkIngestResult.Blocked(failure.message ?: "unmergeable minute")
   } catch (failure: ChunkSealMismatch) {
@@ -163,6 +163,7 @@ internal suspend fun VescapeDao.mergeExternalBatchImpl(
   received: DecodedExternalBatch,
   epoch: String,
   nowMs: Long,
+  liveFaultId: (boardId: String) -> String?,
   isRecording: () -> Boolean,
 ): ExternalChunkIngestResult {
   if (isRecording()) return ExternalChunkIngestResult.Deferred
@@ -189,7 +190,7 @@ internal suspend fun VescapeDao.mergeExternalBatchImpl(
         boardId = it.boardId, message = it.message, gapMs = it.gapMs)
     })
   }
-  val changedState = batch.boardState?.let { mergeBoardState(it, nowMs) } == true
+  val changedState = batch.boardState?.let { mergeBoardState(it, nowMs, liveFaultId) } == true
   return ExternalChunkIngestResult.Committed(changedMinutes.isNotEmpty() || markers.isNotEmpty() || changedState)
 }
 
