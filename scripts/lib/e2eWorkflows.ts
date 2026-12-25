@@ -1,5 +1,10 @@
 export const WORKFLOWS = [
   {
+    id: 'core',
+    label: 'Core bridge',
+    hint: 'native bridge, reconnect, recording, alerts, warnings, remote tilt, replay',
+  },
+  {
     id: 'smoke',
     label: 'Native smoke',
     hint: 'recording replay, alerts, sound packs, history, profile',
@@ -83,13 +88,26 @@ export function readE2eArgs(argv: string[]): E2eArgs {
   }
   if (args.flow) {
     args.suite ??= 'phone'
-    if (args.suite !== 'phone' && args.suite !== 'ui' && args.suite !== 'smoke')
-      throw new Error('--flow requires --suite phone, --suite ui, or --suite smoke')
+    if (
+      args.suite !== 'core' &&
+      args.suite !== 'phone' &&
+      args.suite !== 'ui' &&
+      args.suite !== 'smoke'
+    )
+      throw new Error('--flow requires --suite core, --suite phone, --suite ui, or --suite smoke')
   }
   return args
 }
 
-export function workflowPlan(suite: Workflow | 'all'): Workflow[] {
+export function workflowPlan(
+  suite: Workflow | 'all',
+  platform: 'android' | 'ios' = 'android',
+): Workflow[] {
+  if (platform === 'ios') {
+    if (suite === 'all') return ['core', 'phone']
+    if (suite === 'core' || suite === 'phone') return [suite]
+    throw new Error('iOS E2E supports the core and phone suites on an iOS simulator')
+  }
   return suite === 'all' ? WORKFLOWS.map((item) => item.id) : [suite]
 }
 
@@ -99,6 +117,7 @@ export function workflowCommand(
   flow: string | null,
 ): string[] {
   const script = {
+    core: 'scripts/core-e2e.ts',
     smoke: 'e2e:smoke',
     phone: 'scripts/phone-e2e.ts',
     ui: 'scripts/phone-e2e.ts',
@@ -113,6 +132,22 @@ export function workflowCommand(
     ...(suite === 'ui' ? ['--suite', 'ui'] : []),
     '--device',
     suite === 'watch' || suite === 'public-ride' ? phone.name : phone.serial,
+    ...(flow ? ['--flow', flow] : []),
+  ]
+}
+
+export function iosWorkflowCommand(
+  suite: 'core' | 'phone',
+  device: string | null,
+  flow: string | null,
+): string[] {
+  return [
+    'bun',
+    'run',
+    suite === 'core' ? 'scripts/core-e2e.ts' : 'scripts/phone-e2e.ts',
+    '--platform',
+    'ios',
+    ...(device ? ['--device', device] : []),
     ...(flow ? ['--flow', flow] : []),
   ]
 }
