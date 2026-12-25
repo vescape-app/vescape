@@ -1,4 +1,5 @@
 import AVFoundation
+import VescapeCore
 import XCTest
 @testable import VescapeNative
 
@@ -10,8 +11,16 @@ final class AlertAudioPlayerTests: XCTestCase {
       .standardizedFileURL
   }
 
-  private func makePlayer() -> AlertAudioPlayer {
-    AlertAudioPlayer(assetsDirectory: assetsDirectory, outputVolume: 0)
+  private func makePlayer(
+    scheduler: Scheduler? = nil,
+    audioSessionPool: AlertAudioSessionLeasePool = AlertAudioSessionLeasePool(controller: SpyAudioSessionController())
+  ) -> AlertAudioPlayer {
+    AlertAudioPlayer(
+      assetsDirectory: assetsDirectory,
+      outputVolume: 0,
+      scheduler: scheduler,
+      audioSessionPool: audioSessionPool
+    )
   }
 
   func testReleaseWhileOneShotAndSustainedPlaybackAreInFlight() {
@@ -35,7 +44,7 @@ final class AlertAudioPlayerTests: XCTestCase {
     player.playSingle(spec: "preset:beep")
     player.preview(spec: "preset:tick")
     player.updateGeiger(ruleId: "r", spec: "preset:tick", rangeDepth: 0.5)
-    player.stopAllGeiger()
+    player.stopGeiger(ruleId: "r")
     Thread.sleep(forTimeInterval: 0.1)
   }
 
@@ -127,8 +136,11 @@ final class AlertAudioPlayerTests: XCTestCase {
     XCTAssertTrue(second.isDone)
   }
 
-  func testStopGeigerAfterGoIdleIdlesEngineForTickingAndSustainedLoops() {
-    let player = makePlayer()
+  func testStopGeigerAfterGoIdleIdlesEngineAfterLoopContinuations() {
+    let sessionSpy = SpyAudioSessionController()
+    let pool = AlertAudioSessionLeasePool(controller: sessionSpy)
+    let scheduler = TestScheduler()
+    let player = makePlayer(scheduler: scheduler, audioSessionPool: pool)
     defer { player.release() }
 
     player.updateGeiger(ruleId: "ticking", spec: "geiger:soft", rangeDepth: 0.5)
@@ -136,18 +148,93 @@ final class AlertAudioPlayerTests: XCTestCase {
     player.goIdle()
     XCTAssertTrue(player.isEngineRunningForTesting)
 
+    scheduler.advance(500)
+    Thread.sleep(forTimeInterval: 0.1)
+    XCTAssertTrue(player.isEngineRunningForTesting)
+    XCTAssertEqual(sessionSpy.deactivations, 0)
+
     player.stopGeiger(ruleId: "ticking")
+    let tickingDeadline = Date().addingTimeInterval(2)
+    while Date() < tickingDeadline, player.isEngineRunningForTesting {
+      Thread.sleep(forTimeInterval: 0.02)
+    }
     XCTAssertTrue(player.activeGeigerStateForTesting().isEmpty)
     XCTAssertFalse(player.isEngineRunningForTesting)
+    XCTAssertEqual(sessionSpy.deactivations, 1)
 
     player.wake()
     player.updateGeiger(ruleId: "sustained", spec: "geiger:hard", rangeDepth: 1.0)
     XCTAssertEqual(player.activeGeigerStateForTesting(), ["sustained": true])
     player.goIdle()
+    Thread.sleep(forTimeInterval: 0.1)
     XCTAssertTrue(player.isEngineRunningForTesting)
+    XCTAssertEqual(sessionSpy.deactivations, 1)
 
-    player.stopAllGeiger()
+    player.stopGeiger(ruleId: "sustained")
     XCTAssertTrue(player.activeGeigerStateForTesting().isEmpty)
     XCTAssertFalse(player.isEngineRunningForTesting)
+    XCTAssertEqual(sessionSpy.deactivations, 2)
+  }
+
+  func testSharedAudioSessionPoolDeactivatesOnlyWhenLastActivePlayerIdlesOrReleases() {
+    let sessionSpy = SpyAudioSessionController()
+    let pool = AlertAudioSessionLeasePool(controller: sessionSpy)
+    let sessionPlayer = makePlayer(audioSessionPool: pool)
+    defer { sessionPlayer.release() }
+
+    XCTAssertEqual(sessionSpy.configureAndActivates, 1)
+    XCTAssertEqual(sessionSpy.activates, 0)
+    XCTAssertEqual(sessionSpy.deactivations, 0)
+
+    sessionPlayer.goIdle()
+    XCTAssertFalse(sessionPlayer.isEngineRunningForTesting)
+    XCTAssertEqual(sessionSpy.deactivations, 1)
+
+    let previewPlayer = makePlayer(audioSessionPool: pool)
+    defer { previewPlayer.release() }
+    XCTAssertEqual(sessionSpy.activates, 1)
+    XCTAssertEqual(sessionSpy.deactivations, 1)
+
+    sessionPlayer.wake()
+    XCTAssertTrue(sessionPlayer.isEngineRunningForTesting)
+    XCTAssertEqual(sessionSpy.activates, 1)
+
+    sessionPlayer.goIdle()
+    XCTAssertFalse(sessionPlayer.isEngineRunningForTesting)
+    XCTAssertEqual(sessionSpy.deactivations, 1)
+
+    previewPlayer.goIdle()
+    XCTAssertFalse(previewPlayer.isEngineRunningForTesting)
+    XCTAssertEqual(sessionSpy.deactivations, 2)
+
+    previewPlayer.updateGeiger(ruleId: "preview", spec: "geiger:mid", rangeDepth: 0.5)
+    XCTAssertEqual(previewPlayer.activeGeigerStateForTesting(), ["preview": false])
+    XCTAssertEqual(sessionSpy.activates, 2)
+
+    previewPlayer.release()
+    XCTAssertEqual(sessionSpy.deactivations, 3)
+  }
+}
+
+private final class SpyAudioSessionController: AlertAudioSessionController {
+  private let lock = NSLock()
+  private var _configureAndActivates = 0
+  private var _activates = 0
+  private var _deactivations = 0
+
+  var configureAndActivates: Int { lock.withLock { _configureAndActivates } }
+  var activates: Int { lock.withLock { _activates } }
+  var deactivations: Int { lock.withLock { _deactivations } }
+
+  func configureAndActivate() throws {
+    lock.withLock { _configureAndActivates += 1 }
+  }
+
+  func activate() throws {
+    lock.withLock { _activates += 1 }
+  }
+
+  func deactivate() {
+    lock.withLock { _deactivations += 1 }
   }
 }

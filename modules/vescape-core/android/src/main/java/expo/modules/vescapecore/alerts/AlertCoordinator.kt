@@ -14,7 +14,6 @@ internal interface AlertFeedbackSink {
     fun updateSessionSpeed(speedKmh: Double?)
     fun updateGeiger(ruleId: String, spec: String, rangeDepth: Double)
     fun stopGeiger(ruleId: String)
-    fun stopAllGeiger()
     fun speakVoice(
         announcement: VoiceAnnouncement,
         slot: String = announcement.severity.slot,
@@ -71,6 +70,7 @@ internal class AlertCoordinator(
     fun evaluate(
         telemetry: RefloatTelemetry,
         batteryPercent: Double?,
+        allowGeiger: Boolean = true,
         onDiagnostic: (String, Map<String, Any?>) -> Unit,
     ): List<Map<String, Any?>> {
         feedback().updateSessionSpeed(telemetry.speed)
@@ -80,6 +80,7 @@ internal class AlertCoordinator(
             batteryPercent = batteryPercent,
             batteryVoltage = telemetry.batteryVoltage,
             batteryCurrent = telemetry.batteryCurrent,
+            allowGeiger = allowGeiger,
             onDiagnostic = onDiagnostic,
         )
     }
@@ -90,7 +91,7 @@ internal class AlertCoordinator(
         onDiagnostic: (String, Map<String, Any?>) -> Unit,
     ): List<Map<String, Any?>> {
         val fired = engine.evaluateValues(rules, values, batteryPercent)
-        return deliver(fired, batteryPercent, values["battery"], null, onDiagnostic)
+        return deliver(fired, batteryPercent, values["battery"], null, true, onDiagnostic)
     }
 
     private fun deliver(
@@ -98,6 +99,7 @@ internal class AlertCoordinator(
         batteryPercent: Double?,
         batteryVoltage: Double?,
         batteryCurrent: Double?,
+        allowGeiger: Boolean,
         onDiagnostic: (String, Map<String, Any?>) -> Unit,
     ): List<Map<String, Any?>> {
         for (alert in fired) {
@@ -113,7 +115,7 @@ internal class AlertCoordinator(
                 ))
             }
         }
-        val geiger = fired.filter { it.rangeDepth != null }
+        val geiger = if (allowGeiger) fired.filter { it.rangeDepth != null } else emptyList()
         val ids = geiger.mapTo(HashSet()) { it.ruleId }
         for (ruleId in activeGeigerRuleIds - ids) feedback().stopGeiger(ruleId)
         activeGeigerRuleIds = ids
@@ -147,7 +149,7 @@ internal class AlertCoordinator(
             }
             if (vibrateSingles) feedback().vibrate(null)
         }
-        return fired.map { it.toMap() }
+        return fired.filter { allowGeiger || it.rangeDepth == null }.map { it.toMap() }
     }
 
     fun stopAllGeiger() {

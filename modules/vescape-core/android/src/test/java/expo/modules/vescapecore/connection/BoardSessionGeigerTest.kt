@@ -187,6 +187,33 @@ class BoardSessionGeigerTest {
     }
 
     @Test
+    fun `stopPolling stops geiger and ignores in-flight telemetry until polling resumes`() {
+        sendTelemetry(dutyPercent = 80)
+        assertTrue(feedback.activeGeiger.containsKey(geigerRuleId))
+
+        controller.stopPollingForTesting()
+        assertTrue(feedback.activeGeiger.isEmpty())
+
+        sendTelemetry(dutyPercent = 92, speedKmh = 35.0)
+        assertTrue(feedback.activeGeiger.isEmpty())
+        assertTrue(feedback.singles.contains("alert:warning"))
+
+        controller.startPollingForTesting()
+        sendTelemetry(dutyPercent = 92)
+        assertEquals(1.0, feedback.activeGeiger[geigerRuleId]!!, 0.0001)
+
+        controller.stopPollingForTesting()
+        assertTrue(feedback.activeGeiger.isEmpty())
+
+        sendTelemetry(dutyPercent = 92)
+        assertTrue(feedback.activeGeiger.isEmpty())
+
+        controller.startPollingForTesting()
+        sendTelemetry(dutyPercent = 80)
+        assertTrue((feedback.activeGeiger[geigerRuleId] ?: 0.0) in 0.1..0.99)
+    }
+
+    @Test
     fun `alert coordinator stopAllGeiger only stops its own active rule ids`() {
         val sink = RecordingAlertFeedback()
         val coordinator = AlertCoordinator(feedback = { sink }, vibrateSingles = false)
@@ -212,7 +239,6 @@ class BoardSessionGeigerTest {
         coordinator.stopAllGeiger()
 
         assertEquals(setOf("preview"), sink.activeGeiger.keys)
-        assertEquals(0, sink.stopAllGeigerCalls)
     }
 
     private fun ready() {
@@ -287,7 +313,6 @@ class BoardSessionGeigerTest {
         val activeGeiger = LinkedHashMap<String, Double>()
         val linkCues = mutableListOf<Pair<BoardLinkCue, Boolean>>()
         val singles = mutableListOf<String>()
-        var stopAllGeigerCalls = 0
 
         override fun prepare(Specs: List<String>) = Unit
         override fun updateSessionSpeed(speedKmh: Double?) = Unit
@@ -297,11 +322,6 @@ class BoardSessionGeigerTest {
 
         override fun stopGeiger(ruleId: String) {
             activeGeiger.remove(ruleId)
-        }
-
-        override fun stopAllGeiger() {
-            stopAllGeigerCalls++
-            activeGeiger.clear()
         }
 
         override fun speakVoice(

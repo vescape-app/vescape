@@ -32,6 +32,7 @@ internal final class AlertCoordinator {
   func evaluate(
     telemetry: RefloatTelemetry,
     batteryPercent: Double?,
+    allowGeiger: Bool = true,
     onDiagnostic: @escaping DiagnosticSink
   ) -> [[String: Any?]] {
     player.updateSessionSpeed(telemetry.speed)
@@ -41,6 +42,7 @@ internal final class AlertCoordinator {
       batteryPercent: batteryPercent,
       batteryVoltage: telemetry.batteryVoltage,
       batteryCurrent: telemetry.batteryCurrent,
+      allowGeiger: allowGeiger,
       onDiagnostic: onDiagnostic
     )
   }
@@ -56,6 +58,7 @@ internal final class AlertCoordinator {
       batteryPercent: batteryPercent,
       batteryVoltage: values["battery"],
       batteryCurrent: nil,
+      allowGeiger: true,
       onDiagnostic: onDiagnostic
     )
   }
@@ -65,6 +68,7 @@ internal final class AlertCoordinator {
     batteryPercent: Double?,
     batteryVoltage: Double?,
     batteryCurrent: Double?,
+    allowGeiger: Bool,
     onDiagnostic: @escaping DiagnosticSink
   ) -> [[String: Any?]] {
 
@@ -80,7 +84,7 @@ internal final class AlertCoordinator {
       ])
     }
 
-    let geiger = fired.filter { $0.rangeDepth != nil }
+    let geiger = allowGeiger ? fired.filter { $0.rangeDepth != nil } : []
     let ids = Set(geiger.map { $0.ruleId })
     for ruleId in activeGeigerRuleIds.subtracting(ids) {
       player.stopGeiger(ruleId: ruleId)
@@ -122,7 +126,7 @@ internal final class AlertCoordinator {
       if vibrateSingles { player.vibrate(rangeDepth: nil) }
     }
 
-    return fired.map { $0.toMap() }
+    return fired.filter { allowGeiger || $0.rangeDepth == nil }.map { $0.toMap() }
   }
 
   func stopAllGeiger() {

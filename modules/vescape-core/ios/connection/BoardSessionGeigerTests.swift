@@ -8,6 +8,8 @@ final class BoardSessionGeigerTests: XCTestCase {
   private var repository: AppDataRepository!
   private var scheduler: TestScheduler!
   private var radio: GeigerTestTransport!
+  private var sessionSpy: GeigerAudioSessionSpy!
+  private var sessionPool: AlertAudioSessionLeasePool!
   private var player: AlertAudioPlayer!
   private var controller: BoardSessionController!
   private var config: BoardConnectConfig!
@@ -62,7 +64,9 @@ final class BoardSessionGeigerTests: XCTestCase {
     scheduler = TestScheduler()
     radio = GeigerTestTransport()
     linkCues = []
-    player = AlertAudioPlayer(assetsDirectory: assetsDirectory, outputVolume: 0)
+    sessionSpy = GeigerAudioSessionSpy()
+    sessionPool = AlertAudioSessionLeasePool(controller: sessionSpy)
+    player = AlertAudioPlayer(assetsDirectory: assetsDirectory, outputVolume: 0, audioSessionPool: sessionPool)
     player.onBoardLinkCueForTesting = { [weak self] cue, playCue in
       self?.linkCues.append((cue, playCue))
     }
@@ -83,6 +87,8 @@ final class BoardSessionGeigerTests: XCTestCase {
     player?.release()
     controller = nil
     player = nil
+    sessionPool = nil
+    sessionSpy = nil
     radio = nil
     scheduler = nil
     repository = nil
@@ -160,17 +166,51 @@ final class BoardSessionGeigerTests: XCTestCase {
     XCTAssertEqual(player.activeGeigerStateForTesting()[geigerRuleId], true)
   }
 
+  func testStopPollingStopsGeigerAndIgnoresInFlightTelemetryUntilPollingResumes() {
+    sendTelemetry(dutyPercent: 80)
+    XCTAssertEqual(player.activeGeigerStateForTesting()[geigerRuleId], false)
+
+    controller.stopPollingForTesting()
+    XCTAssertTrue(player.activeGeigerStateForTesting().isEmpty)
+
+    sendTelemetry(dutyPercent: 92)
+    XCTAssertTrue(player.activeGeigerStateForTesting().isEmpty)
+
+    controller.startPollingForTesting()
+    sendTelemetry(dutyPercent: 92)
+    XCTAssertEqual(player.activeGeigerStateForTesting()[geigerRuleId], true)
+
+    controller.stopPollingForTesting()
+    XCTAssertTrue(player.activeGeigerStateForTesting().isEmpty)
+
+    sendTelemetry(dutyPercent: 92)
+    XCTAssertTrue(player.activeGeigerStateForTesting().isEmpty)
+
+    controller.startPollingForTesting()
+    sendTelemetry(dutyPercent: 80)
+    XCTAssertEqual(player.activeGeigerStateForTesting()[geigerRuleId], false)
+  }
+
   func testSessionGeigerStopsDoNotKillSettingsGeigerPreview() {
-    let previewPlayer = AlertAudioPlayer(
-      assetsDirectory: assetsDirectory,
-      outputVolume: 0,
-      speedScaleAllowed: false
-    )
-    let testSession = AlertTestSession(makePreviewPlayer: { previewPlayer })
+    var createdPreviewPlayers = 0
+    var previewPlayer: AlertAudioPlayer!
+    let testSession = AlertTestSession(makePreviewPlayer: {
+      createdPreviewPlayers += 1
+      let created = AlertAudioPlayer(
+        assetsDirectory: self.assetsDirectory,
+        outputVolume: 0,
+        speedScaleAllowed: false,
+        audioSessionPool: self.sessionPool
+      )
+      previewPlayer = created
+      return created
+    })
     defer { testSession.releasePreview() }
 
     testSession.startGeigerSimulation(spec: "geiger:mid", rangeDepth: 0.6, appData: repository)
+    XCTAssertEqual(createdPreviewPlayers, 1)
     XCTAssertEqual(previewPlayer.activeGeigerStateForTesting(), ["preview": false])
+    XCTAssertEqual(sessionSpy.deactivations, 0)
 
     sendTelemetry(dutyPercent: 80)
     XCTAssertEqual(player.activeGeigerStateForTesting()[geigerRuleId], false)
@@ -178,24 +218,48 @@ final class BoardSessionGeigerTests: XCTestCase {
     sendFault(code: 3)
     XCTAssertTrue(player.activeGeigerStateForTesting().isEmpty)
     XCTAssertEqual(previewPlayer.activeGeigerStateForTesting(), ["preview": false])
+    XCTAssertEqual(sessionSpy.deactivations, 0)
 
     sendTelemetry(dutyPercent: 92)
     scheduler.advance(4_000)
     XCTAssertTrue(player.activeGeigerStateForTesting().isEmpty)
     XCTAssertEqual(previewPlayer.activeGeigerStateForTesting(), ["preview": false])
+    XCTAssertEqual(sessionSpy.deactivations, 0)
 
     ready()
     sendTelemetry(dutyPercent: 92)
     controller.onTransportDisconnected(intentional: false, status: nil, message: "out of range")
     XCTAssertTrue(player.activeGeigerStateForTesting().isEmpty)
     XCTAssertEqual(previewPlayer.activeGeigerStateForTesting(), ["preview": false])
+    XCTAssertEqual(sessionSpy.deactivations, 0)
 
     _ = controller.stopBoard()
+    let sessionIdleDeadline = Date().addingTimeInterval(5)
+    while Date() < sessionIdleDeadline, player.isEngineRunningForTesting {
+      Thread.sleep(forTimeInterval: 0.02)
+    }
     XCTAssertTrue(player.activeGeigerStateForTesting().isEmpty)
+    XCTAssertFalse(player.isEngineRunningForTesting)
     XCTAssertEqual(previewPlayer.activeGeigerStateForTesting(), ["preview": false])
+    XCTAssertTrue(previewPlayer.isEngineRunningForTesting)
+    XCTAssertEqual(sessionSpy.deactivations, 0)
 
     testSession.stopGeigerSimulation()
+    let previewIdleDeadline = Date().addingTimeInterval(2)
+    while Date() < previewIdleDeadline, previewPlayer.isEngineRunningForTesting {
+      Thread.sleep(forTimeInterval: 0.02)
+    }
     XCTAssertTrue(previewPlayer.activeGeigerStateForTesting().isEmpty)
+    XCTAssertFalse(previewPlayer.isEngineRunningForTesting)
+    XCTAssertEqual(sessionSpy.deactivations, 1)
+
+    testSession.startGeigerSimulation(spec: "geiger:hard", rangeDepth: 1.0, appData: repository)
+    XCTAssertEqual(createdPreviewPlayers, 1)
+    XCTAssertEqual(previewPlayer.activeGeigerStateForTesting(), ["preview": true])
+    XCTAssertTrue(previewPlayer.isEngineRunningForTesting)
+
+    testSession.releasePreview()
+    XCTAssertEqual(sessionSpy.deactivations, 2)
   }
 
   func testAlertCoordinatorStopAllGeigerOnlyStopsOwnedRuleIds() {
@@ -266,4 +330,17 @@ private final class GeigerTestTransport: SessionTransport, ReconnectScanning {
   func stopReconnectScan() {}
   func sendPayload(_ payload: [UInt8], tag: String?) -> Bool { true }
   func sendRemoteInput(_ payload: [UInt8], urgent: Bool) -> Bool { true }
+}
+
+private final class GeigerAudioSessionSpy: AlertAudioSessionController {
+  private let lock = NSLock()
+  private var _deactivations = 0
+
+  var deactivations: Int { lock.withLock { _deactivations } }
+
+  func configureAndActivate() throws {}
+  func activate() throws {}
+  func deactivate() {
+    lock.withLock { _deactivations += 1 }
+  }
 }

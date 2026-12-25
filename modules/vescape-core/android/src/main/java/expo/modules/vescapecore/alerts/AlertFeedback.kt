@@ -899,7 +899,7 @@ internal class AlertFeedback(
         loop.streamId?.let { soundPool.stop(it) }
     }
 
-    override fun stopAllGeiger() {
+    private fun stopAllGeiger() {
         if (android.os.Looper.myLooper() != handler.looper) {
             handler.post { stopAllGeiger() }
             return

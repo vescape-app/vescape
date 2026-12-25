@@ -1901,8 +1901,13 @@ internal class BoardSessionController(
 
     private val currentCanId: Int? get() = (currentBoardTransport() as? BoardTransport.Can)?.canId
 
+    internal fun startPollingForTesting() = startPolling()
+
+    internal fun stopPollingForTesting() = stopPolling()
+
     private fun stopPolling() {
         engine.stopPolling()
+        alertCoordinator.stopAllGeiger()
         stopGroundClearanceTilt()
         AccessorySessionManager.setRiding(false)
         AccessorySessionManager.clearLightTelemetry()
@@ -2803,7 +2808,7 @@ internal class BoardSessionController(
     }
 
     private fun evaluateAlerts(t: RefloatTelemetry, batteryPercent: Double?): List<Map<String, Any?>> =
-        alertCoordinator.evaluate(t, batteryPercent) { name, properties ->
+        alertCoordinator.evaluate(t, batteryPercent, allowGeiger = engine.isPolling) { name, properties ->
             val batteryProperties = if (name == "battery_alert_fired") {
                 properties + mapOf("battery_config_loaded" to (batteryConfigCache != null))
             } else {

@@ -63,6 +63,7 @@ final class AlertTestSession {
     coordinator?.temperatureUnit = unit
   }
 
+  @MainActor
   func startGeigerSimulation(
     spec: String,
     rangeDepth: Double,
@@ -83,14 +84,17 @@ final class AlertTestSession {
     player.updateGeiger(ruleId: "preview", spec: spec, rangeDepth: rangeDepth, ignoreSpeedScale: true)
   }
 
+  @MainActor
   func stopGeigerSimulation() {
+    previewPlayer?.stopGeiger(ruleId: "preview")
+    previewPlayer?.goIdle()
+  }
+
+  @MainActor
+  func releasePreview() {
     previewPlayer?.stopGeiger(ruleId: "preview")
     previewPlayer?.release()
     previewPlayer = nil
-  }
-
-  func releasePreview() {
-    stopGeigerSimulation()
   }
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/alerts/AlertTestSession.kt `toAlertTestRule`

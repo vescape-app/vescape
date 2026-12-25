@@ -1903,6 +1903,7 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
     let firedAlerts = alertCoordinator.evaluate(
       telemetry: telemetry,
       batteryPercent: batteryEstimate,
+      allowGeiger: engine.isPolling,
       onDiagnostic: { [weak self] name, props in self?.recordAlertDiagnostic(name, props) }
     )
     if !firedAlerts.isEmpty {
@@ -2411,8 +2412,17 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
     startGroundClearanceTilt(session: session)
   }
 
+  internal func startPollingForTesting() {
+    if let session { startPolling(session: session) }
+  }
+
+  internal func stopPollingForTesting() {
+    stopPolling()
+  }
+
   private func stopPolling() {
     engine.stopPolling()
+    alertCoordinator.stopAllGeiger()
     stopGroundClearanceTilt()
     AccessorySessionController.shared.setRiding(false)
     AccessorySessionController.shared.clearLightTelemetry()

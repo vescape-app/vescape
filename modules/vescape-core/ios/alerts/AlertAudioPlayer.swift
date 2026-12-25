@@ -73,6 +73,80 @@ private struct LeasedNode {
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/alerts/AlertFeedback.kt `ALERT_AUDIO_LATENCY_REPORT_MS`
 internal let alertAudioLatencyReportMs: Int64 = 150
 
+internal protocol AlertAudioSessionController: AnyObject {
+  func configureAndActivate() throws
+  func activate() throws
+  func deactivate()
+}
+
+internal final class SystemAlertAudioSessionController: AlertAudioSessionController {
+  static let shared = SystemAlertAudioSessionController()
+
+  func configureAndActivate() throws {
+    #if os(iOS)
+    let session = AVAudioSession.sharedInstance()
+    try session.setCategory(
+      .playback,
+      mode: .default,
+      options: [.mixWithOthers]
+    )
+    try session.setActive(true, options: [])
+    #endif
+  }
+
+  func activate() throws {
+    #if os(iOS)
+    try AVAudioSession.sharedInstance().setActive(true, options: [])
+    #endif
+  }
+
+  func deactivate() {
+    #if os(iOS)
+    // intentional-suppression: audio deactivation is best effort; a refusal just leaves it active
+    try? AVAudioSession.sharedInstance().setActive(false, options: [.notifyOthersOnDeactivation])
+    #endif
+  }
+}
+
+internal final class AlertAudioSessionLeasePool {
+  static let shared = AlertAudioSessionLeasePool(controller: SystemAlertAudioSessionController.shared)
+
+  private let lock = NSLock()
+  private let controller: AlertAudioSessionController
+  private var activeLeases: Set<ObjectIdentifier> = []
+  private var configured = false
+
+  init(controller: AlertAudioSessionController) {
+    self.controller = controller
+  }
+
+  func acquire(owner: AnyObject) throws {
+    let id = ObjectIdentifier(owner)
+    lock.lock()
+    defer { lock.unlock() }
+    if activeLeases.contains(id) { return }
+    if activeLeases.isEmpty {
+      if !configured {
+        try controller.configureAndActivate()
+        configured = true
+      } else {
+        try controller.activate()
+      }
+    }
+    activeLeases.insert(id)
+  }
+
+  func release(owner: AnyObject) {
+    let id = ObjectIdentifier(owner)
+    lock.lock()
+    defer { lock.unlock() }
+    guard activeLeases.remove(id) != nil else { return }
+    if activeLeases.isEmpty {
+      controller.deactivate()
+    }
+  }
+}
+
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/alerts/AlertFeedback.kt `AlertFeedback`
 /// @platform-diff iOS uses `AVAudioEngine` + `AVAudioPlayerNode` with pre-loaded `AVAudioPCMBuffer`s
 /// instead of `SoundPool`; geiger tick scheduling uses a dedicated dispatch-backed scheduler;
@@ -80,8 +154,7 @@ internal let alertAudioLatencyReportMs: Int64 = 150
 /// loop index. TTS uses `AVSpeechSynthesizer` instead of Android `TextToSpeech`.
 /// Android's alarm/media stream setting has no iOS equivalent; this player retains its playback session.
 internal final class AlertAudioPlayer {
-  private static let audioSessionLock = NSLock()
-  private static var audioSessionOwnerCount = 0
+  private let audioSessionPool: AlertAudioSessionLeasePool
 
   private let engine = AVAudioEngine()
   private static let geigerQueueMarker = DispatchSpecificKey<ObjectIdentifier>()
@@ -124,7 +197,6 @@ internal final class AlertAudioPlayer {
   internal var onBoardLinkCueForTesting: ((BoardLinkCue, Bool) -> Void)?
   private var started = false
   private var idleRequested = false
-  private var ownsAudioSession = false
   private let releasedLock = NSLock()
   private var released = false
 
@@ -133,24 +205,27 @@ internal final class AlertAudioPlayer {
     outputVolume: Float = 1,
     speedScaleAllowed: Bool = true,
     geigerQueue: DispatchQueue = DispatchQueue(label: "vescape.alerts.geiger", qos: .userInitiated),
-    scheduler: Scheduler? = nil
+    scheduler: Scheduler? = nil,
+    audioSessionPool: AlertAudioSessionLeasePool = .shared
   ) {
     self.assetsDirectory = assetsDirectory
     self.speedScaleAllowed = speedScaleAllowed
     self.geigerQueue = geigerQueue
     self.scheduler = scheduler ?? DispatchQueueScheduler(queue: geigerQueue)
+    self.audioSessionPool = audioSessionPool
     playback = PlaybackTracker(deliver: { geigerQueue.async(execute: $0) })
     synthesizer.delegate = speechCompletions
     geigerQueue.setSpecific(key: Self.geigerQueueMarker, value: ObjectIdentifier(self))
-    acquireAudioSession()
     let standardFormat = makeStandardFormat()
     engine.mainMixerNode.outputVolume = outputVolume
     do {
+      try audioSessionPool.acquire(owner: self)
       try engine.start()
       started = true
       Self.log("AlertAudioPlayer: engine started (format=\(standardFormat.sampleRate)Hz ch=\(standardFormat.channelCount) common=\(standardFormat.isStandard))")
     } catch {
       started = false
+      audioSessionPool.release(owner: self)
       Self.log("AlertAudioPlayer: engine.start FAILED: \(error)")
       UnexpectedNativeError.report(operation: "alert_audio_engine_start", category: "audio_start_failed", error: error)
     }
@@ -187,61 +262,18 @@ internal final class AlertAudioPlayer {
     NSLog("[VescAlerts] %@", message)
   }
 
-  private func acquireAudioSession() {
-    Self.audioSessionLock.lock()
-    let shouldConfigure = Self.audioSessionOwnerCount == 0
-    Self.audioSessionOwnerCount += 1
-    ownsAudioSession = true
-    Self.audioSessionLock.unlock()
-    guard shouldConfigure else { return }
-
-    #if os(iOS)
-    let session = AVAudioSession.sharedInstance()
+  private func startIfNeeded(clearIdleRequest: Bool = true) {
+    if clearIdleRequest { idleRequested = false }
+    guard !isReleased, !started || !engine.isRunning else { return }
     do {
-      try session.setCategory(
-        .playback,
-        mode: .default,
-        options: [.mixWithOthers]
-      )
-      try session.setActive(true, options: [])
-    } catch {
-      UnexpectedNativeError.report(operation: "alert_audio_session_configure", category: "audio_session_failed", error: error)
-    }
-    #endif
-  }
-
-  private func releaseAudioSession() {
-    guard ownsAudioSession else { return }
-    ownsAudioSession = false
-    Self.audioSessionLock.lock()
-    Self.audioSessionOwnerCount = max(0, Self.audioSessionOwnerCount - 1)
-    let shouldDeactivate = Self.audioSessionOwnerCount == 0
-    Self.audioSessionLock.unlock()
-    #if os(iOS)
-    if shouldDeactivate {
-      // intentional-suppression: audio teardown is best effort and asset-open failure is reported
-      try? AVAudioSession.sharedInstance().setActive(false, options: [.notifyOthersOnDeactivation])
-    }
-    #endif
-  }
-
-  private func startIfNeeded() {
-    idleRequested = false
-    guard !isReleased, !started, engine.isRunning == false else { return }
-    do {
-      try activateSession()
+      try audioSessionPool.acquire(owner: self)
       try engine.start()
       started = true
     } catch {
       started = false
+      audioSessionPool.release(owner: self)
       UnexpectedNativeError.report(operation: "alert_audio_engine_restart", category: "audio_start_failed", error: error)
     }
-  }
-
-  private func activateSession() throws {
-    #if os(iOS)
-    try AVAudioSession.sharedInstance().setActive(true, options: [])
-    #endif
   }
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/alerts/AlertFeedback.kt `goIdle`
@@ -313,10 +345,7 @@ internal final class AlertAudioPlayer {
     synthesizer.stopSpeaking(at: .immediate)
     if engine.isRunning { engine.stop() }
     started = false
-    #if os(iOS)
-    // intentional-suppression: audio deactivation is best effort; a refusal just leaves it active
-    try? AVAudioSession.sharedInstance().setActive(false, options: [.notifyOthersOnDeactivation])
-    #endif
+    audioSessionPool.release(owner: self)
   }
 
   private func loadBuffers(using standardFormat: AVAudioFormat) {
@@ -898,6 +927,7 @@ internal final class AlertAudioPlayer {
   }
 
   private func updateGeigerSync(ruleId: String, spec: String, rangeDepth: Double, ignoreSpeedScale: Bool) {
+    startIfNeeded(clearIdleRequest: true)
     let depth = min(max(rangeDepth, 0.0), 1.0)
     let tickKey = clipKey(geigerSlot(spec), my: mySoundId(spec))
     let existing = geigerLoops[ruleId]
@@ -938,19 +968,6 @@ internal final class AlertAudioPlayer {
     }
   }
 
-  func stopAllGeiger() {
-    geigerQueue.async { [weak self] in
-      guard let self else { return }
-      for ruleId in Array(self.geigerLoops.keys) {
-        if let loop = self.geigerLoops.removeValue(forKey: ruleId) {
-          loop.workItem?.cancel()
-          if loop.sustained { self.stopSustainedPlaybackForLoop(loop) }
-        }
-      }
-      self.idleIfQuietOnQueue()
-    }
-  }
-
   internal func activeGeigerStateForTesting() -> [String: Bool] {
     geigerQueue.sync { geigerLoops.mapValues { $0.sustained } }
   }
@@ -969,7 +986,11 @@ internal final class AlertAudioPlayer {
     loop.workItem = scheduler.postDelayed(Int64(delayMs)) { [weak self] in
       self?.onGeigerQueue { owner in
         guard let existing = owner.geigerLoops[ruleId], existing === loop, !existing.sustained else { return }
-        owner.playOnQueue(owner.clipKey(slot, my: mySoundId(loop.spec)), ignoreSpeedScale: loop.ignoreSpeedScale)
+        owner.playOnQueue(
+          owner.clipKey(slot, my: mySoundId(loop.spec)),
+          ignoreSpeedScale: loop.ignoreSpeedScale,
+          clearIdleRequest: false
+        )
         let interval = owner.geigerIntervalMs(rangeDepth: loop.rangeDepth)
         owner.scheduleGeigerTick(loop: loop, ruleId: ruleId, slot: slot, delayMs: interval)
       }
@@ -980,12 +1001,18 @@ internal final class AlertAudioPlayer {
     let token = UUID()
     loop.sustainToken = token
     loop.sustainedKey = clipKey
-    scheduleSustainedBuffer(loop: loop, ruleId: ruleId, clipKey: clipKey, token: token)
+    scheduleSustainedBuffer(loop: loop, ruleId: ruleId, clipKey: clipKey, token: token, clearIdleRequest: true)
   }
 
-  private func scheduleSustainedBuffer(loop: GeigerLoop, ruleId: String, clipKey: String, token: UUID) {
+  private func scheduleSustainedBuffer(
+    loop: GeigerLoop,
+    ruleId: String,
+    clipKey: String,
+    token: UUID,
+    clearIdleRequest: Bool
+  ) {
     guard let buffer = buffer(clipKey) else { return }
-    startIfNeeded()
+    startIfNeeded(clearIdleRequest: clearIdleRequest)
     let leased = loop.sustainedNode ?? leaseNode(format: buffer.format)
     let node = leased.node
     let gain = currentGain(ignoreSpeedScale: loop.ignoreSpeedScale)
@@ -1003,7 +1030,7 @@ internal final class AlertAudioPlayer {
           self.returnNode(leased)
           return
         }
-        self.scheduleSustainedBuffer(loop: loop, ruleId: ruleId, clipKey: clipKey, token: token)
+        self.scheduleSustainedBuffer(loop: loop, ruleId: ruleId, clipKey: clipKey, token: token, clearIdleRequest: false)
       }
     })
     node.play()
@@ -1038,7 +1065,7 @@ internal final class AlertAudioPlayer {
       idleRequested = false
       stopVoiceOnQueue()
       // intentional-suppression: a refused activation degrades to silence, never a crash
-      try? activateSession()
+      try? audioSessionPool.acquire(owner: self)
     }
     if DispatchQueue.getSpecific(key: Self.geigerQueueMarker) == ObjectIdentifier(self) {
       reactivate()
@@ -1078,7 +1105,7 @@ internal final class AlertAudioPlayer {
     } else {
       geigerQueue.sync { releaseOnQueue() }
     }
-    releaseAudioSession()
+    audioSessionPool.release(owner: self)
   }
 
   private func releaseOnQueue() {
@@ -1129,6 +1156,7 @@ internal final class AlertAudioPlayer {
     requestedAt: DispatchTime = .now(),
     ignoreSpeedScale: Bool = false,
     gainOverride: Float? = nil,
+    clearIdleRequest: Bool = true,
     onDone: PlaybackDone? = nil
   ) {
     guard !isReleased else {
@@ -1145,6 +1173,7 @@ internal final class AlertAudioPlayer {
       label: clipKey,
       requestedAt: requestedAt,
       gain: gainOverride ?? currentGain(ignoreSpeedScale: ignoreSpeedScale),
+      clearIdleRequest: clearIdleRequest,
       onDone: onDone
     )
   }
@@ -1155,13 +1184,14 @@ internal final class AlertAudioPlayer {
     label: String,
     requestedAt: DispatchTime,
     gain: Float? = nil,
+    clearIdleRequest: Bool = true,
     onDone: PlaybackDone? = nil
   ) -> LeasedNode? {
     guard !isReleased else {
       onDone?(.cancelled)
       return nil
     }
-    startIfNeeded()
+    startIfNeeded(clearIdleRequest: clearIdleRequest)
     let leased = leaseNode(format: buffer.format)
     let node = leased.node
     node.volume = max(0, min(1, gain ?? currentGain()))
