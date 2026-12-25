@@ -1,6 +1,7 @@
 #if DEBUG
 import Darwin
 import Foundation
+import os
 
 enum WatchSpikeClock {
   static let clockId: clockid_t = CLOCK_MONOTONIC_RAW
@@ -373,35 +374,97 @@ struct WatchSpikeExportSelection: Equatable {
 struct WatchSpikeRunStore {
   static let currentFilename = "watch-spike-last-run.json"
   static let previousFilename = "watch-spike-previous-run.json"
+  private static let log = Logger(subsystem: "app.vescape.core", category: "WatchSpikeRunStore")
+
+  private enum LoadOutcome {
+    case loaded(WatchSpikeRunSnapshot)
+    case missing
+    case failed(String)
+  }
 
   private let directory: URL?
   private(set) var savedRun: WatchSpikeRunSnapshot?
   private(set) var previousRun: WatchSpikeRunSnapshot?
   private(set) var activeSessionRunId: String?
+  private(set) var lastError: String?
+  private(set) var hasUnreadableSavedRun = false
+  private(set) var hasUnreadablePreviousRun = false
 
   var hasSessionRun: Bool { activeSessionRunId != nil }
 
-  init(directory: URL? = Self.defaultDirectory()) {
-    self.directory = directory
-    self.savedRun = Self.load(from: directory?.appendingPathComponent(Self.currentFilename))
-    self.previousRun = Self.load(from: directory?.appendingPathComponent(Self.previousFilename))
+  func isTrackingRun(_ runId: String?) -> Bool {
+    guard let activeId = activeSessionRunId, let runId else { return false }
+    return activeId == runId
   }
 
-  mutating func beginNewRun(_ snapshot: WatchSpikeRunSnapshot) {
+  init(directory: URL? = Self.defaultDirectory()) {
+    self.directory = directory
+    guard let directory else {
+      let message = "Save: storage directory unavailable"
+      Self.log.error("[WatchSpike] \(message, privacy: .public)")
+      self.lastError = message
+      return
+    }
+    switch Self.load(from: directory.appendingPathComponent(Self.currentFilename), label: "saved run") {
+    case .loaded(let snap):
+      self.savedRun = snap
+    case .missing:
+      self.savedRun = nil
+    case .failed(let message):
+      self.savedRun = nil
+      self.hasUnreadableSavedRun = true
+      self.lastError = message
+    }
+    switch Self.load(from: directory.appendingPathComponent(Self.previousFilename), label: "previous run") {
+    case .loaded(let snap):
+      self.previousRun = snap
+    case .missing:
+      self.previousRun = nil
+    case .failed(let message):
+      self.previousRun = nil
+      self.hasUnreadablePreviousRun = true
+      if self.lastError == nil {
+        self.lastError = message
+      }
+    }
+  }
+
+  @discardableResult
+  mutating func beginNewRun(_ snapshot: WatchSpikeRunSnapshot) -> Bool {
     if let existing = savedRun, existing.runId != snapshot.runId {
+      if let error = Self.write(existing, to: previousRunURL, action: "archive previous run") {
+        lastError = error
+        return false
+      }
       previousRun = existing
-      Self.write(existing, to: previousRunURL)
+      hasUnreadablePreviousRun = false
+      savedRun = nil
+    } else if hasUnreadableSavedRun, let currentURL = currentRunURL {
+      if let error = Self.quarantineUnreadableFile(at: currentURL, savedAtWallMs: snapshot.savedAtWallMs) {
+        lastError = error
+        return false
+      }
+      hasUnreadableSavedRun = false
     }
     activeSessionRunId = snapshot.runId
+    if let error = Self.write(snapshot, to: currentRunURL, action: "save run") {
+      lastError = error
+      return false
+    }
     savedRun = snapshot
-    Self.write(snapshot, to: currentRunURL)
+    lastError = nil
+    return true
   }
 
   @discardableResult
   mutating func persistActiveOrFinishedRun(_ snapshot: WatchSpikeRunSnapshot) -> Bool {
     guard let activeId = activeSessionRunId, snapshot.runId == activeId else { return false }
+    if let error = Self.write(snapshot, to: currentRunURL, action: "save run") {
+      lastError = error
+      return false
+    }
     savedRun = snapshot
-    Self.write(snapshot, to: currentRunURL)
+    lastError = nil
     return true
   }
 
@@ -417,7 +480,11 @@ struct WatchSpikeRunStore {
       wallClockMs: wallClockMs
     ) {
       savedRun = updated
-      Self.write(updated, to: currentRunURL)
+      if let error = Self.write(updated, to: currentRunURL, action: "save file status") {
+        lastError = error
+      } else {
+        lastError = nil
+      }
       return true
     }
     if let updated = previousRun?.applyingFileTransferFinished(
@@ -426,7 +493,11 @@ struct WatchSpikeRunStore {
       wallClockMs: wallClockMs
     ) {
       previousRun = updated
-      Self.write(updated, to: previousRunURL)
+      if let error = Self.write(updated, to: previousRunURL, action: "save previous file status") {
+        lastError = error
+      } else {
+        lastError = nil
+      }
       return true
     }
     return false
@@ -448,7 +519,11 @@ struct WatchSpikeRunStore {
       wallClockMs: wallClockMs
     ) {
       savedRun = updated
-      Self.write(updated, to: currentRunURL)
+      if let error = Self.write(updated, to: currentRunURL, action: "save file ack") {
+        lastError = error
+      } else {
+        lastError = nil
+      }
       return true
     }
     if let updated = previousRun?.applyingFileAck(
@@ -459,7 +534,11 @@ struct WatchSpikeRunStore {
       wallClockMs: wallClockMs
     ) {
       previousRun = updated
-      Self.write(updated, to: previousRunURL)
+      if let error = Self.write(updated, to: previousRunURL, action: "save previous file ack") {
+        lastError = error
+      } else {
+        lastError = nil
+      }
       return true
     }
     return false
@@ -493,22 +572,81 @@ struct WatchSpikeRunStore {
     FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
   }
 
-  private static func load(from url: URL?) -> WatchSpikeRunSnapshot? {
-    guard let url, let data = try? Data(contentsOf: url) else { return nil }
-    // intentional-suppression: unreadable or stale spike JSON is discarded on launch.
-    return try? JSONDecoder().decode(WatchSpikeRunSnapshot.self, from: data)
+  private static func load(from url: URL, label: String) -> LoadOutcome {
+    let data: Data
+    do {
+      data = try Data(contentsOf: url)
+    } catch {
+      if isMissingFileError(error) {
+        return .missing
+      }
+      let message = "Load \(label): \(error.localizedDescription)"
+      log.error("[WatchSpike] \(message, privacy: .public)")
+      return .failed(message)
+    }
+    do {
+      let snapshot = try JSONDecoder().decode(WatchSpikeRunSnapshot.self, from: data)
+      return .loaded(snapshot)
+    } catch {
+      let message = "Load \(label): \(error.localizedDescription)"
+      log.error("[WatchSpike] \(message, privacy: .public)")
+      return .failed(message)
+    }
   }
 
-  private static func write(_ snapshot: WatchSpikeRunSnapshot, to url: URL?) {
-    guard let url else { return }
+  private static func write(
+    _ snapshot: WatchSpikeRunSnapshot,
+    to url: URL?,
+    action: String
+  ) -> String? {
+    guard let url else {
+      let message = "Save: \(action) failed: storage directory unavailable"
+      log.error("[WatchSpike] \(message, privacy: .public)")
+      return message
+    }
     do {
       let dir = url.deletingLastPathComponent()
       try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
       let data = try JSONEncoder().encode(snapshot)
       try data.write(to: url, options: .atomic)
+      return nil
     } catch {
-      // intentional-suppression: debug spike persistence failure is non-fatal.
+      let message = "Save: \(action) failed: \(error.localizedDescription)"
+      log.error("[WatchSpike] \(message, privacy: .public)")
+      return message
     }
+  }
+
+  private static func quarantineUnreadableFile(at url: URL, savedAtWallMs: Int64) -> String? {
+    let dir = url.deletingLastPathComponent()
+    let backupName = "watch-spike-unreadable-run-\(savedAtWallMs)-\(UUID().uuidString.prefix(8)).json"
+    let backupURL = dir.appendingPathComponent(backupName)
+    do {
+      try FileManager.default.moveItem(at: url, to: backupURL)
+      log.warning("[WatchSpike] moved unreadable saved run to \(backupName, privacy: .public)")
+      return nil
+    } catch {
+      let message = "Save: preserve unreadable run failed: \(error.localizedDescription)"
+      log.error("[WatchSpike] \(message, privacy: .public)")
+      return message
+    }
+  }
+
+  private static func isMissingFileError(_ error: Error) -> Bool {
+    let nsError = error as NSError
+    if let underlying = nsError.userInfo[NSUnderlyingErrorKey] as? NSError,
+       underlying.domain == NSPOSIXErrorDomain
+    {
+      return underlying.code == Int(ENOENT)
+    }
+    if nsError.domain == NSPOSIXErrorDomain {
+      return nsError.code == Int(ENOENT)
+    }
+    if nsError.domain == NSCocoaErrorDomain {
+      return nsError.code == CocoaError.fileReadNoSuchFile.rawValue
+        || nsError.code == CocoaError.fileNoSuchFile.rawValue
+    }
+    return false
   }
 }
 

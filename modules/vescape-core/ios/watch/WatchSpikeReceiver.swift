@@ -122,25 +122,51 @@ enum WatchSpikeReceiver {
     record("watch_spike_summary_received", ["summary": summary])
 
     if let docs {
-      // intentional-suppression: creating debug summary directory is best-effort.
-      try? FileManager.default.createDirectory(at: docs, withIntermediateDirectories: true)
+      do {
+        try FileManager.default.createDirectory(at: docs, withIntermediateDirectories: true)
+      } catch {
+        log.warning(
+          "[WatchSpike] failed to create summary directory: \(error.localizedDescription, privacy: .public)"
+        )
+      }
       let textURL = docs.appendingPathComponent(summaryTextFilename)
-      // intentional-suppression: writing debug summary text is best-effort.
-      try? summary.write(to: textURL, atomically: true, encoding: .utf8)
+      do {
+        try summary.write(to: textURL, atomically: true, encoding: .utf8)
+      } catch {
+        log.warning(
+          "[WatchSpike] failed to write summary text: \(error.localizedDescription, privacy: .public)"
+        )
+      }
       let jsonURL = docs.appendingPathComponent(summaryJsonFilename)
       if let json {
-        // intentional-suppression: writing debug summary json is best-effort.
-        try? json.write(to: jsonURL, options: .atomic)
+        do {
+          try json.write(to: jsonURL, options: .atomic)
+        } catch {
+          log.warning(
+            "[WatchSpike] failed to write summary json: \(error.localizedDescription, privacy: .public)"
+          )
+        }
       } else {
-        // intentional-suppression: removing stale debug summary json is best-effort.
-        try? FileManager.default.removeItem(at: jsonURL)
+        do {
+          try FileManager.default.removeItem(at: jsonURL)
+        } catch {
+          if !isMissingFileError(error) {
+            log.warning(
+              "[WatchSpike] failed to remove stale summary json: \(error.localizedDescription, privacy: .public)"
+            )
+          }
+        }
       }
       if let incomingSentAt {
         let meta = StoredSummaryMeta(sentAtWallMs: incomingSentAt, summaryId: incomingId)
-        if let metaData = try? JSONEncoder().encode(meta) {
+        do {
+          let metaData = try JSONEncoder().encode(meta)
           let metaURL = docs.appendingPathComponent(summaryMetaFilename)
-          // intentional-suppression: writing debug summary meta is best-effort.
-          try? metaData.write(to: metaURL, options: .atomic)
+          try metaData.write(to: metaURL, options: .atomic)
+        } catch {
+          log.warning(
+            "[WatchSpike] failed to write summary meta: \(error.localizedDescription, privacy: .public)"
+          )
         }
       }
     }
@@ -151,26 +177,59 @@ enum WatchSpikeReceiver {
     if let explicit = (payload[WatchSpikeWire.summarySentAtWallMsKey] as? NSNumber)?.int64Value {
       return explicit
     }
-    if let json, let decoded = try? JSONDecoder().decode(WatchSpikeRunSnapshot.self, from: json) {
-      return decoded.savedAtWallMs
+    guard let json else { return nil }
+    do {
+      return try JSONDecoder().decode(WatchSpikeRunSnapshot.self, from: json).savedAtWallMs
+    } catch {
+      log.warning(
+        "[WatchSpike] failed to decode summary json for timestamp: \(error.localizedDescription, privacy: .public)"
+      )
+      return nil
     }
-    return nil
   }
 
   private static func readStoredMeta(in docs: URL) -> StoredSummaryMeta? {
     let metaURL = docs.appendingPathComponent(summaryMetaFilename)
-    if let data = try? Data(contentsOf: metaURL),
-       let meta = try? JSONDecoder().decode(StoredSummaryMeta.self, from: data)
-    {
-      return meta
+    do {
+      let data = try Data(contentsOf: metaURL)
+      return try JSONDecoder().decode(StoredSummaryMeta.self, from: data)
+    } catch {
+      if !isMissingFileError(error) {
+        log.warning(
+          "[WatchSpike] failed to read summary meta: \(error.localizedDescription, privacy: .public)"
+        )
+      }
     }
     let jsonURL = docs.appendingPathComponent(summaryJsonFilename)
-    if let data = try? Data(contentsOf: jsonURL),
-       let snap = try? JSONDecoder().decode(WatchSpikeRunSnapshot.self, from: data)
-    {
+    do {
+      let data = try Data(contentsOf: jsonURL)
+      let snap = try JSONDecoder().decode(WatchSpikeRunSnapshot.self, from: data)
       return StoredSummaryMeta(sentAtWallMs: snap.savedAtWallMs, summaryId: nil)
+    } catch {
+      if !isMissingFileError(error) {
+        log.warning(
+          "[WatchSpike] failed to read summary json: \(error.localizedDescription, privacy: .public)"
+        )
+      }
     }
     return nil
+  }
+
+  private static func isMissingFileError(_ error: Error) -> Bool {
+    let nsError = error as NSError
+    if let underlying = nsError.userInfo[NSUnderlyingErrorKey] as? NSError,
+       underlying.domain == NSPOSIXErrorDomain
+    {
+      return underlying.code == Int(ENOENT)
+    }
+    if nsError.domain == NSPOSIXErrorDomain {
+      return nsError.code == Int(ENOENT)
+    }
+    if nsError.domain == NSCocoaErrorDomain {
+      return nsError.code == CocoaError.fileReadNoSuchFile.rawValue
+        || nsError.code == CocoaError.fileNoSuchFile.rawValue
+    }
+    return false
   }
 }
 #endif

@@ -55,17 +55,33 @@ struct WatchSpikeScreen: View {
   @ViewBuilder
   private var primaryMetricsSection: some View {
     if harness.isRunning {
-      metricsSection(harness.snapshot, title: "Live Run", showSavedTime: false)
+      metricsSection(
+        harness.snapshot,
+        title: "Live Run",
+        showSavedTime: false,
+        storageError: harness.storageError
+      )
     } else if harness.hasSessionRun {
-      metricsSection(harness.snapshot, title: "Finished Run", showSavedTime: true)
+      metricsSection(
+        harness.snapshot,
+        title: "Finished Run",
+        showSavedTime: true,
+        storageError: harness.storageError
+      )
     } else if let saved = harness.lastSavedRun {
       metricsSection(
         saved,
         title: saved.isRunning ? "Recovered Run (Unfinished)" : "Last Saved Run",
-        showSavedTime: true
+        showSavedTime: true,
+        storageError: harness.storageError
       )
     } else {
-      metricsSection(harness.snapshot, title: "Live Status (Not Started)", showSavedTime: false)
+      metricsSection(
+        harness.snapshot,
+        title: "Live Status (Not Started)",
+        showSavedTime: false,
+        storageError: harness.storageError
+      )
     }
   }
 
@@ -156,7 +172,8 @@ struct WatchSpikeScreen: View {
   private func metricsSection(
     _ snap: WatchSpikeRunSnapshot,
     title: String,
-    showSavedTime: Bool
+    showSavedTime: Bool,
+    storageError: String? = nil
   ) -> some View {
     VStack(alignment: .leading, spacing: 2) {
       sectionHeader(title)
@@ -208,6 +225,12 @@ struct WatchSpikeScreen: View {
       )
       if let err = snap.lastError {
         Text("err: \(err)")
+          .font(WatchTypography.ui(size: 10))
+          .foregroundStyle(Palette.warning)
+          .fixedSize(horizontal: false, vertical: true)
+      }
+      if let storeErr = storageError, storeErr != snap.lastError {
+        Text("save err: \(storeErr)")
           .font(WatchTypography.ui(size: 10))
           .foregroundStyle(Palette.warning)
           .fixedSize(horizontal: false, vertical: true)

@@ -29,6 +29,7 @@ final class WatchSpikeHarness: NSObject, ObservableObject {
   @Published private(set) var lastSavedRun: WatchSpikeRunSnapshot?
   @Published private(set) var previousSavedRun: WatchSpikeRunSnapshot?
   @Published private(set) var hasSessionRun = false
+  @Published private(set) var storageError: String?
   @Published private(set) var isRunning = false
   @Published private(set) var isSendingFile = false
   @Published private(set) var summaryDeliveryNote: String?
@@ -54,7 +55,8 @@ final class WatchSpikeHarness: NSObject, ObservableObject {
       && (snapshot.controllerId != nil
         || snapshot.boardName != nil
         || snapshot.fileSizeBytes != nil
-        || snapshot.lastError != nil)
+        || snapshot.lastError != nil
+        || storageError != nil)
   }
 
   private var metrics = WatchSpikeMetrics()
@@ -85,6 +87,9 @@ final class WatchSpikeHarness: NSObject, ObservableObject {
     metrics.updateBattery(Self.currentBatteryPercent())
 
     syncPublishedRunStore()
+    if let storeError = runStore.lastError {
+      metrics.lastError = storeError
+    }
     bindBleCallbacks()
     bindWatchConnectivityCallbacks()
     refreshSnapshot()
@@ -102,7 +107,10 @@ final class WatchSpikeHarness: NSObject, ObservableObject {
     metrics.workoutState = "requesting permissions"
     metrics.startRun(nowMs: nowMs, batteryPercent: battery, bleAlreadyPolling: ble.isPolling)
     refreshSnapshot()
-    runStore.beginNewRun(snapshot)
+    if !runStore.beginNewRun(snapshot), let error = runStore.lastError {
+      metrics.lastError = error
+      refreshSnapshot()
+    }
     syncPublishedRunStore()
 
     startLocationTracking()
@@ -228,8 +236,10 @@ final class WatchSpikeHarness: NSObject, ObservableObject {
       WatchSpikeWire.summarySentAtWallMsKey: sentAtWallMs,
       WatchSpikeWire.summaryIdKey: summaryId,
     ]
-    if let json = try? JSONEncoder().encode(target) {
-      payload[WatchSpikeWire.summaryJsonKey] = json
+    do {
+      payload[WatchSpikeWire.summaryJsonKey] = try JSONEncoder().encode(target)
+    } catch {
+      Self.log.warning("[WatchSpike] failed to encode summary json: \(error.localizedDescription, privacy: .public)")
     }
     WCSession.default.transferUserInfo(payload)
     if WCSession.default.isReachable {
@@ -334,6 +344,10 @@ final class WatchSpikeHarness: NSObject, ObservableObject {
         errorMessage: errMsg,
         wallClockMs: WatchSpikeClock.wallClockMs()
       ) {
+        if let error = self.runStore.lastError {
+          self.metrics.lastError = error
+          self.refreshSnapshot()
+        }
         Self.log.notice(
           "[WatchSpike] late file ack applied to saved run id=\(transferId, privacy: .public) bytes=\(receivedBytes) matched=\(sizeMatched)"
         )
@@ -358,6 +372,10 @@ final class WatchSpikeHarness: NSObject, ObservableObject {
         errorMessage: error?.localizedDescription,
         wallClockMs: WatchSpikeClock.wallClockMs()
       ) {
+        if let error = self.runStore.lastError {
+          self.metrics.lastError = error
+          self.refreshSnapshot()
+        }
         self.syncPublishedRunStore()
       }
     }
@@ -501,7 +519,12 @@ final class WatchSpikeHarness: NSObject, ObservableObject {
   }
 
   private func persistCurrentRunIfActive() {
+    let isTracked = runStore.isTrackingRun(snapshot.runId)
     if runStore.persistActiveOrFinishedRun(snapshot) {
+      syncPublishedRunStore()
+    } else if isTracked, let error = runStore.lastError {
+      metrics.lastError = error
+      refreshSnapshot()
       syncPublishedRunStore()
     }
   }
@@ -510,6 +533,7 @@ final class WatchSpikeHarness: NSObject, ObservableObject {
     lastSavedRun = runStore.savedRun
     previousSavedRun = runStore.previousRun
     hasSessionRun = runStore.hasSessionRun
+    storageError = runStore.lastError
   }
 
   private static func currentBatteryPercent() -> Double? {
@@ -540,7 +564,13 @@ final class WatchSpikeHarness: NSObject, ObservableObject {
     }
     FileManager.default.createFile(atPath: url.path, contents: nil)
     let handle = try FileHandle(forWritingTo: url)
-    defer { try? handle.close() }
+    var closed = false
+    defer {
+      if !closed {
+        // intentional-suppression: best-effort handle cleanup after a write error before rethrowing.
+        try? handle.close()
+      }
+    }
     var remaining = sizeBytes
     while remaining > 0 {
       if remaining >= chunkSize {
@@ -551,6 +581,8 @@ final class WatchSpikeHarness: NSObject, ObservableObject {
         remaining = 0
       }
     }
+    try handle.close()
+    closed = true
   }
 
   private static func makeBeepWavData() -> Data {

@@ -385,6 +385,123 @@ final class WatchSpikeMetricsTests: XCTestCase {
     XCTAssertTrue(updatedText.contains("runId: run-old"))
   }
 
+  func testRunStoreReportsFailedSaveWithoutStoppingTrackingAndRecoversWhenWritable() throws {
+    let dir = try makeTempDir()
+    defer { try? FileManager.default.removeItem(at: dir) }
+
+    var store = WatchSpikeRunStore(directory: dir)
+    XCTAssertNil(store.lastError)
+
+    let currentURL = dir.appendingPathComponent(WatchSpikeRunStore.currentFilename)
+    try FileManager.default.createDirectory(at: currentURL, withIntermediateDirectories: true)
+
+    var metrics = WatchSpikeMetrics()
+    metrics.startRun(id: "run-fail", nowMs: 1_000, batteryPercent: 88, bleAlreadyPolling: true)
+    let initialSnap = metrics.snapshot(nowMs: 1_000, wallClockMs: 1_700_000_001_000)
+
+    XCTAssertFalse(store.beginNewRun(initialSnap))
+    XCTAssertNotNil(store.lastError)
+    XCTAssertTrue(store.hasSessionRun)
+    XCTAssertTrue(store.isTrackingRun("run-fail"))
+    XCTAssertNil(store.savedRun)
+
+    metrics.recordTelemetry(nowMs: 16_000)
+    let laterSnap = metrics.snapshot(nowMs: 16_000, wallClockMs: 1_700_000_016_000)
+    XCTAssertFalse(store.persistActiveOrFinishedRun(laterSnap))
+    XCTAssertNotNil(store.lastError)
+    XCTAssertNil(store.savedRun)
+
+    try FileManager.default.removeItem(at: currentURL)
+    XCTAssertTrue(store.persistActiveOrFinishedRun(laterSnap))
+    XCTAssertNil(store.lastError)
+    XCTAssertEqual(store.savedRun, laterSnap)
+
+    let reloaded = WatchSpikeRunStore(directory: dir)
+    XCTAssertEqual(reloaded.savedRun, laterSnap)
+    XCTAssertNil(reloaded.lastError)
+
+    var nilDirStore = WatchSpikeRunStore(directory: nil)
+    XCTAssertNotNil(nilDirStore.lastError)
+    XCTAssertFalse(nilDirStore.beginNewRun(initialSnap))
+    XCTAssertNotNil(nilDirStore.lastError)
+  }
+
+  func testRunStorePreservesPreviousRunWhenArchivingFailsOnNewRun() throws {
+    let dir = try makeTempDir()
+    defer { try? FileManager.default.removeItem(at: dir) }
+
+    var m1 = WatchSpikeMetrics()
+    m1.startRun(id: "run-1", nowMs: 1_000, batteryPercent: 90, bleAlreadyPolling: true)
+    m1.stopRun(nowMs: 3_601_000, batteryPercent: 65)
+    let run1 = m1.snapshot(nowMs: 3_601_000, wallClockMs: 1_700_003_600_000)
+
+    var firstStore = WatchSpikeRunStore(directory: dir)
+    XCTAssertTrue(firstStore.beginNewRun(run1))
+
+    let previousURL = dir.appendingPathComponent(WatchSpikeRunStore.previousFilename)
+    try FileManager.default.createDirectory(at: previousURL, withIntermediateDirectories: true)
+
+    var nextStore = WatchSpikeRunStore(directory: dir)
+    XCTAssertEqual(nextStore.savedRun, run1)
+    XCTAssertTrue(nextStore.hasUnreadablePreviousRun)
+    XCTAssertNotNil(nextStore.lastError)
+
+    var m2 = WatchSpikeMetrics()
+    m2.startRun(id: "run-2", nowMs: 5_000, batteryPercent: 65, bleAlreadyPolling: false)
+    let run2 = m2.snapshot(nowMs: 5_000, wallClockMs: 1_700_005_000_000)
+
+    XCTAssertFalse(nextStore.beginNewRun(run2))
+    XCTAssertNotNil(nextStore.lastError)
+    XCTAssertEqual(nextStore.savedRun, run1)
+    XCTAssertNil(nextStore.previousRun)
+    XCTAssertFalse(nextStore.isTrackingRun("run-2"))
+    XCTAssertFalse(nextStore.persistActiveOrFinishedRun(run2))
+
+    let reloaded = WatchSpikeRunStore(directory: dir)
+    XCTAssertEqual(reloaded.savedRun, run1)
+  }
+
+  func testRunStoreDoesNotTreatUnreadableSavedFileAsNoSavedRun() throws {
+    let dir = try makeTempDir()
+    defer { try? FileManager.default.removeItem(at: dir) }
+
+    let corruptPayload = Data("{corrupt json".utf8)
+    let currentURL = dir.appendingPathComponent(WatchSpikeRunStore.currentFilename)
+    try corruptPayload.write(to: currentURL, options: .atomic)
+
+    var store = WatchSpikeRunStore(directory: dir)
+    XCTAssertNil(store.savedRun)
+    XCTAssertTrue(store.hasUnreadableSavedRun)
+    XCTAssertNotNil(store.lastError)
+
+    var m2 = WatchSpikeMetrics()
+    m2.startRun(id: "run-after-corrupt", nowMs: 2_000, batteryPercent: 80, bleAlreadyPolling: false)
+    let run2 = m2.snapshot(nowMs: 2_000, wallClockMs: 1_700_000_002_000)
+
+    XCTAssertTrue(store.beginNewRun(run2))
+    XCTAssertFalse(store.hasUnreadableSavedRun)
+    XCTAssertNil(store.lastError)
+    XCTAssertEqual(store.savedRun, run2)
+
+    let contents = try FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)
+    let backup = contents.first { $0.lastPathComponent.hasPrefix("watch-spike-unreadable-run-") }
+    XCTAssertNotNil(backup)
+    if let backup {
+      XCTAssertEqual(try Data(contentsOf: backup), corruptPayload)
+    }
+
+    let unreadableDir = try makeTempDir()
+    defer { try? FileManager.default.removeItem(at: unreadableDir) }
+    try FileManager.default.createDirectory(
+      at: unreadableDir.appendingPathComponent(WatchSpikeRunStore.currentFilename),
+      withIntermediateDirectories: true
+    )
+    let failedReadStore = WatchSpikeRunStore(directory: unreadableDir)
+    XCTAssertNil(failedReadStore.savedRun)
+    XCTAssertTrue(failedReadStore.hasUnreadableSavedRun)
+    XCTAssertNotNil(failedReadStore.lastError)
+  }
+
   private func makeTempDir() throws -> URL {
     let dir = FileManager.default.temporaryDirectory
       .appendingPathComponent("watch-spike-tests-\(UUID().uuidString)", isDirectory: true)
