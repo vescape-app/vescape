@@ -6,6 +6,8 @@ on:
     paths:
       - 'modules/vescape-core/**'
       - 'scripts/smoke-core.ts'
+      - 'scripts/lib/smokeCore.ts'
+      - 'scripts/lib/smokeDevice.ts'
       - 'scripts/lib/metroInspector.ts'
       - 'scripts/lib/e2eSession.ts'
       - 'scripts/virtual-board/**'
@@ -19,6 +21,8 @@ on:
     paths:
       - 'modules/vescape-core/**'
       - 'scripts/smoke-core.ts'
+      - 'scripts/lib/smokeCore.ts'
+      - 'scripts/lib/smokeDevice.ts'
       - 'scripts/lib/metroInspector.ts'
       - 'scripts/lib/e2eSession.ts'
       - 'scripts/virtual-board/**'
@@ -43,7 +47,7 @@ jobs:
   smoke-core-android:
     name: Android / smoke:core
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 45
     env:
       EXPO_PUBLIC_SERVER_URL: https://api.vescape.app
       EXPO_PUBLIC_MAPBOX_ACCESS_TOKEN: ${{ secrets.EXPO_PUBLIC_MAPBOX_ACCESS_TOKEN }}
@@ -151,7 +155,7 @@ jobs:
           EOF
           chmod +x /tmp/run-smoke-core.sh
       - name: Run smoke:core on Android emulator
-        timeout-minutes: 30
+        timeout-minutes: 15
         uses: reactivecircus/android-emulator-runner@v2
         env:
           SMOKE_CASE: ${{ inputs.case }}

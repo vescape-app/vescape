@@ -11,15 +11,17 @@ and preview videos share the fixture setup but are not tests; see
 | Screens over restored data and live telemetry: alerts, map, History, profile | `bun run e2e --suite smoke --flow 03-history`        | Release + fixtures   |
 | Board setup, connect, board editing, seeded History, Places                  | `bun run e2e --flow connect-board`                   | Debug + Virtual Hub  |
 | Reusable components and drawers                                              | `bun run e2e --suite ui --flow edge-drawer-controls` | Debug                |
+| Launch, stop, restore, notification, Auto start and map restart              | `bun run e2e --suite connect --flow auto-start`      | Debug + Virtual Hub  |
 | Watch telemetry                                                              | `bun run e2e --suite watch`                          | Debug, phone + Wear  |
 | Public Ride, Rider Signals, Ride Hazards                                     | `bun run e2e --suite public-ride`                    | Debug, phone + Wear  |
 | Cloud Sync                                                                   | `bun run e2e --suite sync`                           | Debug + local server |
 | Native bridge against Virtual Hub, no Maestro                                | `bun run smoke:core`                                 | Debug                |
-| Only launch, stop, probe, restore, notification, Auto start and map restart  | `bun run smoke:connect`                              | Debug                |
 | Shared phone flows on iOS                                                    | `bun run e2e --platform ios --device 'iPhone 17'`    | Debug                |
+| Connect lifecycle cases on iOS (includes `resume-after-kill`)                | `bun run e2e --platform ios --suite connect`         | Debug + Virtual Hub  |
 
 - Run one flow, not a suite, while iterating. Leave out `--flow` for the whole suite; `--all` runs all
-  six Android suites one after another, because each installs its own build on the same phone.
+  seven Android suites one after another, because each installs its own build on the same phone.
+  Pass `--list` with `--suite smoke|phone|ui|connect` to list the cases in that suite.
 - Without a terminal nothing can prompt: pass `--suite`, `--device <AVD or serial>` and, for the watch
   suites, `--watch <Wear AVD>`. `bun run e2e --help` lists the rest.
 - Every run resets the selected app's data. A lock rejects a second `bun run e2e` in this workspace.
@@ -133,6 +135,14 @@ values, so changing them needs a rebuild. Check adaptive colour changes in both 
 The drawer flows compare screenshots taken within the same run, so they catch changes in height,
 position and opacity, but not animation smoothness or a wrong first frame.
 
+### Connect
+
+In-app Virtual Hub and native bridge lifecycle cases (`scripts/lib/connectCases.ts`) run through
+Metro inspector without Maestro: launch auto-connect, manual disconnect gate, hidden app waiting,
+stop while loading, replay stop, iOS restore after kill, Android notification actions, companion
+Auto start, exit restart window, and map camera stability across restarts. Use `--suite connect
+--list` (with optional `--platform ios`) to list cases and `--flow <name>` to run one.
+
 ### Watch and Public Ride
 
 Both need a paired phone + Wear emulator with Google Play; see
@@ -163,8 +173,10 @@ surviving ride deletion, Board deletion, Local DB Restore and switching Accounts
 
 ### iOS
 
-`--platform ios` runs the shared phone flows on a simulator. `e2e:run` works there with the simulator
-UDID and `EXPO_PUBLIC_VESCAPE_APP_VARIANT=development`.
+`--platform ios` runs the shared phone suite on a simulator by default, `--platform ios --suite
+connect` runs the iOS connect lifecycle cases (including `resume-after-kill`), and `--platform ios
+--all` runs both. `e2e:run` works there with the simulator UDID and
+`EXPO_PUBLIC_VESCAPE_APP_VARIANT=development`.
 
 ## Smoke in CI
 

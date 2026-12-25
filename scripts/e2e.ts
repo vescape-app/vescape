@@ -1,10 +1,12 @@
 import { existsSync } from 'fs'
 import { resolve } from 'path'
-import { acquireE2eLock } from './lib/e2eLock.ts'
+import { CONNECT_CASES, listConnectCases } from './lib/connectCases.ts'
 import { e2eDevices } from './lib/e2eDevices.ts'
 import { listSuiteFlows, resolvePhoneFlow } from './lib/e2eFlows.ts'
+import { acquireE2eLock } from './lib/e2eLock.ts'
 import { hostOnlySessionIO, withE2eSession } from './lib/e2eSession.ts'
 import {
+  iosWorkflowCommand,
   readE2eArgs,
   runWorkflowPlan,
   workflowCommand,
@@ -13,6 +15,7 @@ import {
 } from './lib/e2eWorkflows.ts'
 import { maestroCommand, MAESTRO_VERSION } from './lib/maestro.ts'
 import { select } from './lib/select.ts'
+import { selectCases } from './lib/smokeCore.ts'
 import { checkSyncServerCheckout, syncE2eServerRoot } from './lib/syncE2e.ts'
 
 async function ensureMaestro() {
@@ -34,11 +37,26 @@ async function ensureMaestro() {
 async function main() {
   const args = readE2eArgs(Bun.argv.slice(2))
   if (args.help || args.list) {
-    console.log(`bun run e2e [--platform android|ios] [--suite all|smoke|phone|ui|watch|public-ride|sync] [--device <phone name|serial>] [--watch <Wear AVD>] [--flow <name>]
+    if (args.list && !args.help && args.suite === 'connect') {
+      for (const item of listConnectCases(args.platform)) {
+        console.log(`${item.name.padEnd(24)} ${item.description}`)
+      }
+      return
+    }
+    if (
+      args.list &&
+      !args.help &&
+      (args.suite === 'smoke' || args.suite === 'phone' || args.suite === 'ui')
+    ) {
+      for (const flow of listSuiteFlows(args.suite)) console.log(flow)
+      return
+    }
+    console.log(`bun run e2e [--platform android|ios] [--suite all|smoke|phone|ui|connect|watch|public-ride|sync] [--device <phone name|serial>] [--watch <Wear AVD>] [--flow <name>]
 
 Android runs all suites by default. In a terminal, press Enter for all or choose one suite.
-iOS runs the shared phone suite on a simulator.
---flow selects one phone, ui, or smoke flow.
+iOS supports the phone and connect suites on a simulator (phone by default, both with --all).
+--flow selects one phone, ui, smoke, or connect case.
+--list lists suites, or cases/flows when paired with --suite smoke|phone|ui|connect.
 --all bypasses the workflow menu. Explicit --suite also bypasses it.
 Devices are selected before builds. Watch suites need paired Google Play phone/Wear emulators.
 Public Ride E2E needs ../vescape-server with dependencies, or PUBLIC_RIDE_SERVER_DIR.
@@ -49,7 +67,7 @@ Postgres (SYNC_E2E_DATABASE_URL, default postgres://localhost:5432/vescape_sync_
       console.log(`  ${workflow.id}: ${workflow.label}, ${workflow.hint}`)
     return
   }
-  if (args.platform === 'ios' && (args.suite === null || args.suite === 'all')) args.suite = 'phone'
+  if (args.platform === 'ios' && args.suite === null) args.suite = 'phone'
   let suite =
     args.suite ??
     (process.stdin.isTTY
@@ -57,7 +75,7 @@ Postgres (SYNC_E2E_DATABASE_URL, default postgres://localhost:5432/vescape_sync_
           {
             label: 'All tests',
             value: 'all' as const,
-            hint: 'smoke → phone → ui → watch telemetry → Public Ride → Cloud Sync',
+            hint: 'smoke → phone → ui → connect → watch telemetry → Public Ride → Cloud Sync',
           },
           ...WORKFLOWS.map((workflow) => ({
             label: workflow.label,
@@ -72,32 +90,41 @@ Postgres (SYNC_E2E_DATABASE_URL, default postgres://localhost:5432/vescape_sync_
       const flows = listSuiteFlows('smoke')
       if (!flows.includes(args.flow))
         throw new Error(`Unknown smoke flow "${args.flow}". Available: ${flows.join(', ')}`)
+    } else if (suite === 'connect') {
+      selectCases(CONNECT_CASES, [args.flow], args.platform)
     } else if (suite === 'phone' || suite === 'ui') {
       const explicitSuite = Bun.argv.includes('--suite')
       suite = resolvePhoneFlow(args.flow, suite, explicitSuite).suite
     }
   }
-  const plan = workflowPlan(suite)
+  const plan = workflowPlan(suite, args.platform)
   const release = acquireE2eLock()
   try {
-    if (plan.some((item) => item !== 'watch')) await ensureMaestro()
+    if (plan.some((item) => item !== 'watch' && item !== 'connect')) await ensureMaestro()
     if (args.platform === 'ios') {
-      if (suite !== 'phone' || args.watch)
-        throw new Error('iOS E2E supports the shared phone suite on an iOS simulator')
-      await withE2eSession(
-        (session) =>
-          session.run([
-            'bun',
-            'run',
-            'scripts/phone-e2e.ts',
-            '--platform',
-            'ios',
-            ...(args.device ? ['--device', args.device] : []),
-            ...(args.flow ? ['--flow', args.flow] : []),
-          ]),
-        { ...process.env, EXPO_PUBLIC_VESCAPE_APP_VARIANT: 'development' },
-        hostOnlySessionIO,
-      )
+      if (args.watch) throw new Error('iOS E2E does not support --watch')
+      const results: string[] = []
+      try {
+        await withE2eSession(
+          (session) =>
+            runWorkflowPlan(
+              plan,
+              async (workflow) => {
+                console.log(`\n=== ${WORKFLOWS.find((item) => item.id === workflow)!.label} ===`)
+                await session.run(
+                  iosWorkflowCommand(workflow as 'phone' | 'connect', args.device, args.flow),
+                  90 * 60_000,
+                )
+              },
+              (workflow, status) => results.push(`${workflow}: ${status}`),
+              session.abort.signal,
+            ),
+          { ...process.env, EXPO_PUBLIC_VESCAPE_APP_VARIANT: 'development' },
+          hostOnlySessionIO,
+        )
+      } finally {
+        if (plan.length > 1) console.log(`\nE2E results\n${results.join('\n')}`)
+      }
       return
     }
     if (plan.includes('public-ride')) {
