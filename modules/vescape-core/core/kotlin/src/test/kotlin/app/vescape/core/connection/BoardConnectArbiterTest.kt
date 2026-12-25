@@ -57,6 +57,7 @@ class BoardConnectArbiterTest {
         manualDisconnect = facts.optBoolean("manualDisconnect", false),
         restartWindow = facts.optBoolean("restartWindow", false),
         canScan = facts.optBoolean("canScan", true),
+        heldByWatch = facts.optBoolean("heldByWatch", false),
       )
     }
     return when (val type = json.getString("type")) {
@@ -66,7 +67,9 @@ class BoardConnectArbiterTest {
       "loadFailed" -> BoardConnectEvent.LoadFailed(token(), BoardConnectError(json.getString("code"), "Load failed"))
       "boardNearby" -> BoardConnectEvent.BoardNearby(token())
       "sessionConnected" -> BoardConnectEvent.SessionConnected(token())
+      "sessionLinkLost" -> BoardConnectEvent.SessionLinkLost(token(), json.getBoolean("held"))
       "sessionEnded" -> BoardConnectEvent.SessionEnded(token())
+      "watchHold" -> BoardConnectEvent.WatchHoldChanged(json.getString("board"), json.getBoolean("held"))
       "stop" -> BoardConnectEvent.Stop(json.getBoolean("byRider"))
       "linking" -> BoardConnectEvent.LinkingChanged(json.getBoolean("active"))
       "linkSession" -> BoardConnectEvent.StartLinkSession(token())
@@ -82,7 +85,8 @@ class BoardConnectArbiterTest {
     BoardConnectState.Linking -> "linking"
     is BoardConnectState.Waiting -> "waiting ${state.token} ${state.boardId}"
     is BoardConnectState.Session ->
-      "session ${state.token} ${state.origin.wire} ${state.boardId}" + (if (state.connected) " connected" else "")
+      "session ${state.token} ${state.origin.wire} ${state.boardId}" + (if (state.connected) " connected" else "") +
+        (if (state.linkLost) " lost" else "")
     is BoardConnectState.Resolving ->
       "resolving ${state.token} ${state.origin.wire} ${state.boardId ?: "?"}" +
         (state.replacing?.let { " over ${it.token}" } ?: "") +

@@ -229,6 +229,7 @@ class VescapeCoreModule : VescapeModuleBase() {
     }
 
     AsyncFunction("selectBoard") Coroutine { boardId: String -> selectBoard(boardId) }
+    AsyncFunction("takeOverFromWatch") { boardId: String -> BoardConnects.get(appCtx).takeOverFromWatch(boardId) }
     AsyncFunction("stopBoard") Coroutine { ->
       val stopped = CompletableDeferred<Unit>()
       BoardConnects.get(appCtx).stop(byRider = true) { stopped.complete(Unit) }
@@ -400,26 +401,10 @@ class VescapeCoreModule : VescapeModuleBase() {
    */
   private suspend fun selectBoard(boardId: String) {
     val begun = CompletableDeferred<Unit>()
-    val connects = BoardConnects.get(appCtx)
-    var ticket = 0L
-    connects.start(
-      BoardStartRequest(
-        BoardConnectOrigin.Rider,
-        boardId,
-        onLoading = { ticket = connects.selection.nextTicket() },
-        load = {
-          withStorageWrite("setting_save", message = "Could not select Board") {
-            connects.selection.store(ticket, boardId)
-          }
-          WatchLastBatteryPusher.push(appCtx)
-          WatchStandaloneConfigPusher.push(appCtx)
-          CompanionPresence.refreshForSelectedBoard(appCtx)
-          buildSessionConfig(appCtx, boardId, BoardSessionLaunch.requestedDebugRecordingEnabled)
-        },
-        onBegun = { begun.complete(Unit) },
-        onRejected = { code, message -> begun.completeExceptionally(CodedException(code, message, null)) },
-        onError = { _, message -> emitIfObserved("onError", mapOf("message" to message)) },
-      ),
+    BoardConnects.get(appCtx).selectAndConnect(
+      boardId,
+      onBegun = { begun.complete(Unit) },
+      onRejected = { error -> begun.completeExceptionally(CodedException(error.code, error.message, null)) },
     )
     begun.await()
   }

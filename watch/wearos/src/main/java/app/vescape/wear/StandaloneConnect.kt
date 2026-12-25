@@ -26,12 +26,13 @@ internal data class StandaloneConnectFacts(
     val radio: StandaloneRadio,
     val boards: List<StandaloneBoard>,
     val seenAtMs: Map<String, Long>,
+    val handingOver: Boolean = false,
 ) {
     private val quietSinceMs = maxOf(watchingSinceMs, lastPhoneFrameAtMs ?: watchingSinceMs)
     val phoneSilent: Boolean get() = nowMs - quietSinceMs >= PHONE_SILENT_MS
     val connectable: List<StandaloneBoard> get() = boards.filter { bleAddress(it.bleId) != null }
     val scanAddresses: Set<String>
-        get() = if (riding || !phoneSilent || radio != StandaloneRadio.READY) emptySet()
+        get() = if (riding || handingOver || !phoneSilent || radio != StandaloneRadio.READY) emptySet()
         else connectable.mapNotNullTo(mutableSetOf()) { bleAddress(it.bleId) }
 }
 
@@ -39,7 +40,7 @@ internal data class StandaloneConnectFacts(
  * TODO(watchOS parity): the watchOS Connect rule arrives with its standalone host (#839).
  */
 internal fun standaloneOffer(facts: StandaloneConnectFacts): StandaloneOffer {
-    if (facts.riding || !facts.phoneSilent || facts.connectable.isEmpty()) return StandaloneOffer.Hidden
+    if (facts.riding || facts.handingOver || !facts.phoneSilent || facts.connectable.isEmpty()) return StandaloneOffer.Hidden
     if (facts.radio != StandaloneRadio.READY) return StandaloneOffer.Blocked(facts.radio)
     val nearby = facts.connectable.filter { board ->
         val seenAtMs = facts.seenAtMs[bleAddress(board.bleId)] ?: return@filter false

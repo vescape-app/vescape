@@ -1,5 +1,7 @@
 package app.vescape.core.recording
 
+import app.vescape.core.standalone.StandaloneRecordingIntent
+
 /**
  * @parity /modules/vescape-core/core/swift/recording/RideRecordingGate.swift `RecordingSpan`
  */
@@ -18,13 +20,21 @@ class RideRecordingGate {
     private var boardReadySeen = false
     private var connectionLostMarkerAtMs: Long? = null
 
-    fun beginBoardSession(boardId: String?, startRequested: Boolean): Boolean {
+    fun beginBoardSession(
+        boardId: String?,
+        startRequested: Boolean,
+        recordingIntent: StandaloneRecordingIntent = StandaloneRecordingIntent.DEFAULT,
+    ): Boolean {
         val keepRecording = isRecording && this.boardId == boardId
-        explicitlyStopped = false
+        explicitlyStopped = recordingIntent == StandaloneRecordingIntent.STOPPED
         boardReadySeen = false
         connectionLostMarkerAtMs = null
         clear()
-        return startRequested || keepRecording
+        return when (recordingIntent) {
+            StandaloneRecordingIntent.CONTINUE -> true
+            StandaloneRecordingIntent.STOPPED -> false
+            StandaloneRecordingIntent.DEFAULT -> startRequested || keepRecording
+        }
     }
 
     fun boardReady(autoRecording: Boolean): Boolean {

@@ -57,6 +57,7 @@ internal final class VescGattClient: NSObject, SessionTransport, ReconnectScanni
   }()
   private var restoredPeripherals: [CBPeripheral] = []
   private var pendingRestoreAdoptId: UUID?
+  private var pendingRestoredRelease = false
 
   private var peripheral: VescPeripheral?
   private var txChar: CBCharacteristic?
@@ -182,6 +183,18 @@ internal final class VescGattClient: NSObject, SessionTransport, ReconnectScanni
     }
     resumeAdopted(restored)
     return true
+  }
+
+  func releaseRestored() {
+    guard central.state == .poweredOn else {
+      pendingRestoredRelease = true
+      return
+    }
+    pendingRestoredRelease = false
+    for restored in restoredPeripherals where restored.identifier != peripheral?.identifier {
+      central.cancelPeripheralConnection(restored)
+    }
+    restoredPeripherals = []
   }
 
   private func resumeAdopted(_ peripheral: VescPeripheral) {
@@ -323,6 +336,7 @@ extension VescGattClient: CBCentralManagerDelegate {
     reportDiscoveryScanBlocked(state)
     switch state {
     case .poweredOn:
+      if pendingRestoredRelease { releaseRestored() }
       if pendingDiscoveryScan {
         pendingDiscoveryScan = false
         beginScan()

@@ -113,6 +113,7 @@ beforeEach(() => {
     gps: { phase: 'active', mode: 'map', latestFix: null, recentLocations: [], error: null },
     scan: { phase: 'idle', devices: [], error: null },
     reach: { boardIds: [], switchBoardId: null },
+    watchSession: null,
     recording: { enabled: false, paused: false, activeBoardId: null, startedAt: null },
   }
   stopSync = startLiveStateSync()
@@ -282,6 +283,24 @@ test('a JS reload shows the Boards already in reach, and equal states keep the s
   expect(useBleStore.getState().reach).toBe(reach)
   onLiveState({ ...state, reach: { boardIds: [], switchBoardId: null } })
   expect(useBleStore.getState().reach.boardIds).toEqual([])
+})
+
+test('a watch session is shown after a JS reload and equal states keep the same value', () => {
+  const held = {
+    boardId: 'board-1',
+    state: 'connected',
+    recording: true,
+    takingOver: false,
+  } as const
+  state.watchSession = { ...held }
+  stopSync = startLiveStateSync()
+  const { watchSession } = useBleStore.getState()
+  expect(watchSession).toEqual(held)
+
+  onLiveState({ ...state, watchSession: { ...held } })
+  expect(useBleStore.getState().watchSession).toBe(watchSession)
+  onLiveState({ ...state, watchSession: null })
+  expect(useBleStore.getState().watchSession).toBeNull()
 })
 
 test('connect selects and connects in one native call and reports a refusal', async () => {

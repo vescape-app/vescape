@@ -133,6 +133,29 @@ public final class VescFaultOccurrenceTracker {
     onChange?(boardId, faults)
   }
 
+  /// @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/faults/VescFaultOccurrenceTracker.kt `adopt`
+  public func adopt(_ occurrence: VescFaultOccurrence) {
+    guard collectionEnabled else { return }
+    let boardId = occurrence.boardId
+    guard hydrate(boardId) else { return }
+    let current = lock.withLock { active[boardId] }
+    do {
+      if var current, current.id != occurrence.id {
+        current.clearedAtMs = current.lastObservedAtMs
+        guard try store.upsert(current) else { return }
+      }
+      guard try store.upsert(occurrence) else { return }
+    } catch { onWriteError?("vesc_fault_adopt", error); return }
+    lock.withLock {
+      refreshGeneration += 1
+      active.removeValue(forKey: boardId)
+      hydrated.remove(boardId)
+    }
+    guard hydrate(boardId) else { return }
+    do { try emit(boardId) }
+    catch { onReadError?("vesc_fault_reload_after_adopt", error) }
+  }
+
   /// @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/faults/VescFaultOccurrenceTracker.kt `openFaultId`
   public func openFaultId(boardId: String) -> String? {
     collectionEnabled ? lock.withLock { opening[boardId] ?? active[boardId]?.id } : nil

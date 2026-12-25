@@ -34,24 +34,30 @@ class WatchStandaloneWearListenerService : WearableListenerService() {
     @WorkerThread
     override fun onMessageReceived(event: MessageEvent) {
         when (event.path) {
-            StandaloneWirePaths.BATCH_ACK_PATH -> {
-                val ack = try {
-                    StandaloneMessageCodec.decodeBatchAck(event.data)
-                } catch (error: StandaloneWireException) {
-                    WatchDiagnostics.post { recordStandalone("invalid batch ack: ${error.message}", warn = true) }
-                    return
-                }
-                StandaloneSyncRuntime.onBatchAck(applicationContext, ack)
+            StandaloneWirePaths.BATCH_ACK_PATH -> decoded("batch ack", { StandaloneMessageCodec.decodeBatchAck(event.data) }) {
+                StandaloneSyncRuntime.onBatchAck(applicationContext, it)
             }
-            StandaloneWirePaths.CLOCK_PONG_PATH -> {
-                val pong = try {
-                    StandaloneMessageCodec.decodeClockPong(event.data)
-                } catch (error: StandaloneWireException) {
-                    WatchDiagnostics.post { recordStandalone("invalid clock pong: ${error.message}", warn = true) }
-                    return
-                }
-                StandaloneSyncRuntime.onClockPong(applicationContext, pong)
+            StandaloneWirePaths.CLOCK_PONG_PATH -> decoded("clock pong", { StandaloneMessageCodec.decodeClockPong(event.data) }) {
+                StandaloneSyncRuntime.onClockPong(applicationContext, it)
             }
+            StandaloneWirePaths.SESSION_PATH -> StandaloneHandoverRuntime.onStatusRequest(applicationContext)
+            StandaloneWirePaths.YIELD_PATH -> decoded("yield", { StandaloneMessageCodec.decodeYieldRequest(event.data) }) {
+                StandaloneHandoverRuntime.onYieldRequest(applicationContext, event.sourceNodeId, it)
+            }
+            StandaloneWirePaths.TAKEOVER_COMPLETE_PATH ->
+                decoded("takeover complete", { StandaloneMessageCodec.decodeTakeoverComplete(event.data) }) {
+                    StandaloneHandoverRuntime.onTakeoverComplete(applicationContext, it)
+                }
         }
+    }
+
+    private fun <T> decoded(message: String, decode: () -> T, handle: (T) -> Unit) {
+        val value = try {
+            decode()
+        } catch (error: StandaloneWireException) {
+            WatchDiagnostics.post { recordStandalone("invalid $message: ${error.message}", warn = true) }
+            return
+        }
+        handle(value)
     }
 }

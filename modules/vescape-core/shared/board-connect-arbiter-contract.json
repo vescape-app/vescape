@@ -2860,6 +2860,597 @@
           "effects": ["reject 2 LOAD", "tryLaunch"]
         }
       ]
+    },
+    {
+      "name": "launch is refused while the watch holds the Board",
+      "steps": [
+        {
+          "event": {
+            "type": "start",
+            "token": 1,
+            "origin": "launch",
+            "board": "A",
+            "facts": { "heldByWatch": true }
+          },
+          "state": "idle",
+          "effects": ["reject 1 CONNECT_NOT_ALLOWED", "nothingToDo"]
+        }
+      ]
+    },
+    {
+      "name": "autoStart is refused while the watch holds the Board",
+      "steps": [
+        {
+          "event": {
+            "type": "start",
+            "token": 1,
+            "origin": "autoStart",
+            "board": "A",
+            "facts": { "heldByWatch": true }
+          },
+          "state": "idle",
+          "effects": ["reject 1 CONNECT_NOT_ALLOWED", "nothingToDo"]
+        }
+      ]
+    },
+    {
+      "name": "restore is refused while the watch holds the Board",
+      "steps": [
+        {
+          "event": {
+            "type": "start",
+            "token": 1,
+            "origin": "restore",
+            "board": "A",
+            "facts": { "heldByWatch": true }
+          },
+          "state": "idle",
+          "effects": ["reject 1 CONNECT_NOT_ALLOWED", "nothingToDo"]
+        }
+      ]
+    },
+    {
+      "name": "rider connects while the watch holds the Board",
+      "steps": [
+        {
+          "event": {
+            "type": "start",
+            "token": 1,
+            "origin": "rider",
+            "board": "A",
+            "facts": { "heldByWatch": true }
+          },
+          "state": "resolving 1 rider A",
+          "effects": ["load 1 rider"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A", "facts": { "heldByWatch": true } },
+          "state": "session 1 rider A",
+          "effects": ["clear", "begin 1 rider A"]
+        },
+        {
+          "event": { "type": "watchHold", "board": "A", "held": true },
+          "state": "session 1 rider A",
+          "effects": []
+        }
+      ]
+    },
+    {
+      "name": "notification connects while the watch holds the Board",
+      "steps": [
+        {
+          "event": {
+            "type": "start",
+            "token": 1,
+            "origin": "notification",
+            "board": "A",
+            "facts": { "heldByWatch": true }
+          },
+          "state": "resolving 1 notification A",
+          "effects": ["load 1 notification"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A", "facts": { "heldByWatch": true } },
+          "state": "session 1 notification A",
+          "effects": ["clear", "begin 1 notification A"]
+        },
+        {
+          "event": { "type": "watchHold", "board": "A", "held": true },
+          "state": "session 1 notification A",
+          "effects": []
+        }
+      ]
+    },
+    {
+      "name": "linkFinished connects while the watch holds the Board",
+      "steps": [
+        {
+          "event": {
+            "type": "start",
+            "token": 1,
+            "origin": "linkFinished",
+            "board": "A",
+            "facts": { "heldByWatch": true }
+          },
+          "state": "resolving 1 linkFinished A",
+          "effects": ["load 1 linkFinished"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A", "facts": { "heldByWatch": true } },
+          "state": "session 1 linkFinished A",
+          "effects": ["clear", "begin 1 linkFinished A"]
+        },
+        {
+          "event": { "type": "watchHold", "board": "A", "held": true },
+          "state": "session 1 linkFinished A",
+          "effects": []
+        }
+      ]
+    },
+    {
+      "name": "launch is dropped when the watch takes the Board while it loads",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "launch", "board": "A" },
+          "state": "resolving 1 launch A",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": { "type": "watchHold", "board": "A", "held": true },
+          "state": "resolving 1 launch A",
+          "effects": []
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A", "facts": { "heldByWatch": true } },
+          "state": "idle",
+          "effects": ["reject 1 CONNECT_NOT_ALLOWED", "nothingToDo"]
+        }
+      ]
+    },
+    {
+      "name": "autoStart is dropped when the watch takes the Board while it loads",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "autoStart", "board": "A" },
+          "state": "resolving 1 autoStart A",
+          "effects": ["load 1 autoStart"]
+        },
+        {
+          "event": { "type": "watchHold", "board": "A", "held": true },
+          "state": "resolving 1 autoStart A",
+          "effects": []
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A", "facts": { "heldByWatch": true } },
+          "state": "idle",
+          "effects": ["reject 1 CONNECT_NOT_ALLOWED", "tryLaunch"]
+        }
+      ]
+    },
+    {
+      "name": "restore is dropped when the watch takes the Board while it loads",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "restore", "board": "A" },
+          "state": "resolving 1 restore A",
+          "effects": ["load 1 restore"]
+        },
+        {
+          "event": { "type": "watchHold", "board": "A", "held": true },
+          "state": "resolving 1 restore A",
+          "effects": []
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A", "facts": { "heldByWatch": true } },
+          "state": "idle",
+          "effects": ["reject 1 CONNECT_NOT_ALLOWED", "tryLaunch"]
+        }
+      ]
+    },
+    {
+      "name": "a hold ends the wait for the Board and its expiry launches again",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "launch", "board": "A" },
+          "state": "resolving 1 launch A",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A" },
+          "state": "waiting 1 A",
+          "effects": ["nothingToDo"]
+        },
+        {
+          "event": { "type": "watchHold", "board": "A", "held": true },
+          "state": "idle",
+          "effects": ["reject 1 CONNECT_NOT_ALLOWED", "nothingToDo"]
+        },
+        {
+          "event": { "type": "boardNearby", "token": 1 },
+          "state": "idle",
+          "effects": []
+        },
+        {
+          "event": { "type": "watchHold", "board": "A", "held": false },
+          "state": "idle",
+          "effects": ["tryLaunch"]
+        }
+      ]
+    },
+    {
+      "name": "a hold on another Board leaves the wait alone",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "launch", "board": "A" },
+          "state": "resolving 1 launch A",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A" },
+          "state": "waiting 1 A",
+          "effects": ["nothingToDo"]
+        },
+        {
+          "event": { "type": "watchHold", "board": "B", "held": true },
+          "state": "waiting 1 A",
+          "effects": []
+        },
+        {
+          "event": { "type": "watchHold", "board": "B", "held": false },
+          "state": "waiting 1 A",
+          "effects": []
+        }
+      ]
+    },
+    {
+      "name": "a hold ends a launch session that never connected",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "launch", "board": "A" },
+          "state": "resolving 1 launch A",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A", "facts": { "canScan": false } },
+          "state": "session 1 launch A",
+          "effects": ["begin 1 launch A"]
+        },
+        {
+          "event": { "type": "watchHold", "board": "A", "held": true },
+          "state": "idle",
+          "effects": ["end 1"]
+        },
+        {
+          "event": { "type": "watchHold", "board": "A", "held": false },
+          "state": "idle",
+          "effects": ["tryLaunch"]
+        }
+      ]
+    },
+    {
+      "name": "a hold ends a autoStart session that never connected",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "autoStart", "board": "A" },
+          "state": "resolving 1 autoStart A",
+          "effects": ["load 1 autoStart"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A", "facts": { "canScan": false } },
+          "state": "session 1 autoStart A",
+          "effects": ["begin 1 autoStart A"]
+        },
+        {
+          "event": { "type": "watchHold", "board": "A", "held": true },
+          "state": "idle",
+          "effects": ["end 1"]
+        },
+        {
+          "event": { "type": "watchHold", "board": "A", "held": false },
+          "state": "idle",
+          "effects": ["tryLaunch"]
+        }
+      ]
+    },
+    {
+      "name": "a hold ends a restore session that never connected",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "restore", "board": "A" },
+          "state": "resolving 1 restore A",
+          "effects": ["load 1 restore"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A", "facts": { "canScan": false } },
+          "state": "session 1 restore A",
+          "effects": ["begin 1 restore A"]
+        },
+        {
+          "event": { "type": "watchHold", "board": "A", "held": true },
+          "state": "idle",
+          "effects": ["end 1"]
+        },
+        {
+          "event": { "type": "watchHold", "board": "A", "held": false },
+          "state": "idle",
+          "effects": ["tryLaunch"]
+        }
+      ]
+    },
+    {
+      "name": "a hold keeps a connected session",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "launch", "board": "A" },
+          "state": "resolving 1 launch A",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A", "facts": { "canScan": false } },
+          "state": "session 1 launch A",
+          "effects": ["begin 1 launch A"]
+        },
+        {
+          "event": { "type": "sessionConnected", "token": 1 },
+          "state": "session 1 launch A connected",
+          "effects": []
+        },
+        {
+          "event": { "type": "watchHold", "board": "A", "held": true },
+          "state": "session 1 launch A connected",
+          "effects": []
+        }
+      ]
+    },
+    {
+      "name": "a hold ends a reconnecting launch session without a rider disconnect",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "launch", "board": "A" },
+          "state": "resolving 1 launch A",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A", "facts": { "canScan": false } },
+          "state": "session 1 launch A",
+          "effects": ["begin 1 launch A"]
+        },
+        {
+          "event": { "type": "sessionConnected", "token": 1 },
+          "state": "session 1 launch A connected",
+          "effects": []
+        },
+        {
+          "event": { "type": "sessionLinkLost", "token": 1, "held": false },
+          "state": "session 1 launch A connected lost",
+          "effects": []
+        },
+        {
+          "event": { "type": "watchHold", "board": "A", "held": true },
+          "state": "idle",
+          "effects": ["end 1"]
+        },
+        {
+          "event": { "type": "sessionEnded", "token": 1 },
+          "state": "idle",
+          "effects": []
+        },
+        {
+          "event": { "type": "watchHold", "board": "A", "held": false },
+          "state": "idle",
+          "effects": ["tryLaunch"]
+        }
+      ]
+    },
+    {
+      "name": "a hold ends a reconnecting rider session without a rider disconnect",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "rider", "board": "A" },
+          "state": "resolving 1 rider A",
+          "effects": ["load 1 rider"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A", "facts": { "canScan": false } },
+          "state": "session 1 rider A",
+          "effects": ["clear", "begin 1 rider A"]
+        },
+        {
+          "event": { "type": "sessionConnected", "token": 1 },
+          "state": "session 1 rider A connected",
+          "effects": []
+        },
+        {
+          "event": { "type": "sessionLinkLost", "token": 1, "held": false },
+          "state": "session 1 rider A connected lost",
+          "effects": []
+        },
+        {
+          "event": { "type": "watchHold", "board": "A", "held": true },
+          "state": "idle",
+          "effects": ["end 1"]
+        },
+        {
+          "event": { "type": "sessionEnded", "token": 1 },
+          "state": "idle",
+          "effects": []
+        },
+        {
+          "event": { "type": "watchHold", "board": "A", "held": false },
+          "state": "idle",
+          "effects": ["tryLaunch"]
+        }
+      ]
+    },
+    {
+      "name": "a lost link ends the session at once when the watch holds the Board",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "rider", "board": "A" },
+          "state": "resolving 1 rider A",
+          "effects": ["load 1 rider"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A", "facts": { "canScan": false } },
+          "state": "session 1 rider A",
+          "effects": ["clear", "begin 1 rider A"]
+        },
+        {
+          "event": { "type": "sessionConnected", "token": 1 },
+          "state": "session 1 rider A connected",
+          "effects": []
+        },
+        {
+          "event": { "type": "sessionLinkLost", "token": 1, "held": true },
+          "state": "idle",
+          "effects": ["end 1"]
+        }
+      ]
+    },
+    {
+      "name": "a rider session that never connected survives a failed attempt during a hold",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "rider", "board": "A" },
+          "state": "resolving 1 rider A",
+          "effects": ["load 1 rider"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A", "facts": { "canScan": false } },
+          "state": "session 1 rider A",
+          "effects": ["clear", "begin 1 rider A"]
+        },
+        {
+          "event": { "type": "sessionLinkLost", "token": 1, "held": true },
+          "state": "session 1 rider A",
+          "effects": []
+        }
+      ]
+    },
+    {
+      "name": "a reconnected session is kept by a hold",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "rider", "board": "A" },
+          "state": "resolving 1 rider A",
+          "effects": ["load 1 rider"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A", "facts": { "canScan": false } },
+          "state": "session 1 rider A",
+          "effects": ["clear", "begin 1 rider A"]
+        },
+        {
+          "event": { "type": "sessionConnected", "token": 1 },
+          "state": "session 1 rider A connected",
+          "effects": []
+        },
+        {
+          "event": { "type": "sessionLinkLost", "token": 1, "held": false },
+          "state": "session 1 rider A connected lost",
+          "effects": []
+        },
+        {
+          "event": { "type": "sessionConnected", "token": 1 },
+          "state": "session 1 rider A connected",
+          "effects": []
+        },
+        {
+          "event": { "type": "watchHold", "board": "A", "held": true },
+          "state": "session 1 rider A connected",
+          "effects": []
+        }
+      ]
+    },
+    {
+      "name": "a hold on another Board keeps a reconnecting session",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "rider", "board": "A" },
+          "state": "resolving 1 rider A",
+          "effects": ["load 1 rider"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A", "facts": { "canScan": false } },
+          "state": "session 1 rider A",
+          "effects": ["clear", "begin 1 rider A"]
+        },
+        {
+          "event": { "type": "sessionConnected", "token": 1 },
+          "state": "session 1 rider A connected",
+          "effects": []
+        },
+        {
+          "event": { "type": "sessionLinkLost", "token": 1, "held": false },
+          "state": "session 1 rider A connected lost",
+          "effects": []
+        },
+        {
+          "event": { "type": "watchHold", "board": "B", "held": true },
+          "state": "session 1 rider A connected lost",
+          "effects": []
+        }
+      ]
+    },
+    {
+      "name": "a hold ends the reconnecting session that a rider start replaces",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "rider", "board": "A" },
+          "state": "resolving 1 rider A",
+          "effects": ["load 1 rider"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A", "facts": { "canScan": false } },
+          "state": "session 1 rider A",
+          "effects": ["clear", "begin 1 rider A"]
+        },
+        {
+          "event": { "type": "sessionConnected", "token": 1 },
+          "state": "session 1 rider A connected",
+          "effects": []
+        },
+        {
+          "event": { "type": "sessionLinkLost", "token": 1, "held": false },
+          "state": "session 1 rider A connected lost",
+          "effects": []
+        },
+        {
+          "event": { "type": "start", "token": 2, "origin": "rider", "board": "B" },
+          "state": "resolving 2 rider B over 1",
+          "effects": ["load 2 rider"]
+        },
+        {
+          "event": { "type": "watchHold", "board": "A", "held": true },
+          "state": "resolving 2 rider B",
+          "effects": ["end 1"]
+        },
+        {
+          "event": { "type": "loaded", "token": 2, "board": "B" },
+          "state": "session 2 rider B",
+          "effects": ["clear", "begin 2 rider B"]
+        }
+      ]
+    },
+    {
+      "name": "a hold change is ignored while linking",
+      "steps": [
+        {
+          "event": { "type": "linking", "active": true },
+          "state": "linking",
+          "effects": []
+        },
+        {
+          "event": { "type": "watchHold", "board": "A", "held": true },
+          "state": "linking",
+          "effects": []
+        },
+        {
+          "event": { "type": "watchHold", "board": "A", "held": false },
+          "state": "linking",
+          "effects": []
+        }
+      ]
     }
   ]
 }

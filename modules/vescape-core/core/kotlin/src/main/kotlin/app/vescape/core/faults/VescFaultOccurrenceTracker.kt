@@ -110,6 +110,25 @@ class VescFaultOccurrenceTracker(
     onChange?.invoke(boardId, faults)
   }
 
+  /** @parity /modules/vescape-core/core/swift/faults/VescFaultOccurrenceTracker.swift `adopt` */
+  suspend fun adopt(occurrence: VescFaultOccurrence) {
+    if (!collectionEnabled) return
+    val boardId = occurrence.boardId
+    if (!hydrate(boardId)) return
+    val current = synchronized(lock) { active[boardId] }
+    if (current != null && current.id != occurrence.id) {
+      store.upsert(current.copy(clearedAtMs = current.lastObservedAtMs))
+    }
+    store.upsert(occurrence)
+    synchronized(lock) {
+      refreshGeneration += 1
+      active.remove(boardId)
+      hydrated.remove(boardId)
+    }
+    hydrate(boardId)
+    emit(boardId)
+  }
+
   /** @parity /modules/vescape-core/core/swift/faults/VescFaultOccurrenceTracker.swift `openFaultId` */
   fun openFaultId(boardId: String): String? =
     if (!collectionEnabled) null else synchronized(lock) { opening[boardId] ?: active[boardId]?.id }

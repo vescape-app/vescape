@@ -7,10 +7,11 @@ import WatchConnectivity
 /// @platform-diff Android looks up target nodes through a blocking Play-services IPC and caches
 /// them on a TTL. `WCSession` publishes `isReachable` as a property with no per-send lookup, so
 /// there is nothing to cache and no node set to invalidate.
-final class WatchTelemetryPusher: NSObject, WCSessionDelegate {
+final class WatchTelemetryPusher: NSObject, WCSessionDelegate, WatchSessionLink {
   private let record: (String, [String: Any?]) -> Void
   var onCommand: ((WatchCommand) -> Void)?
   var onWatchAppAvailable: (() -> Void)?
+  var onWatchSession: ((_ payload: Data, _ live: Bool) -> Void)?
   private var session: WCSession?
   private var activeIssue: String?
   private var lastReachable: Bool?
@@ -173,6 +174,7 @@ final class WatchTelemetryPusher: NSObject, WCSessionDelegate {
         self.wakeComplication()
         if self.watchAppInstalled { self.onWatchAppAvailable?() }
       }
+      receiveStoredWatchSession(session.receivedApplicationContext)
     }
   }
 
@@ -193,6 +195,7 @@ final class WatchTelemetryPusher: NSObject, WCSessionDelegate {
       replyHandler([StandaloneWireChannel.clockMessageKey: pong])
       return
     }
+    receiveWatchSession(message)
     replyHandler([:])
   }
 
@@ -200,6 +203,32 @@ final class WatchTelemetryPusher: NSObject, WCSessionDelegate {
     if let data = message[StandaloneWireChannel.clockMessageKey] as? Data,
        let pong = handleStandaloneClockPing(data) {
       session.sendMessage([StandaloneWireChannel.clockMessageKey: pong], replyHandler: nil, errorHandler: nil)
+    }
+    receiveWatchSession(message)
+  }
+
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/watch/WatchStandaloneListenerService.kt `onDataChanged`
+  func session(_ session: WCSession, didReceiveApplicationContext applicationContext: [String: Any]) {
+    receiveStoredWatchSession(applicationContext)
+  }
+
+  private func receiveStoredWatchSession(_ context: [String: Any]) {
+    if let payload = context[StandaloneWireChannel.sessionMessageKey] as? Data { onWatchSession?(payload, false) }
+  }
+
+  private func receiveWatchSession(_ message: [String: Any]) {
+    if let payload = message[StandaloneWireChannel.sessionMessageKey] as? Data { onWatchSession?(payload, true) }
+  }
+
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/watch/WatchSessionMessages.kt `send`
+  func send(_ key: String, _ payload: Data, onReply: ((Data) -> Void)?, onNotSent: @escaping () -> Void) {
+    guard let session, session.activationState == .activated, session.isReachable else { return onNotSent() }
+    let replyHandler: (([String: Any]) -> Void)? = onReply.map { onReply in
+      { reply in if let payload = reply[key] as? Data { onReply(payload) } }
+    }
+    session.sendMessage([key: payload], replyHandler: replyHandler) { [weak self] error in
+      self?.record("watch_session_message_failed", ["path": key, "error": error.localizedDescription])
+      if (error as? WCError)?.code != .messageReplyTimedOut { onNotSent() }
     }
   }
 

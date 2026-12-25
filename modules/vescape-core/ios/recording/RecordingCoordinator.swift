@@ -59,9 +59,11 @@ internal final class RecordingCoordinator {
         UnexpectedNativeError.report(operation: "debug_recording_open", category: "file_open_failed", error: error)
       }
     }
+    if config.recordingIntent == .stopped { dropTelemetryRecordingRequest() }
     let startRecording = gate.beginBoardSession(
       boardId: config.appBoardId,
-      startRequested: config.linkAttemptId == nil && requestedTelemetryRecordingEnabled
+      startRequested: config.linkAttemptId == nil && requestedTelemetryRecordingEnabled,
+      recordingIntent: config.recordingIntent
     )
     store.resetSessionState()
     privacyZonesReady = false

@@ -344,7 +344,9 @@ batches over Wear `ChannelClient` (`/standalone/batch`) and invokes `ExternalChu
   `capturedAtMs`. After the samples are merged, each fault of the Board that is still open closes at the first
   stored Telemetry Sample after its last observation and not in the future. With no such sample it stays open
   until a later batch or a live session closes it. The fault a linked Board Session is observing is never closed
-  this way; a reconnecting session does not hold its fault open.
+  this way; a reconnecting session does not hold its fault open. A fault handed over by a
+  [Watch Takeover](watch-mirror.md#watch-takeover) is stored under the watch's ID before the phone connects, so the live
+  session continues it and the batch that arrives later merges into the same row.
 - **Board Warnings.** A batch carries findings only, and only `cell-spread` is accepted. The earliest first detection and
   the latest last detection win, and severity and payload come from the newer finding. Future detection times
   are stored as the phone's current time, so a clear made later still blocks them. A batch never
@@ -445,6 +447,9 @@ GPS-only buckets (Ride Track fixes, no Telemetry Sample) never start a ride and 
 split baseline. They attach to the preceding ride of their Board when inside the split window and
 before any Stop Recording, in practice the Ride Dropout Grace tail after the last frame, and
 otherwise belong to no ride. Inside a ride they still widen the Moving Window and the route.
+
+A ride continued by a [Watch Takeover](watch-mirror.md#watch-takeover) stays one ride: the watch leaves no
+`recording_stop`, and its part joins the phone's once the last batch is ingested.
 
 Boundaries have minute-bucket resolution: a Stop Recording and restart inside the same minute
 cannot split. Boards without Refloat state record frames while standing, so a long stop while

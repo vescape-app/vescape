@@ -49,6 +49,7 @@ Behavioral contracts and data shapes stay in `@parity` with Wear OS; visual and 
   - Street-map tiles ride `transferFile` with `{style, z, x, y, generation}` metadata. `PhoneLink` moves each received file on the delegate queue into `Application Support/map-tiles/<style>/<z>/<x>/<y>-<receipt>.jpg` before the callback returns (system deletes the temp file on return). The phone tracks finished transfers in `WCSession.watchDirectoryURL` (wiped on reinstall/unpair).
   - Radar imagery is fetched directly by the watch (keyed on `task(id: radarVisible)` for automatic cancellation on page leave / wrist-down), centred on the phone's pushed forecast location.
 - **Rounding:** `WatchGauge` explicitly rounds HALF_UP (away from zero) to match Java `String.format`; C `printf` rounds half-to-even.
+- **No Standalone Watch yet:** the iPhone side of [Watch Takeover](./watch-mirror.md#watch-takeover) is in place over `WCSession` (`WatchSessionMessages.swift`): the yield reply is the `sendMessage` reply, and the status arrives as a message and in the watch's application context. The Apple Watch side is #844.
 - **Move haptics:** Uses `WKInterfaceDevice.play(.start)` on hold and `.stop` on release (`@platform-diff` vs Wear OS single `LongPress`).
 
 ## Paging & gesture traps

@@ -164,6 +164,23 @@ public struct YieldedReply: Equatable, Sendable {
     self.clockOffsetMs = clockOffsetMs
   }
 
+  public func onPhoneClock(phoneNowMs: Int64) -> YieldedReply {
+    guard clockOffsetMs == nil else { return normalizeClockOffset() }
+    return YieldedReply(
+      schemaVersion: schemaVersion,
+      minReaderVersion: minReaderVersion,
+      requestId: requestId,
+      recordingIntent: recordingIntent,
+      recordingStartedAtMs: recordingStartedAtMs,
+      openFault: openFault,
+      lastBattery: lastBattery,
+      lastOdometer: lastOdometer,
+      watchClockMs: watchClockMs,
+      finalBatchId: finalBatchId,
+      clockOffsetMs: phoneNowMs - watchClockMs
+    ).normalizeClockOffset()
+  }
+
   public func normalizeClockOffset() -> YieldedReply {
     let offset = clockOffsetMs ?? 0
     if offset == 0 && clockOffsetMs == 0 { return self }

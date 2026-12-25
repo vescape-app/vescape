@@ -266,4 +266,62 @@ class VescFaultOccurrenceTrackerTest {
     assertEquals(2_000L, store.rows.getValue("id-1").clearedAtMs)
     assertEquals("watch", tracker.openFaultId("board"))
   }
+
+  private fun watchFault(code: Int = 9, clearedAtMs: Long? = null) = VescFaultOccurrence(
+    id = "watch",
+    boardId = "board",
+    code = code,
+    occurredAtMs = 500L,
+    lastObservedAtMs = 900L,
+    clearedAtMs = clearedAtMs,
+    dismissed = false,
+  )
+
+  @Test
+  fun anAdoptedWatchFaultContinuesAsOneOccurrence() = runSync {
+    tracker.adopt(watchFault())
+    assertEquals("watch", tracker.openFaultId("board"))
+
+    clock = 3_000L
+    tracker.onActiveFault("board", 9)
+    store.upsert(watchFault().copy(lastObservedAtMs = 3_000L))
+    tracker.refresh("board")
+    clock = 5_000L
+    tracker.onActiveFault("board", 9)
+
+    val fault = faults().single()
+    assertEquals("watch", fault.id)
+    assertEquals(5_000L, fault.lastObservedAtMs)
+    assertNull(fault.clearedAtMs)
+
+    clock = 6_000L
+    tracker.onFaultCleared("board")
+    assertEquals(6_000L, faults().single().clearedAtMs)
+  }
+
+  @Test
+  fun anAdoptedFaultClosesTheFaultThePhoneStillHeldOpen() = runSync {
+    tracker.onActiveFault("board", 9)
+    clock = 8_000L
+    tracker.adopt(watchFault(code = 4))
+
+    assertEquals(listOf(1_000L, null), faults().map { it.clearedAtMs })
+    assertEquals("watch", tracker.openFaultId("board"))
+  }
+
+  @Test
+  fun anAdoptedFaultThatIsAlreadyClosedIsNotReopened() = runSync {
+    tracker.adopt(watchFault(clearedAtMs = 950L))
+    assertNull(tracker.openFaultId("board"))
+
+    tracker.onActiveFault("board", 9)
+    assertEquals(listOf("watch", "id-1"), faults().map { it.id })
+  }
+
+  @Test
+  fun aDisabledCollectionAdoptsNothing() = runSync {
+    tracker.collectionEnabled = false
+    tracker.adopt(watchFault())
+    assertTrue(faults().isEmpty())
+  }
 }

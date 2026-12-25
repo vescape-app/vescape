@@ -9,6 +9,8 @@ import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import app.vescape.core.faults.VescFaultCapture
 import app.vescape.core.faults.VescFaultCaptureSample
 import app.vescape.core.faults.VescFaultOccurrence
+import app.vescape.core.faults.VescFaultOccurrenceTracker
+import app.vescape.core.faults.VescFaultStore
 import app.vescape.core.standalone.StandaloneBoardWarning
 import app.vescape.core.standalone.StandaloneFaultCapture
 import app.vescape.core.standalone.StandaloneLastBattery
@@ -17,6 +19,7 @@ import app.vescape.core.warnings.BoardWarningSeverity
 import expo.modules.vescapecore.database.BoardEntity
 import expo.modules.vescapecore.database.BoardSettingEntity
 import expo.modules.vescapecore.database.SyncSchema
+import expo.modules.vescapecore.database.VescFaultOccurrenceEntity
 import expo.modules.vescapecore.database.VescapeDao
 import expo.modules.vescapecore.database.VescapeRoomDatabase
 import expo.modules.vescapecore.faults.toEntity
@@ -45,9 +48,9 @@ class ExternalBoardStateIngestHostTest {
     faults: List<VescFaultOccurrence> = emptyList(), captures: List<StandaloneFaultCapture> = emptyList(),
     warnings: List<StandaloneBoardWarning> = emptyList(), battery: StandaloneLastBattery? = null, odometer: StandaloneLastOdometer? = null,
     telemetry: List<ExternalChunk> = emptyList(), owner: String = board,
-    liveFaultId: (String) -> String? = { null },
+    liveFaultId: (String) -> String? = { null }, isRecording: Boolean = false,
   ) = ingestExternalChunks({ this }, externalIngestEpoch(), ExternalChunkBatch(UUID.randomUUID().toString(), telemetry,
-    boardState = ExternalBoardState(owner, faults, captures, warnings, battery, odometer)), now, liveFaultId) { false }
+    boardState = ExternalBoardState(owner, faults, captures, warnings, battery, odometer)), now, liveFaultId) { isRecording }
 
   private fun committed(changed: Boolean) = ExternalChunkIngestResult.Committed(changed)
 
@@ -227,5 +230,37 @@ class ExternalBoardStateIngestHostTest {
     assertEquals(300L, dao.getBoardWarningClearance(board, "cell-spread"))
     assertEquals(committed(false), dao.ingest(warnings = listOf(warning(250, 300))))
     assertEquals(committed(true), dao.ingest(warnings = listOf(warning(250, 301))))
+  }
+
+  private class DaoFaultStore(private val dao: VescapeDao) : VescFaultStore {
+    private fun VescFaultOccurrenceEntity.model() =
+      VescFaultOccurrence(id, boardId, code, occurredAtMs, lastObservedAtMs, clearedAtMs, dismissed)
+    override suspend fun getForBoard(boardId: String) = dao.getVescFaults(boardId).map { it.model() }
+    override suspend fun getAll() = dao.getAllVescFaults().map { it.model() }
+    override suspend fun openLive(boardId: String) = dao.getOpenVescFault(boardId)?.model()
+    override suspend fun upsert(occurrence: VescFaultOccurrence) { dao.upsertVescFault(occurrence.toEntity()) }
+    override suspend fun setDismissed(id: String, dismissed: Boolean) = dao.setVescFaultDismissed(id, dismissed) > 0
+  }
+
+  @Test fun aTakenOverFaultStaysOneRowWhileItsFinalBatchIsDeferred() = withDb { _, dao ->
+    var clock = t0 + 2_000
+    val tracker = VescFaultOccurrenceTracker(DaoFaultStore(dao), now = { clock }, newId = { "phone" })
+    val finalBatch = listOf(fault("watch", t0 + 100))
+    val finalTelemetry = listOf(telemetryChunk(board, watchSample(t0 - 1_000), watchSample(t0 - 500)))
+
+    tracker.adopt(fault("watch", t0 + 100))
+    assertEquals(ExternalChunkIngestResult.Deferred, dao.ingest(finalBatch, telemetry = finalTelemetry, isRecording = true))
+    tracker.onActiveFault(board, 9)
+    clock = t0 + 4_000
+    tracker.onActiveFault(board, 9)
+    dao.ingest(finalBatch, telemetry = finalTelemetry, liveFaultId = tracker::openFaultId)
+    tracker.refresh(board)
+    clock = t0 + 6_000
+    tracker.onActiveFault(board, 9)
+    clock = t0 + 7_000
+    tracker.onFaultCleared(board)
+    dao.ingest(finalBatch)
+
+    assertEquals(listOf(fault("watch", t0 + 7_000, t0 + 7_000).toEntity()), dao.getVescFaults(board))
   }
 }

@@ -59,6 +59,9 @@ class VescFaultCoordinator(
 
   suspend fun setDismissed(id: String, dismissed: Boolean) = tracker.setDismissed(id, dismissed)
 
+  /** @parity /modules/vescape-core/ios/faults/VescFaultCoordinator.swift `adopt` */
+  suspend fun adopt(occurrence: VescFaultOccurrence) = tracker.adopt(occurrence)
+
   suspend fun refresh(boardId: String) = tracker.refresh(boardId)
 
   suspend fun allFaults(): List<VescFaultOccurrence> = tracker.allFaults()

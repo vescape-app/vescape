@@ -67,6 +67,10 @@
         <action android:name="com.google.android.gms.wearable.CHANNEL_OPENED"/>
         <data android:scheme="wear" android:host="*" android:path="/standalone/batch"/>
       </intent-filter>
+      <intent-filter>
+        <action android:name="com.google.android.gms.wearable.DATA_CHANGED"/>
+        <data android:scheme="wear" android:host="*" android:path="/standalone/session"/>
+      </intent-filter>
     </service>
     <provider
       android:name=".service.AutoConnectProvider"

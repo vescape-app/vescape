@@ -35,6 +35,13 @@ class StandaloneConnectTest {
     }
 
     @Test
+    fun `nothing is offered or scanned while the phone takes the Board over`() {
+        val handingOver = facts().copy(handingOver = true)
+        assertEquals(StandaloneOffer.Hidden, standaloneOffer(handingOver))
+        assertTrue(handingOver.scanAddresses.isEmpty())
+    }
+
+    @Test
     fun `silence counts from when the watch started looking`() {
         val justOpened = facts(nowMs = 10_000 + PHONE_SILENT_MS - 1, lastPhoneFrameAtMs = 1_000)
         assertTrue(justOpened.scanAddresses.isEmpty())

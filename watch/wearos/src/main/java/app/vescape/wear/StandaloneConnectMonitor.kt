@@ -56,6 +56,7 @@ internal class StandaloneConnectMonitor(context: Context) {
             radio = radio(),
             boards = StandaloneConfigState.config.value?.boards.orEmpty(),
             seenAtMs = seenAtMs,
+            handingOver = StandaloneRideState.notice.value != null,
         )
         updateScan(facts.scanAddresses)
         if (facts.lastPhoneFrameAtMs != null && !facts.phoneSilent) StandaloneRideState.failure.value = null

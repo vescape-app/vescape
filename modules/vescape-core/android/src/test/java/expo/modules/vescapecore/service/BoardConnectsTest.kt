@@ -5,13 +5,20 @@ import android.app.Activity
 import android.app.Application
 import android.content.Intent
 import android.os.Looper
+import android.provider.Settings
 import app.vescape.core.connection.BoardConnectOrigin
 import app.vescape.core.connection.BoardConnectState
 import app.vescape.core.connection.SWITCH_CHOICE_MS
 import app.vescape.core.protocol.BoardTransport
 import app.vescape.core.runtime.LinkIdentity
+import app.vescape.core.standalone.WATCH_HOLD_TTL_MS
+import app.vescape.core.standalone.WatchHold
+import app.vescape.core.standalone.WatchSessionState
+import app.vescape.core.standalone.WatchSessionStatus
+import app.vescape.core.standalone.YIELD_TIMEOUT_MS
 import expo.modules.vescapecore.connection.FakeRadio
 import expo.modules.vescapecore.integration.SessionEvents
+import expo.modules.vescapecore.notices.RideNotices
 import expo.modules.vescapecore.telemetry.AppDataRepository
 import java.time.Duration
 import kotlinx.coroutines.CompletableDeferred
@@ -42,6 +49,7 @@ class BoardConnectsTest {
     private val outcomes = mutableListOf<String>()
     private lateinit var service: CoreForegroundService
     private lateinit var radio: FakeRadio
+    private var statusAtMs = 0L
 
     @Before
     fun setUp() {
@@ -59,6 +67,7 @@ class BoardConnectsTest {
         BoardSessionHost.setAppVisible(connects.context, false)
         connects.linkingChanged(false)
         connects.stop(byRider = false)
+        idleFor(WATCH_HOLD_TTL_MS)
         BoardSessionHost.detach(service)
     }
 
@@ -522,6 +531,128 @@ class BoardConnectsTest {
         assertTrue(shadowOf(service).isForegroundStopped)
         assertTrue(shadowOf(service).isStoppedBySelf)
     }
+
+    @Test
+    fun `a watch hold blocks launch and Auto start until it expires`() {
+        repoWithAutomaticStarts()
+        waitForBoard("A")
+
+        watchStatus("s1", "A")
+        assertEquals(BoardConnectState.Idle, connects.state)
+        assertEquals(mapOf("boardId" to "A", "state" to "connected", "recording" to true, "takingOver" to false), watchSession())
+        radio.advertise(A)
+        connects.autoStart(A)
+        connects.appResumed()
+        settle()
+        events.until("automatic starts to be refused") { connects.state == BoardConnectState.Idle }
+        assertNull(connectedBoardId())
+        assertFalse(ManualDisconnectAutoStartGate.isSuppressed(connects.context, "A"))
+
+        idleFor(WATCH_HOLD_TTL_MS)
+        assertNull(watchSession())
+        events.until("waiting to start again") { connects.state is BoardConnectState.Waiting }
+    }
+
+    @Test
+    fun `a watch hold on another Board and a stored status block nothing`() {
+        repoWithAutomaticStarts()
+        waitForBoard("A")
+
+        watchStatus("s1", "B")
+        connects.watchStatus("watch", status("s2", "A"), live = false)
+
+        assertEquals("A", (connects.state as BoardConnectState.Waiting).boardId)
+    }
+
+    @Test
+    fun `a watch hold ends a reconnecting session but not a rider start`() {
+        connect("A")
+        val token = (connects.state as BoardConnectState.Session).token
+        watchStatus("s1", "A")
+        assertEquals("A", connectedBoardId())
+
+        connects.sessionConnected(token)
+        watchStatus("s2", "A")
+        connects.sessionLinkLost(token)
+        settle()
+
+        assertEquals(BoardConnectState.Idle, connects.state)
+        assertNull(connectedBoardId())
+        assertFalse(ManualDisconnectAutoStartGate.isSuppressed(connects.context, "A"))
+        connect("A")
+    }
+
+    @Test
+    fun `an unanswered takeover reports it and keeps the hold`() {
+        repoWithAutomaticStarts()
+        waitForBoard("A")
+        watchStatus("s1", "A")
+
+        connects.takeOverFromWatch("A")
+        assertEquals(true, watchSession()?.get("takingOver"))
+        idleFor(YIELD_TIMEOUT_MS)
+
+        events.until("the takeover to fail") { RideNotices.current.isNotEmpty() }
+        val notice = RideNotices.current.single()
+        assertEquals(WATCH_TAKEOVER_NOTICE_KEY to WATCH_UNANSWERED_MESSAGE, notice.key to notice.content.details)
+        RideNotices.clear(WATCH_TAKEOVER_NOTICE_KEY)
+        assertEquals(false, watchSession()?.get("takingOver"))
+        assertEquals(BoardConnectState.Idle, connects.state)
+    }
+
+    @Test
+    fun `a cancelled takeover stays disconnected`() {
+        repoWithAutomaticStarts()
+        waitForBoard("A")
+        watchStatus("s1", "A")
+        connects.takeOverFromWatch("A")
+
+        connects.stop(byRider = true)
+        assertTrue(ManualDisconnectAutoStartGate.isSuppressed(connects.context, "A"))
+        connects.watchStatus("watch", status("s1", "A", WatchSessionState.ENDED), live = true)
+        settle()
+
+        assertNull(watchSession())
+        assertEquals(BoardConnectState.Idle, connects.state)
+    }
+
+    @Test
+    fun `a Board the watch no longer holds is connected by a takeover tap`() {
+        repoWithAutomaticStarts()
+        radio.setLocationGranted(false)
+
+        connects.takeOverFromWatch("A")
+
+        events.until("A to begin") { connectedBoardId() == "A" }
+        assertEquals(BoardConnectOrigin.Rider, (connects.state as BoardConnectState.Session).origin)
+    }
+
+    @Test
+    fun `a stored hold is read back within the same boot`() {
+        Settings.Global.putInt(connects.context.contentResolver, Settings.Global.BOOT_COUNT, 7)
+        val hold = WatchHold("watch", status("s1", "A"), 1_234L)
+        WatchHoldStore(connects.context).write(listOf(hold))
+        assertEquals(listOf(hold), WatchHoldStore(connects.context).read())
+
+        Settings.Global.putInt(connects.context.contentResolver, Settings.Global.BOOT_COUNT, 8)
+        assertEquals(emptyList<WatchHold>(), WatchHoldStore(connects.context).read())
+    }
+
+    private fun status(session: String, boardId: String, state: WatchSessionState = WatchSessionState.CONNECTED) =
+        WatchSessionStatus(
+            sessionId = session,
+            boardId = boardId,
+            state = state,
+            recording = true,
+            sinceMs = 1L,
+            updatedAtMs = ++statusAtMs,
+        )
+
+    private fun watchStatus(session: String, boardId: String) =
+        connects.watchStatus("watch", status(session, boardId), live = true)
+
+    private fun watchSession(): Map<*, *>? =
+        BoardSessionHost.currentLiveState(connects.context)["watchSession"] as Map<*, *>?
 
     private fun repoWithAutomaticStarts() = AppDataRepository.get(connects.context).also { repo ->
         runBlocking {

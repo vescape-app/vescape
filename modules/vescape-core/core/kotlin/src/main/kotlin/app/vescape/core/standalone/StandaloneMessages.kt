@@ -107,6 +107,9 @@ data class YieldedReply(
   val finalBatchId: String? = null,
   val clockOffsetMs: Long? = null,
 ) {
+  fun onPhoneClock(phoneNowMs: Long): YieldedReply =
+    (if (clockOffsetMs == null) copy(clockOffsetMs = phoneNowMs - watchClockMs) else this).normalizeClockOffset()
+
   fun normalizeClockOffset(): YieldedReply {
     val offset = clockOffsetMs ?: 0L
     if (offset == 0L) return if (clockOffsetMs == 0L) this else copy(clockOffsetMs = 0L)

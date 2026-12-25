@@ -23,6 +23,7 @@ internal struct BoardConnectConfig {
   var linkAttemptId: Int64? = nil
   var replay: ReplaySpec?
   var controllerId: String? = nil
+  var recordingIntent = StandaloneRecordingIntent.default
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/SessionConfigBuilder.kt `buildSessionConfig`
   static func resolve(
@@ -109,6 +110,7 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
 
   private let makeGatt: (SessionTransportListener & BleScanListener, Scheduler) -> VescGattClient
   private let makePresence: @MainActor (Scheduler) -> BoardPresenceScanner
+  private let holdClockMs: () -> Int64
   private lazy var gatt = makeGatt(self, scheduler)
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `transport`
   private var simulatedBoard: SimulatedBoard?
@@ -328,6 +330,7 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
   private var liveActivityNotice: RideNotice?
   private let legalPolicyCatalog = LegalPolicyCatalog()
   private lazy var liveActivity = RideLiveActivityController()
+  private(set) lazy var watchSessionMessages = WatchSessionMessages { [weak self] in self?.recordWatchDiagnostic($0, $1) }
   private lazy var watchMirror = iosWatchMirror(
     scheduler: scheduler,
     snapshot: { [weak self] in self?.watchSnapshot() ?? WatchSnapshot() },
@@ -338,6 +341,7 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
     groupFrame: { [weak self] in self?.rideTogetherFrame() },
     command: { [weak self] in self?.acceptWatchCommand($0) },
     record: { [weak self] in self?.recordWatchDiagnostic($0, $1) },
+    watchSession: watchSessionMessages,
     onNavigatingChanged: { [weak self] in self?.refreshGpsDemand() },
     onWatchAppAvailable: { [weak self] in self?.pushStandaloneColdState() }
   )
@@ -372,10 +376,12 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
     makeGatt: @escaping (SessionTransportListener & BleScanListener, Scheduler) -> VescGattClient = {
       VescGattClient(listener: $0, scanListener: $0, restoreIdentifier: VescGattClient.sessionRestoreIdentifier, scheduler: $1)
     },
-    makePresence: @escaping @MainActor (Scheduler) -> BoardPresenceScanner = { BoardPresenceScanner(scheduler: $0) }
+    makePresence: @escaping @MainActor (Scheduler) -> BoardPresenceScanner = { BoardPresenceScanner(scheduler: $0) },
+    holdClockMs: @escaping () -> Int64 = elapsedRealtimeMs
   ) {
     self.appData = appData
     self.makePresence = makePresence
+    self.holdClockMs = holdClockMs
     self.scheduler = scheduler
     self.suppliedTransport = transport
     self.makeGatt = makeGatt
@@ -531,7 +537,8 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
   var onLinkConfigUnavailable: ((String, BoardLinkConfigKind, Int64, String, String) -> Void)?
 
   private(set) lazy var connects = BoardConnects(
-    controller: self, appData: appData, scheduler: scheduler, presence: makePresence(scheduler)
+    controller: self, appData: appData, scheduler: scheduler, presence: makePresence(scheduler),
+    watchMessages: watchSessionMessages, holdClockMs: holdClockMs
   )
   private var sessionToken: Int64?
 
@@ -1082,6 +1089,7 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
   private let geigerSimulationId = "vescape.preview.geiger"
 
   func prepareForLaunch() {
+    connects.restoreWatchHold()
     guard connects.state == .idle, let marker = SessionResumeStore.shared.pending else { return }
     connects.restore(marker)
     _ = gatt
@@ -1338,6 +1346,11 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
     pendingOnError = nil
   }
 
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `linkedBoardId`
+  var linkedBoardId: String? { phase == .connected || phase == .stale ? config?.appBoardId : nil }
+
+  func releaseRestoredPeripherals() { gatt.releaseRestored() }
+
   private func publishPhase() {
     let phase = self.phase
     guard publishedPhase != phase else { return }
@@ -1347,7 +1360,7 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
       deviceId: bleId,
       connectedBoardId: phase == .connected || phase == .stale ? connectedBoardId : nil
     )
-    VescFaultCoordinator.shared.linkedBoardId = phase == .connected || phase == .stale ? config?.appBoardId : nil
+    VescFaultCoordinator.shared.linkedBoardId = linkedBoardId
     pushWatchBoard()
     recordingCoordinator.recordState(phase.rawValue)
     onStateChanged?()
@@ -1405,6 +1418,7 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
       restartTransport: restartTransport,
       retryDelayMs: retryDelayMs
     )
+    if let sessionToken { connects.sessionLinkLost(token: sessionToken) }
   }
 
   func onDeviceDiscovered(id: String, name: String, rssi: Int, serviceUUIDs: [String]) {

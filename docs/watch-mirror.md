@@ -236,6 +236,47 @@ periodically after 30 minutes (idempotent on the phone) and offers manual Retry/
 `fenced` auto-discards with a diagnostic warning, and `blocked`/`rejected` stay visible in Diagnostics
 with manual Retry and confirmed Discard.
 
+### Watch Takeover
+
+Moves a running ride from the watch to the phone, never the other way (ADR 0066). The message contracts are in
+`StandaloneMessages`, the phone's order of steps in `WatchTakeover` (core, both platforms), and the watch side
+in `StandaloneHandover`. The watchOS side is #844.
+
+**Status.** While riding, the watch sends `WatchSessionStatus` on every change and every 30 s, as a message and
+as a Data Layer item on `/standalone/session`. The phone uses the message to hold back its own automatic
+connects; see [Board held by the watch](connectionState.md#board-held-by-the-watch). An empty message on the
+same path asks the watch for its status. `updatedAtMs` always grows, even if the watch clock goes back. A
+ride whose process died is reported as ended the next time the watch app process runs.
+
+**Steps.** The Rider taps `Take over <Board Name> from watch` on the phone:
+
+1. The phone sends `YieldRequest` every 4 s with one `requestId`, for up to 12 s.
+2. The watch withdraws a Connect that was tapped but not started, ends the ride with no end marker, and waits
+   for the final seal and the GATT link to go down. It sends the Board no command, and Move and Tilt stay
+   unavailable throughout.
+3. The watch answers `YieldedReply` and shows `Phone is taking over <Board Name>` instead of Connect. The last reply is
+   stored, so a repeated request gets the same answer, also after a restart.
+4. The phone moves the reply's times to its own clock, stores the open VESC Fault, makes it the current one,
+   and stores the last battery and odometer readings.
+5. The phone scans until the Board advertises, for up to 10 s, then connects as a Rider start with the
+   recording intent.
+6. Once connected, the phone sends `TakeoverComplete` and the watch is a Watch Mirror again.
+
+**When it goes wrong.**
+
+- **No answer in 12 s**, or the watch cannot be reached: the phone shows a Ride Notice that tells the Rider to
+  disconnect on the watch. If the watch reported the end of its ride but the reply was lost, the phone goes on
+  with the `default` recording intent. A reply that arrives after the timeout is answered with a failed
+  `TakeoverComplete`.
+- **No `TakeoverComplete` in 20 s**, or a failed one: the watch shows `Phone did not connect` and offers Connect
+  again. A request the phone cancelled is ignored if it arrives later.
+- **The final seal failed:** the watch still yields, with no `finalBatchId`. The partial stays on the watch and
+  is recovered by the next sync pass.
+- **Not riding that Board:** the watch answers at once with the `default` intent, and a ride on another Board
+  goes on.
+- **The phone connected first** while the watch was connecting or reconnecting: the phone sends a successful
+  `TakeoverComplete` for that ride, and the watch ends it and shows `Phone connected first` for 6 s.
+
 ## Always-On (Ambient)
 
 Ambient is not a separate screen. `FrameLayout` draws the same arcs in the same places with an
@@ -491,6 +532,8 @@ Channels are split by how often the data changes:
 | `/ride-notices`  | Data Layer item      | per Ride Notice list change   | Ride Notice Frame: versioned binary           |
 
 `/standalone/config` is a Data Layer item too; see [Standalone Watch](#standalone-watch-wear-os).
+`/standalone/session`, `/standalone/yield`, `/standalone/yielded` and `/standalone/takeover-complete` belong to
+[Watch Takeover](#watch-takeover).
 
 `MessageClient` drops undelivered sends, which is right for a frame that is stale in 250 ms and wrong
 for cold state, hence the Data Layer for the other two, where the last value stays on the watch

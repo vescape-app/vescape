@@ -7,13 +7,16 @@ import Foundation
 private final class IOSWatchMirrorTransport: WatchMirrorTransport {
   private let pusher: WatchTelemetryPusher
   private let onWatchAppAvailable: () -> Void
+  private let watchSession: WatchSessionMessages
   private var pushedWeather: WatchWeather?
   var mapTiles: WatchMapTileTransport { pusher.mapTiles }
   init(
     record: @escaping (String, [String: Any?]) -> Void,
+    watchSession: WatchSessionMessages,
     onWatchAppAvailable: @escaping () -> Void
   ) {
     pusher = WatchTelemetryPusher(record: record)
+    self.watchSession = watchSession
     self.onWatchAppAvailable = onWatchAppAvailable
   }
   var reachable: Bool { pusher.canPush }
@@ -24,10 +27,15 @@ private final class IOSWatchMirrorTransport: WatchMirrorTransport {
     pusher.onWatchAppAvailable = onWatchAppAvailable
     pusher.onColdStateDelivered = { WatchRouteMirror.shared.channelDelivered($0) }
     pusher.onColdStateFailed = { WatchRouteMirror.shared.channelFailed($0) }
+    onMain { [pusher, watchSession] in
+      watchSession.link = pusher
+      pusher.onWatchSession = { payload, live in onMain { watchSession.received(payload, live: live) } }
+    }
     pusher.start()
   }
   func stop() {
     pusher.onCommand = nil
+    pusher.onWatchSession = nil
     pusher.onWatchAppAvailable = nil
     pusher.onColdStateDelivered = nil
     pusher.onColdStateFailed = nil
@@ -56,6 +64,7 @@ private final class IOSWatchMirrorTransport: WatchMirrorTransport {
   let mapTiles: WatchMapTileTransport = UnpairedWatchMapTiles()
   init(
     record: @escaping (String, [String: Any?]) -> Void,
+    watchSession: WatchSessionMessages,
     onWatchAppAvailable: @escaping () -> Void
   ) {}
   var reachable: Bool { false }
@@ -123,11 +132,14 @@ func iosWatchMirror(
   isStale: @escaping () -> Bool, groupFrame: @escaping () -> RideTogetherFrame?,
   command: @escaping (WatchCommand) -> Void,
   record: @escaping (String, [String: Any?]) -> Void,
+  watchSession: WatchSessionMessages,
   onNavigatingChanged: @escaping () -> Void,
   onWatchAppAvailable: @escaping () -> Void = {}
 ) -> WatchMirrorCoordinator {
   let nowMs = { Int64(ProcessInfo.processInfo.systemUptime * 1000) }
-  let transport = IOSWatchMirrorTransport(record: record, onWatchAppAvailable: onWatchAppAvailable)
+  let transport = IOSWatchMirrorTransport(
+    record: record, watchSession: watchSession, onWatchAppAvailable: onWatchAppAvailable
+  )
   let mapTiles = WatchMapTileSender(
     scheduler: scheduler, nowMs: nowMs,
     fetch: { await MapTiles.shared.tile(z: $0.z, x: $0.x, y: $0.y) },

@@ -279,4 +279,60 @@ final class VescFaultOccurrenceTrackerTests: XCTestCase {
     XCTAssertEqual(store.rows["id-1"]?.clearedAtMs, 2_000)
     XCTAssertEqual(tracker.openFaultId(boardId: "board"), "watch")
   }
+
+  private func watchFault(
+    code: Int = 9, lastObservedAtMs: Int64 = 900, clearedAtMs: Int64? = nil
+  ) -> VescFaultOccurrence {
+    VescFaultOccurrence(
+      id: "watch", boardId: "board", code: code, occurredAtMs: 500, lastObservedAtMs: lastObservedAtMs,
+      clearedAtMs: clearedAtMs, dismissed: false
+    )
+  }
+
+  func testAnAdoptedWatchFaultContinuesAsOneOccurrence() {
+    let tracker = makeTracker()
+    tracker.adopt(watchFault())
+    XCTAssertEqual(tracker.openFaultId(boardId: "board"), "watch")
+
+    clock = 3_000
+    tracker.onActiveFault(boardId: "board", code: 9)
+    store.upsert(watchFault(lastObservedAtMs: 3_000))
+    tracker.refresh(boardId: "board")
+    clock = 5_000
+    tracker.onActiveFault(boardId: "board", code: 9)
+
+    XCTAssertEqual(store.all.map(\.id), ["watch"])
+    XCTAssertEqual(store.all.first?.lastObservedAtMs, 5_000)
+    XCTAssertNil(store.all.first?.clearedAtMs)
+
+    clock = 6_000
+    tracker.onFaultCleared(boardId: "board")
+    XCTAssertEqual(store.all.map(\.clearedAtMs), [6_000])
+  }
+
+  func testAnAdoptedFaultClosesTheFaultThePhoneStillHeldOpen() {
+    let tracker = makeTracker()
+    tracker.onActiveFault(boardId: "board", code: 9)
+    clock = 8_000
+    tracker.adopt(watchFault(code: 4))
+
+    XCTAssertEqual(store.all.map(\.clearedAtMs), [1_000, nil])
+    XCTAssertEqual(tracker.openFaultId(boardId: "board"), "watch")
+  }
+
+  func testAnAdoptedFaultThatIsAlreadyClosedIsNotReopened() {
+    let tracker = makeTracker()
+    tracker.adopt(watchFault(clearedAtMs: 950))
+    XCTAssertNil(tracker.openFaultId(boardId: "board"))
+
+    tracker.onActiveFault(boardId: "board", code: 9)
+    XCTAssertEqual(store.all.map(\.id), ["watch", "id-1"])
+  }
+
+  func testADisabledCollectionAdoptsNothing() {
+    let tracker = makeTracker()
+    tracker.collectionEnabled = false
+    tracker.adopt(watchFault())
+    XCTAssertTrue(store.all.isEmpty)
+  }
 }

@@ -118,6 +118,11 @@ internal fun StandaloneOfferLayout(offer: StandaloneOffer, failure: String?, act
 }
 
 @Composable
+internal fun StandaloneNoticeLayout(notice: StandaloneNotice) {
+    StandaloneColumn { StandaloneTitle(notice.text) }
+}
+
+@Composable
 internal fun StandaloneLinkLayout(ride: StandaloneRide, ambient: AmbientMode, actions: StandaloneActions) {
     StandaloneColumn {
         StandaloneTitle(standalonePhaseLabel(ride.phase, ride.boardName), ambient.readout(PrimaryText))

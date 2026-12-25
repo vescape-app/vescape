@@ -1,6 +1,7 @@
 package expo.modules.vescapecore.service
 
 import app.vescape.core.protocol.BoardTransport
+import app.vescape.core.standalone.StandaloneRecordingIntent
 import expo.modules.vescapecore.database.AppSettings
 import expo.modules.vescapecore.replay.ReplayRecording
 import expo.modules.vescapecore.virtualboard.isVirtualBoardId
@@ -28,6 +29,7 @@ internal data class SessionConfig(
     val controllerId: String? = null,
     val pollIntervalMs: Long,
     val recordingEnabled: Boolean,
+    val recordingIntent: StandaloneRecordingIntent = StandaloneRecordingIntent.DEFAULT,
     val autoReconnect: Boolean = false,
     val linkAttemptId: Long? = null,
     val replay: ReplaySpec? = null,

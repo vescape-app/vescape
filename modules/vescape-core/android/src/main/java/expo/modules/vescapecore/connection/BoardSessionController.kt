@@ -2254,7 +2254,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
         if (next == publishedPhase) return
         publishedPhase = next
         rideTogether.onBoardPhaseChanged(next)
-        val linkedBoardId = boardConfig?.appBoardId?.takeIf { isBoardLinked() }
+        val linkedBoardId = this.linkedBoardId
         ExternalBatterySessionManager.setBoardLink(deviceId = boardConfig?.deviceId, connectedBoardId = linkedBoardId)
         VescFaultCoordinator.get(service.applicationContext).linkedBoardId = linkedBoardId
         pushWatchBoard()
@@ -2276,6 +2276,9 @@ internal class BoardSessionController(private val service: CoreForegroundService
             onAutoCloseFired()
         }
     }
+
+    /** @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `linkedBoardId` */
+    val linkedBoardId: String? get() = boardConfig?.takeIf { isBoardLinked() }?.appBoardId
 
     private fun isBoardLinked(): Boolean =
         boardStatus == BoardPhase.Connected || boardStatus == BoardPhase.Stale
@@ -2308,6 +2311,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
             reason = reason,
             gattStatus = gattStatus,
         )
+        sessionToken?.let(connects::sessionLinkLost)
     }
 
     private fun setError(message: String) {

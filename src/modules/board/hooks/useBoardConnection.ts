@@ -37,6 +37,7 @@ export function useBoardConnection() {
     nativeStateReady,
     stopScan,
     connect,
+    takeOverFromWatch,
     disconnect,
     stopTelemetryRecording,
   } = useBleStore(
@@ -45,6 +46,7 @@ export function useBoardConnection() {
       nativeStateReady: s.nativeStateReady,
       stopScan: s.stopScan,
       connect: s.connect,
+      takeOverFromWatch: s.takeOverFromWatch,
       disconnect: s.disconnect,
       stopTelemetryRecording: s.stopTelemetryRecording,
     })),
@@ -92,8 +94,8 @@ export function useBoardConnection() {
   }, [])
 
   const handleCancel = useCallback(() => {
-    const { status } = useBleStore.getState()
-    if (isBoardBusy(status)) {
+    const { status, watchSession } = useBleStore.getState()
+    if (isBoardBusy(status) || watchSession?.takingOver) {
       void disconnect()
     } else {
       stopScan()
@@ -109,6 +111,14 @@ export function useBoardConnection() {
     void connect(activeBoard.id)
   }, [activeBoard, connect])
 
+  const handleTakeOver = useCallback(
+    (id: string) => {
+      if (id !== activeBoardId) setActiveBoard(id)
+      void takeOverFromWatch(id)
+    },
+    [activeBoardId, setActiveBoard, takeOverFromWatch],
+  )
+
   return {
     boards,
     activeBoard,
@@ -120,5 +130,6 @@ export function useBoardConnection() {
     handleAddBoard,
     handleCancel,
     handleRetryConnect,
+    handleTakeOver,
   }
 }

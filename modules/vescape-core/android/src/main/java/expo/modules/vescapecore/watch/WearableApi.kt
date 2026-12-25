@@ -1,6 +1,7 @@
 package expo.modules.vescapecore.watch
 
 import android.content.Context
+import android.util.Log
 import androidx.annotation.AnyThread
 import androidx.annotation.WorkerThread
 import com.google.android.gms.common.GoogleApiAvailability
@@ -9,7 +10,10 @@ import com.google.android.gms.common.api.AvailabilityException
 import com.google.android.gms.common.api.CommonStatusCodes
 import com.google.android.gms.tasks.Tasks
 import com.google.android.gms.wearable.Wearable
+import expo.modules.vescapecore.service.VESC_SESSION_TAG
 import java.util.concurrent.ExecutionException
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 
 internal object WearableApi {
     @Volatile
@@ -21,6 +25,32 @@ internal object WearableApi {
     @AnyThread
     fun recheck() {
         available = null
+    }
+
+    @WorkerThread
+    fun sendMessage(context: Context, nodeId: String, path: String, payload: ByteArray, timeoutS: Long): Boolean = try {
+        if (available(context)) {
+            Tasks.await(
+                Wearable.getMessageClient(context.applicationContext).sendMessage(nodeId, path, payload),
+                timeoutS,
+                TimeUnit.SECONDS,
+            )
+            true
+        } else {
+            false
+        }
+    } catch (error: ExecutionException) {
+        notSent(nodeId, path, error)
+    } catch (error: TimeoutException) {
+        notSent(nodeId, path, error)
+    } catch (error: InterruptedException) {
+        Thread.currentThread().interrupt()
+        notSent(nodeId, path, error)
+    }
+
+    private fun notSent(nodeId: String, path: String, error: Exception): Boolean {
+        Log.w(VESC_SESSION_TAG, "Send of $path to $nodeId failed: ${error.message}")
+        return false
     }
 
     @WorkerThread

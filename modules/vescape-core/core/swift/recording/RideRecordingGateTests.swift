@@ -89,4 +89,25 @@ final class RideRecordingGateTests: XCTestCase {
     XCTAssertFalse(gate.isRecording)
     XCTAssertNil(gate.endBoardSession())
   }
+
+  func testAContinuedWatchRecordingStartsWithTheBoardSession() {
+    XCTAssertTrue(gate.beginBoardSession(boardId: "b1", startRequested: false, recordingIntent: .continue))
+    gate.started(boardId: "b1", nowMs: 1_000)
+    XCTAssertFalse(gate.boardReady(autoRecording: false))
+  }
+
+  func testARecordingStoppedOnTheWatchStaysStoppedUntilTheRiderStartsIt() {
+    XCTAssertFalse(gate.beginBoardSession(boardId: "b1", startRequested: true, recordingIntent: .stopped))
+    XCTAssertFalse(gate.boardReady(autoRecording: true))
+    XCTAssertTrue(gate.manualStart())
+    _ = gate.endBoardSession()
+    connect()
+    XCTAssertTrue(gate.boardReady(autoRecording: true))
+  }
+
+  func testAWatchRideWithoutAnIntentFollowsThePhoneSettings() {
+    XCTAssertFalse(gate.beginBoardSession(boardId: "b1", startRequested: false, recordingIntent: .default))
+    XCTAssertTrue(gate.boardReady(autoRecording: true))
+    XCTAssertTrue(gate.beginBoardSession(boardId: "b1", startRequested: true, recordingIntent: .default))
+  }
 }

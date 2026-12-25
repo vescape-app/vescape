@@ -43,7 +43,7 @@ extension DatabaseQueue {
   fileprivate func ingest(
     _ faults: [VescFaultOccurrence] = [], captures: [StandaloneFaultCapture] = [], warnings: [StandaloneBoardWarning] = [],
     battery: StandaloneLastBattery? = nil, odometer: StandaloneLastOdometer? = nil, telemetry: [ExternalChunk] = [], owner: String = board,
-    liveFaultId: (String) -> String? = { _ in nil }
+    liveFaultId: (String) -> String? = { _ in nil }, isRecording: Bool = false
   ) throws -> ExternalChunkIngestResult {
     try ingestExternalChunks(
       writer: { self }, epoch: try externalIngestEpoch(self),
@@ -51,7 +51,7 @@ extension DatabaseQueue {
         batchId: UUID().uuidString, telemetry: telemetry,
         boardState: ExternalBoardState(
           boardId: owner, faults: faults, captures: captures, warnings: warnings, lastBattery: battery, lastOdometer: odometer)),
-      nowMs: now, liveFaultId: liveFaultId, isRecording: { false })
+      nowMs: now, liveFaultId: liveFaultId, isRecording: { isRecording })
   }
 
   fileprivate func long(_ sql: String) throws -> Int64? { try read { try Int64.fetchOne($0, sql: sql) } }
@@ -270,5 +270,30 @@ func runExternalBoardStateContract() throws {
     try require(stamp == 300, "Clear All keeps the clearance")
     try require(try queue.ingest(warnings: [warning(250, 300)]) == unchanged, "Clear All does not unblock a stale finding")
     try require(try queue.ingest(warnings: [warning(250, 301)]) == changed, "a finding after the clear is stored")
+  }
+
+  do {
+    let queue = try migrated()
+    var clock = t0 + 2_000
+    let tracker = VescFaultOccurrenceTracker(store: VescFaultStore(dbWriter: queue), now: { clock }, newId: { "phone" })
+    let finalBatch = [fault("watch", t0 + 100)]
+    let finalTelemetry = [try chunk(board, [watchSample(t0 - 1_000), watchSample(t0 - 500)])]
+    tracker.adopt(fault("watch", t0 + 100))
+    try require(
+      try queue.ingest(finalBatch, telemetry: finalTelemetry, isRecording: true) == .deferred,
+      "the final watch batch waits while the phone records")
+    tracker.onActiveFault(boardId: board, code: 9)
+    clock = t0 + 4_000
+    tracker.onActiveFault(boardId: board, code: 9)
+    _ = try queue.ingest(finalBatch, telemetry: finalTelemetry, liveFaultId: { tracker.openFaultId(boardId: $0) })
+    tracker.refresh(boardId: board)
+    clock = t0 + 6_000
+    tracker.onActiveFault(boardId: board, code: 9)
+    clock = t0 + 7_000
+    tracker.onFaultCleared(boardId: board)
+    _ = try queue.ingest(finalBatch)
+    try require(
+      try VescFaultStore(dbWriter: queue).getForBoard(board) == [fault("watch", t0 + 7_000, t0 + 7_000)],
+      "a taken over fault stays one row")
   }
 }

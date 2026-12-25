@@ -21,6 +21,7 @@ interface MainScreenProps {
   onStopScan: () => void
   onRetryConnect: () => void
   onSwitchBoard: (id: string) => void
+  onTakeOver: (id: string) => void
   onSelectBoard: (id: string) => void
   onAddBoard: () => void
 }
@@ -88,6 +89,7 @@ export function MainScreen({
   onStopScan,
   onRetryConnect,
   onSwitchBoard,
+  onTakeOver,
   onSelectBoard,
   onAddBoard,
 }: MainScreenProps) {
@@ -257,6 +259,7 @@ export function MainScreen({
             onStopScan,
             onRetryConnect,
             onSwitchBoard,
+            onTakeOver,
             onSelectBoard,
             onAddBoard,
           }}

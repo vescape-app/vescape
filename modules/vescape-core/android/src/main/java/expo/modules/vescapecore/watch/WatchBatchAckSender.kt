@@ -357,19 +357,8 @@ internal object WatchBatchAckSender {
     payload: ByteArray,
   ): Boolean {
     if (!WearableApi.available(appContext)) return false
-    val messageClient = Wearable.getMessageClient(appContext)
-    val targets = resolveTargetNodes(appContext, targetNodeId)
-    if (targets.isEmpty()) return false
-    var delivered = false
-    for (nodeId in targets) {
-      try {
-        Tasks.await(messageClient.sendMessage(nodeId, path, payload), ACK_SEND_TIMEOUT_S, TimeUnit.SECONDS)
-        delivered = true
-      } catch (error: Exception) {
-        Log.w(VESC_SESSION_TAG, "Batch ack send to $nodeId failed: ${error.message}")
-      }
-    }
-    return delivered
+    return resolveTargetNodes(appContext, targetNodeId)
+      .count { nodeId -> WearableApi.sendMessage(appContext, nodeId, path, payload, ACK_SEND_TIMEOUT_S) } > 0
   }
 
   @WorkerThread

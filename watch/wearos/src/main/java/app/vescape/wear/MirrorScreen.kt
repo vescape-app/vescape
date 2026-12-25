@@ -45,11 +45,13 @@ internal fun MirrorScreen(
     val ride by StandaloneRideState.ride
     val offer by StandaloneOfferState.offer
     val rideFailure by StandaloneRideState.failure
+    val standaloneNotice by StandaloneRideState.notice
     val riding = ride != null
+    val handover = standaloneNotice?.takeIf { !riding && !isAmbient && (it.overMirror || state.status != MirrorStatus.LIVE) }
     val controlPages by rememberUpdatedState(if (riding) STANDALONE_CONTROL_PAGES else MIRROR_CONTROL_PAGES)
     val offering = !riding && !isAmbient && state.status != MirrorStatus.LIVE &&
         (offer != StandaloneOffer.Hidden || (rideFailure != null && state.frame == null))
-    val standalonePrompt = offering || (riding && state.frame == null)
+    val standalonePrompt = handover != null || offering || (riding && state.frame == null)
     var showClosePrompt by remember { mutableStateOf(false) }
     var controlHeld by remember { mutableStateOf(false) }
     val joined by remember { derivedStateOf { RideTogetherState.group.value != null } }
@@ -236,6 +238,7 @@ internal fun MirrorScreen(
                                                                 ambient = ambient,
                                                                 actions = standaloneActions,
                                                             )
+                                                            handover != null -> StandaloneNoticeLayout(handover)
                                                             else -> StandaloneOfferLayout(
                                                                 offer = offer,
                                                                 failure = rideFailure,

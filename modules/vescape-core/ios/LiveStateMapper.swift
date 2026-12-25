@@ -1,4 +1,5 @@
 import Foundation
+import VescapeCore
 
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/LiveStateMapper.kt `buildLiveState`
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `liveStateMap`
@@ -58,6 +59,7 @@ enum LiveStateMapper {
           "boardIds": coordinator.connects.reach.boardIds,
           "switchBoardId": coordinator.connects.reach.switchBoardId,
         ] as [String: Any?],
+        "watchSession": coordinator.connects.watchSession.map(watchSessionWire),
         "recording": [
           "enabled": coordinator.telemetryRecordingEnabled(),
           "paused": coordinator.recordingPaused(),
@@ -69,4 +71,15 @@ enum LiveStateMapper {
       ]
     }
   }
+}
+
+/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/LiveStateMapper.kt `watchSessionWire`
+/// @parity /modules/vescape-core/src/index.ts `WatchSession`
+private func watchSessionWire(_ session: WatchSession) -> [String: Any?] {
+  [
+    "boardId": session.boardId,
+    "state": session.state.rawValue,
+    "recording": session.recording,
+    "takingOver": session.takingOver,
+  ]
 }

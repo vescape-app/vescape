@@ -33,7 +33,7 @@ import expo.modules.vescapecore.watch.WatchSnapshot
 
 private const val ACTION_CONNECT = "app.vescape.wear.CONNECT"
 private const val ACTION_DISCONNECT = "app.vescape.wear.DISCONNECT"
-private const val EXTRA_BOARD_ID = "boardId"
+private const val EXTRA_START_ID = "startId"
 private const val WAKE_LOCK_TAG = "vescape:standalone-ride"
 private const val LAST_BATTERY_SAVE_INTERVAL_MS = 60_000L
 private const val DESTROY_SEAL_TIMEOUT_MS = 1_500L
@@ -60,6 +60,7 @@ internal data class StandaloneRide(
 internal object StandaloneRideState {
     val ride = mutableStateOf<StandaloneRide?>(null)
     val failure = mutableStateOf<String?>(null)
+    val notice = mutableStateOf<StandaloneNotice?>(null)
 }
 
 internal fun mirrorStatusFor(phase: BoardPhase): MirrorStatus = when (phase) {
@@ -81,6 +82,26 @@ internal fun standaloneDisconnectEndMarker(): String = MARKER_DISCONNECTED
 
 internal fun standaloneGiveUpEndMarker(everConnected: Boolean): String? =
     if (everConnected) MARKER_DISCONNECTED else null
+
+@MainThread
+internal class PendingConnect {
+    private var lastStartId = 0L
+    private var boardId: String? = null
+
+    fun request(boardId: String): Long {
+        this.boardId = boardId
+        return ++lastStartId
+    }
+
+    fun take(startId: Long): String? {
+        if (startId != lastStartId) return null
+        return boardId.also { boardId = null }
+    }
+
+    fun cancel(boardId: String) {
+        if (this.boardId == boardId) this.boardId = null
+    }
+}
 
 /**
  * TODO(watchOS parity): watchOS rides standalone inside an `HKWorkoutSession` (#839).
@@ -114,7 +135,7 @@ class StandaloneRideService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
-            ACTION_CONNECT -> connect(intent.getStringExtra(EXTRA_BOARD_ID))
+            ACTION_CONNECT -> takePendingConnect(intent.getLongExtra(EXTRA_START_ID, 0L))?.let(::connect)
             ACTION_DISCONNECT -> stopRide(endMarker = standaloneDisconnectEndMarker())
         }
         if (session == null && ending == null) stopSelf()
@@ -164,6 +185,7 @@ class StandaloneRideService : Service() {
         }
         promote(board, BoardPhase.Connecting)
         StandaloneRideState.ride.value = StandaloneRide(board.id, board.name, BoardPhase.Connecting)
+        StandaloneHandoverRuntime.get(this).rideStarted(board.id, board.name)
         MirrorIntakeState.apply { beginStandalone(settings.units) }
         acquireWakeLock()
         val output = WristAlertPlayer(this)
@@ -286,6 +308,7 @@ class StandaloneRideService : Service() {
     private fun finishRide() {
         ending = null
         endingRecorder = null
+        StandaloneHandoverRuntime.get(this).rideEnded()
         if (wakeLock.isHeld) wakeLock.release()
     }
 
@@ -346,6 +369,7 @@ class StandaloneRideService : Service() {
             idlePaused = session?.isIdlePaused == true,
             gpsStatus = gps?.currentStatus ?: WatchGpsStatus.OFF,
         )
+        StandaloneHandoverRuntime.get(this).rideChanged(phase, state.recording)
     }
 
     @SuppressLint("WakelockTimeout")
@@ -481,6 +505,7 @@ class StandaloneRideService : Service() {
     internal companion object {
         private var running: StandaloneRideService? = null
         private var wakeLevel = WakeLevel.ASLEEP
+        private val pendingConnect = PendingConnect()
 
         fun connect(context: Context, boardId: String) {
             if (!StandalonePermissions.boardGranted(context)) return
@@ -488,13 +513,21 @@ class StandaloneRideService : Service() {
                 context.startService(
                     Intent(context, StandaloneRideService::class.java)
                         .setAction(ACTION_CONNECT)
-                        .putExtra(EXTRA_BOARD_ID, boardId),
+                        .putExtra(EXTRA_START_ID, pendingConnect.request(boardId)),
                 )
             } catch (error: RuntimeException) {
+                pendingConnect.cancel(boardId)
                 if (error !is SecurityException && error !is IllegalStateException) throw error
                 refuseConnect("Could not start", "service not allowed: ${error.message}")
             }
         }
+
+        fun cancelPendingConnect(boardId: String) {
+            pendingConnect.cancel(boardId)
+            running?.let { if (it.nextBoardId == boardId) it.nextBoardId = null }
+        }
+
+        private fun takePendingConnect(startId: Long): String? = pendingConnect.take(startId)
 
         private fun refuseConnect(failure: String, reason: String) {
             StandaloneRideState.failure.value = failure

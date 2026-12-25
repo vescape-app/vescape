@@ -13,6 +13,7 @@ import expo.modules.vescapecore.telemetry.AppDataRepository
 import expo.modules.vescapecore.database.AppSettings
 import expo.modules.vescapecore.database.RECORDING_STOP_MARKER
 import app.vescape.core.recording.TelemetryCapture
+import app.vescape.core.standalone.StandaloneRecordingIntent
 import expo.modules.vescapecore.telemetry.TelemetryRepository
 
 // @parity /modules/vescape-core/ios/recording/RecordingCoordinator.swift
@@ -50,9 +51,9 @@ internal class RecordingCoordinator(
             )
             null
         } else null
-        if (gate.beginBoardSession(config.appBoardId, config.linkAttemptId == null && requestedTelemetryRecordingEnabled)) {
-            startRecording(config)
-        }
+        if (config.recordingIntent == StandaloneRecordingIntent.STOPPED) requestTelemetryRecording(false)
+        val startRequested = config.linkAttemptId == null && requestedTelemetryRecordingEnabled
+        if (gate.beginBoardSession(config.appBoardId, startRequested, config.recordingIntent)) startRecording(config)
     }
 
     fun markBoardReady(config: SessionConfig) {

@@ -5,6 +5,7 @@ import {
   stopScan as nativeStopScan,
   setTelemetryRecordingEnabled as nativeSetTelemetryRecordingEnabled,
   selectBoard as nativeSelectBoard,
+  takeOverFromWatch as nativeTakeOverFromWatch,
   stopBoard as nativeStopBoard,
   setDebugRecordingEnabled as nativeSetDebugRecordingEnabled,
   getLiveState as nativeGetLiveState,
@@ -22,6 +23,7 @@ import {
   setLiveSeriesMetrics as nativeSetLiveSeriesMetrics,
   type BoardPhase,
   type BoardsInReach,
+  type WatchSession,
   type ScanStatus,
   type LiveStateEvent,
   type LinkIntegrity,
@@ -69,12 +71,14 @@ interface BleState {
   bmsSeriesWindowMs: number | null
   linkIntegrity: LinkIntegrity
   reach: BoardsInReach
+  watchSession: WatchSession | null
 }
 
 interface BleActions {
   startScan: () => void
   stopScan: () => void
   connect: (boardId: string) => Promise<boolean>
+  takeOverFromWatch: (boardId: string) => Promise<void>
   disconnect: () => Promise<void>
   setRecordDebugSession: (enabled: boolean) => void
   syncNativeState: () => void
@@ -196,7 +200,7 @@ export function applyBoardLiveState(state: LiveStateEvent, source: 'snapshot' | 
     liveTelemetryRuntime.reset()
   }
 
-  const { reach } = useBleStore.getState()
+  const { reach, watchSession } = useBleStore.getState()
   set({
     status: state.board.phase,
     scanStatus: state.scan.phase,
@@ -210,6 +214,7 @@ export function applyBoardLiveState(state: LiveStateEvent, source: 'snapshot' | 
     recordingFailure: state.recording.failure ?? null,
     linkIntegrity: state.board.linkIntegrity,
     reach: dequal(reach, state.reach) ? reach : state.reach,
+    watchSession: dequal(watchSession, state.watchSession) ? watchSession : state.watchSession,
     lastTelemetryAt: isBoardConnected ? state.board.lastTelemetryAt : null,
   })
 }
@@ -414,6 +419,7 @@ export const useBleStore = create<BleState & BleActions>((set, get) => ({
   bmsSeriesWindowMs: null,
   linkIntegrity: 'unknown',
   reach: { boardIds: [], switchBoardId: null },
+  watchSession: null,
 
   startScan() {
     if (boardSessionBlocksScan(get().status)) return
@@ -478,6 +484,11 @@ export const useBleStore = create<BleState & BleActions>((set, get) => ({
       get().syncNativeState()
       return false
     }
+  },
+
+  async takeOverFromWatch(boardId: string) {
+    get().stopScan()
+    await nativeTakeOverFromWatch(boardId)
   },
 
   async disconnect() {

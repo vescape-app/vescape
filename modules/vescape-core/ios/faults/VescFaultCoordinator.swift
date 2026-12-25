@@ -66,6 +66,11 @@ final class VescFaultCoordinator {
     try tracker.setDismissed(id: id, dismissed: dismissed)
   }
 
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/faults/VescFaultCoordinator.kt `adopt`
+  func adopt(_ occurrence: VescFaultOccurrence) {
+    tracker.adopt(occurrence)
+  }
+
   func refresh(boardId: String) {
     tracker.refresh(boardId: boardId)
   }

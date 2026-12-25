@@ -10,6 +10,7 @@ import {
   RecordIcon,
   StopIcon,
   WarningCircleIcon,
+  WatchIcon,
   type Icon,
 } from 'phosphor-react-native'
 
@@ -76,6 +77,13 @@ const BOARD_CONNECTION_PILLS: FloatingStatusPillModel[] = [
   actionPill('Connect to the board', 'warning', BluetoothSlashIcon),
   actionPill('Connect to Floatwheel ADV', 'warning', BluetoothSlashIcon),
   actionPill('Switch to a Board with a very long name', 'warning', BluetoothSlashIcon),
+  actionPill('Take over Floatwheel ADV from watch', 'warning', WatchIcon),
+  {
+    kind: 'spinner',
+    text: 'Taking over Floatwheel ADV…',
+    color: theme.palette.sky.color,
+    onPress: noop,
+  },
   actionPill('Retry connection', 'error', BluetoothXIcon),
 ]
 

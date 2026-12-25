@@ -10,6 +10,7 @@ import app.vescape.core.connection.BoardLinkConfigKind
 import app.vescape.core.connection.BoardsInReach
 import app.vescape.core.location.LocationSnapshot
 import app.vescape.core.runtime.LinkIntegrity
+import app.vescape.core.standalone.WatchSession
 import expo.modules.vescapecore.alerts.AlertFeedback
 import expo.modules.vescapecore.alerts.alertSoundMaps
 import app.vescape.core.config.BoardConfigRevisionSource
@@ -21,6 +22,7 @@ import expo.modules.vescapecore.connection.BoardSessionController
 import expo.modules.vescapecore.database.AppSettings
 import expo.modules.vescapecore.database.VescapeDatabase
 import expo.modules.vescapecore.boardsInReachWire
+import expo.modules.vescapecore.watchSessionWire
 import expo.modules.vescapecore.liveStateWithStorageFailure
 import expo.modules.vescapecore.location.GpsPowerMode
 import expo.modules.vescapecore.notification.NotificationController
@@ -79,6 +81,9 @@ object BoardSessionHost {
 
     @Volatile
     internal var boardsInReach = BoardsInReach()
+
+    @Volatile
+    internal var watchSession: WatchSession? = null
 
     @Volatile
     private var gpsMonitoringWanted: Boolean = false
@@ -576,6 +581,7 @@ object BoardSessionHost {
             "error" to null,
         ),
         "reach" to boardsInReachWire(boardsInReach),
+        "watchSession" to watchSession?.let(::watchSessionWire),
         "recording" to mapOf(
             "enabled" to false,
             "paused" to false,

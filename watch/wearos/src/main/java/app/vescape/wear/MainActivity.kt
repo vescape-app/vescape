@@ -189,6 +189,7 @@ class MainActivity : ComponentActivity() {
         }
         StandaloneConfigState.attach(this)
         StandaloneSyncRuntime.start(this)
+        StandaloneHandoverRuntime.get(this)
         StandaloneRideService.refreshLocationPermission()
         publishWakeLevel()
         if (!ambient.value.active) connectMonitor.start()

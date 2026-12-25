@@ -213,6 +213,9 @@ internal object StandaloneClockSync {
     fun currentOffsetMs(context: Context): Long = ensureTracker(context).currentOffsetMs()
 
     @AnyThread
+    fun syncedOffsetMs(context: Context): Long? = ensureTracker(context).current().takeIf { it.synced }?.offsetMs
+
+    @AnyThread
     fun attach(context: Context) {
         val t = ensureTracker(context)
         publish(t.current())
