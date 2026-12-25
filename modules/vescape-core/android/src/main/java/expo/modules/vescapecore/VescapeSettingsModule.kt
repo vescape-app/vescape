@@ -15,6 +15,7 @@ import expo.modules.vescapecore.telemetry.AlertPresetPersistence
 import expo.modules.vescapecore.telemetry.AppDataRepository
 import expo.modules.vescapecore.telemetry.SettingChangeRouter
 import expo.modules.vescapecore.watch.WatchLastBatteryPusher
+import expo.modules.vescapecore.watch.WatchStandaloneConfigPusher
 import expo.modules.vescapecore.weather.WeatherAlertLevel
 import expo.modules.vescapecore.weather.WeatherCoordinator
 
@@ -112,6 +113,7 @@ class VescapeSettingsModule : VescapeModuleBase() {
         AppDataRepository.get(appCtx).deleteBoard(id)
         BoardConnects.get(appCtx).boardChanged(id, bleId = null)
         WatchLastBatteryPusher.push(context)
+        WatchStandaloneConfigPusher.push(appCtx)
       }
     }
 

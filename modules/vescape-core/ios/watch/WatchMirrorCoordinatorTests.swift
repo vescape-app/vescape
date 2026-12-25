@@ -28,6 +28,7 @@ final class WatchMirrorCoordinatorTests: XCTestCase {
     func pushBoard(_ board: WatchBoardLights) {}
     func pushRideNotices(_ notices: [RideNotice]) {}
     func pushLastBattery(_ battery: WatchLastBattery?) { batteries.append(battery) }
+    func pushStandaloneColdState(_ payload: Data) {}
   }
   private final class Sources: WatchMirrorSources {
     var subscribed = 0

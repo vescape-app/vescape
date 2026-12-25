@@ -1,4 +1,5 @@
 import Foundation
+import VescapeCore
 #if os(iOS)
 import WatchConnectivity
 
@@ -75,6 +76,14 @@ final class WatchTelemetryPusher: NSObject, WCSessionDelegate {
     desiredBattery = battery
     pushColdState(channel: watchLastBatteryChannel, payload: battery?.payload ?? [:])
     wakeComplication()
+  }
+
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/watch/WatchStandaloneConfig.kt `WatchStandaloneConfigPusher`
+  func pushStandaloneColdState(_ payload: Data) {
+    pushColdState(
+      channel: StandaloneWireChannel.configChannel,
+      payload: [StandaloneWireChannel.configDataKey: payload]
+    )
   }
 
   private func wakeComplication() {
@@ -159,6 +168,27 @@ final class WatchTelemetryPusher: NSObject, WCSessionDelegate {
   func session(_ session: WCSession, didReceiveMessageData messageData: Data) {
     guard let command = WatchCommandCodec.decode(messageData) else { return }
     onCommand?(command)
+  }
+
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/watch/WatchStandaloneListenerService.kt
+  func session(
+    _ session: WCSession,
+    didReceiveMessage message: [String: Any],
+    replyHandler: @escaping ([String: Any]) -> Void
+  ) {
+    if let data = message[StandaloneWireChannel.clockMessageKey] as? Data,
+       let pong = handleStandaloneClockPing(data) {
+      replyHandler([StandaloneWireChannel.clockMessageKey: pong])
+      return
+    }
+    replyHandler([:])
+  }
+
+  func session(_ session: WCSession, didReceiveMessage message: [String: Any]) {
+    if let data = message[StandaloneWireChannel.clockMessageKey] as? Data,
+       let pong = handleStandaloneClockPing(data) {
+      session.sendMessage([StandaloneWireChannel.clockMessageKey: pong], replyHandler: nil, errorHandler: nil)
+    }
   }
 
   func session(_ session: WCSession, didFinish fileTransfer: WCSessionFileTransfer, error: Error?) {

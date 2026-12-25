@@ -243,6 +243,7 @@ public class VescapeCoreModule: VescapeModuleBase, AnyModule {
       onMain {
         self.coordinator.connects.boardSelected(boardId)
         self.coordinator.pushWatchLastBattery()
+        self.coordinator.pushStandaloneColdState()
       }
     }
 
@@ -257,6 +258,7 @@ public class VescapeCoreModule: VescapeModuleBase, AnyModule {
               let result = self.selectedBoardConfig(boardId: boardId)
               onMain {
                 self.coordinator.pushWatchLastBattery()
+                self.coordinator.pushStandaloneColdState()
                 done(result)
               }
             }

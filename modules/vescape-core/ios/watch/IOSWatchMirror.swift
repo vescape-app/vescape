@@ -33,6 +33,7 @@ private final class IOSWatchMirrorTransport: WatchMirrorTransport {
   }
   func pushRoute(_ payload: [String: Any]) { pusher.pushColdState(channel: watchRouteChannel, payload: payload) }
   func pushLastBattery(_ battery: WatchLastBattery?) { pusher.pushLastBattery(battery) }
+  func pushStandaloneColdState(_ payload: Data) { pusher.pushStandaloneColdState(payload) }
   func pushBoard(_ board: WatchBoardLights) { pusher.pushColdState(channel: watchBoardChannel, payload: board.payload) }
   private var lastRideNoticesSentAtMs: Int64 = 0
   func pushRideNotices(_ notices: [RideNotice]) {
@@ -55,6 +56,7 @@ private final class IOSWatchMirrorTransport: WatchMirrorTransport {
   func pushWeather(_ weather: WatchWeather) {}
   func pushRoute(_ payload: [String: Any]) {}
   func pushLastBattery(_ battery: WatchLastBattery?) {}
+  func pushStandaloneColdState(_ payload: Data) {}
   func pushBoard(_ board: WatchBoardLights) {}
   func pushRideNotices(_ notices: [RideNotice]) {}
 }

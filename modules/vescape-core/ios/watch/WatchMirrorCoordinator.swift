@@ -21,6 +21,8 @@ protocol WatchMirrorTransport: AnyObject {
   func pushRideNotices(_ notices: [RideNotice])
   /// @platform-diff Android publishes committed storage directly through WatchLastBatteryPusher.
   func pushLastBattery(_ battery: WatchLastBattery?)
+  /// @platform-diff Android publishes `/standalone/config` directly through WatchStandaloneConfigPusher.
+  func pushStandaloneColdState(_ payload: Data)
 }
 
 protocol WatchMirrorSources: AnyObject {
@@ -200,4 +202,5 @@ final class WatchMirrorCoordinator {
   func pushBoard(_ board: WatchBoardLights) { transport.pushBoard(board) }
   func pushRideNotices(_ notices: [RideNotice]) { transport.pushRideNotices(notices) }
   func pushLastBattery(_ battery: WatchLastBattery?) { transport.pushLastBattery(battery) }
+  func pushStandaloneColdState(_ payload: Data) { transport.pushStandaloneColdState(payload) }
 }

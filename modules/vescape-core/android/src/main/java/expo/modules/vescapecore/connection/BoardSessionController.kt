@@ -157,6 +157,7 @@ import expo.modules.vescapecore.watch.GeoPoint
 import expo.modules.vescapecore.watch.RideTogetherFrame
 import expo.modules.vescapecore.watch.WatchBoard
 import expo.modules.vescapecore.watch.WatchLastBatteryPusher
+import expo.modules.vescapecore.watch.WatchStandaloneConfigPusher
 import expo.modules.vescapecore.watch.WatchLightsRelay
 import expo.modules.vescapecore.watch.WatchLightsSwitch
 import expo.modules.vescapecore.watch.WatchMirrorWakeLevel
@@ -802,6 +803,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
         notificationController.createChannel()
         refreshSelectedBoardName()
         WatchLastBatteryPusher.push(service)
+        WatchStandaloneConfigPusher.push(service)
         watchMirror.start()
         WatchRideNoticePusher.start(service)
         sessionWeather.start()
@@ -1453,6 +1455,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
                         repo.saveBoardConfigValues(values, origin.source, origin.tuneProfileId)
                     }
                 }
+                WatchStandaloneConfigPusher.push(service.applicationContext)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
@@ -1614,6 +1617,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
                         if (boardId != null && linkAttemptId != null) {
                             BoardSessionHost.freshConfigPersisted?.invoke(boardId, BoardLinkConfigKind.Motor, linkAttemptId)
                         }
+                        WatchStandaloneConfigPusher.push(service.applicationContext)
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Throwable) {
@@ -1744,6 +1748,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
         BoardSessionHost.appDataScope.launch {
             try {
                 AppDataRepository.get(appCtx).updateControllerId(boardId, controllerId)
+                WatchStandaloneConfigPusher.push(appCtx)
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
@@ -2185,6 +2190,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
             try {
                 AppDataRepository.get(appCtx).updateLastBattery(boardId, percent, voltage, now)
                 WatchLastBatteryPusher.push(appCtx)
+                WatchStandaloneConfigPusher.push(appCtx)
             } catch (error: Exception) {
                 RecordingStorageFailure.report("last_battery_save", "write_failed", error)
             }

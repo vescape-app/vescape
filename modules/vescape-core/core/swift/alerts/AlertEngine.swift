@@ -11,7 +11,7 @@ public func normalizedAlertRepeatSeconds(_ raw: Double?) -> Int64? {
 }
 
 /// @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/alerts/AlertEngine.kt `AlertRule`
-public struct AlertRule: Sendable {
+public struct AlertRule: Equatable, Sendable {
   public let boardId: String
   public let id: String
   public let controlId: String
@@ -85,6 +85,63 @@ public func withLegalModeOverlay(
       createdAt: 0
     ),
   ]
+}
+
+/// @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/alerts/AlertEngine.kt `effectiveAlertThresholds`
+/// @parity /src/modules/alerts/lib/resolvedAlertRules.ts `resolvedAlertRules`
+public func effectiveAlertThresholds(
+  _ rule: AlertRule,
+  refloatConfigValues: [String: Any],
+  motorConfigValues: [String: Any]
+) -> (Double, Double?)? {
+  guard rule.thresholdKind == "config-relative" else { return (rule.threshold, rule.thresholdMax) }
+  guard
+    let base = resolveConfigRelativeBase(rule.configFieldId, refloat: refloatConfigValues, motor: motorConfigValues),
+    let offset = rule.thresholdOffset
+  else { return nil }
+  return (base + offset, rule.thresholdMaxOffset.map { base + $0 })
+}
+
+/// @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/alerts/AlertEngine.kt `resolveFixedAlertRule`
+public func resolveFixedAlertRule(
+  _ rule: AlertRule,
+  refloatConfigValues: [String: Any],
+  motorConfigValues: [String: Any]
+) -> AlertRule? {
+  guard rule.enabled else { return nil }
+  guard let effective = effectiveAlertThresholds(
+    rule,
+    refloatConfigValues: refloatConfigValues,
+    motorConfigValues: motorConfigValues
+  ) else { return nil }
+  guard effective.0.isFinite else { return nil }
+  if let maxThreshold = effective.1, !maxThreshold.isFinite { return nil }
+  return AlertRule(
+    boardId: rule.boardId,
+    id: rule.id,
+    controlId: rule.controlId,
+    threshold: effective.0,
+    thresholdMax: effective.1,
+    thresholdKind: "fixed",
+    configFieldId: nil,
+    thresholdOffset: nil,
+    thresholdMaxOffset: nil,
+    enabled: true,
+    spec: rule.spec,
+    createdAt: rule.createdAt,
+    repeatEverySeconds: rule.repeatEverySeconds
+  )
+}
+
+/// @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/alerts/AlertEngine.kt `resolveFixedAlertRules`
+public func resolveFixedAlertRules(
+  _ rules: [AlertRule],
+  refloatConfigValues: [String: Any],
+  motorConfigValues: [String: Any]
+) -> [AlertRule] {
+  rules.compactMap {
+    resolveFixedAlertRule($0, refloatConfigValues: refloatConfigValues, motorConfigValues: motorConfigValues)
+  }
 }
 
 /// @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/alerts/AlertEngine.kt `FiredAlert`
@@ -225,14 +282,8 @@ public final class AlertEngine {
     return coalesceByControl(sorted)
   }
 
-  // @parity /src/modules/alerts/lib/resolvedAlertRules.ts `resolvedAlertRules`
   private func effectiveThresholds(_ rule: AlertRule) -> (Double, Double?)? {
-    guard rule.thresholdKind == "config-relative" else { return (rule.threshold, rule.thresholdMax) }
-    guard
-      let base = resolveConfigRelativeBase(rule.configFieldId, refloat: configValues, motor: motorConfigValues),
-      let offset = rule.thresholdOffset
-    else { return nil }
-    return (base + offset, rule.thresholdMaxOffset.map { base + $0 })
+    effectiveAlertThresholds(rule, refloatConfigValues: configValues, motorConfigValues: motorConfigValues)
   }
 
   private func coalesceByControl(_ sorted: [FiredAlert]) -> [FiredAlert] {

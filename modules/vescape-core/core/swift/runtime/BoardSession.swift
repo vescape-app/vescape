@@ -121,7 +121,7 @@ public func legalModeEnableError(
 }
 
 /// @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/runtime/BoardSession.kt
-public struct LinkIdentity {
+public struct LinkIdentity: Equatable, Sendable {
   public static let currentLinkVersion = 4
 
   public var linkVersion: Int?

@@ -13,7 +13,10 @@ enum DatabaseRestoreCoordinator {
         try DatabaseBackupManager.restoreBackup(uriString: uri)
       }.value
       await resetPostRestoreState(coordinator)
-      onMain { coordinator.pushWatchLastBattery() }
+      onMain {
+        coordinator.pushWatchLastBattery()
+        coordinator.pushStandaloneColdState()
+      }
     } catch {
       await resetPostRestoreState(coordinator)
       throw error

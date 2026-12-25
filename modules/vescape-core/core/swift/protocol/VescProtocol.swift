@@ -230,7 +230,7 @@ public enum VescUartUUIDs {
 }
 
 /// @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/protocol/BoardTransport.kt
-public enum BoardTransport: Equatable {
+public enum BoardTransport: Equatable, Sendable {
   case direct
   case can(Int)
 

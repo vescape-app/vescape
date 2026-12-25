@@ -229,6 +229,29 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
   private let configPersistenceQueue = DispatchQueue(label: "app.vescape.config.persistence", qos: .userInitiated)
   private let boardConfigStore = BoardConfigStore.shared
   private let motorConfigStore = MotorConfigStore.shared
+  private lazy var standaloneColdStatePusher = WatchStandaloneColdStatePusher(
+    load: { [weak self] revision, generatedAtMs in
+      guard let self else { return nil }
+      return try buildStandaloneColdState(
+        settings: try self.appData.getSettings(),
+        boards: try self.appData.getBoards(),
+        legalSpeeds: self.legalPolicyCatalog.speeds,
+        enabledAlertRules: { try self.appData.getEnabledAlertRules($0) },
+        refloatConfigValues: { try self.boardConfigStore.loadLatest(boardId: $0)?.values ?? [:] },
+        motorConfigValues: { try self.motorConfigStore.loadLatest(boardId: $0)?.values ?? [:] },
+        revision: revision,
+        generatedAtMs: generatedAtMs
+      )
+    },
+    write: { [weak self] payload in
+      self?.watchMirror.pushStandaloneColdState(payload)
+    },
+    record: { name, props in
+      var merged = props
+      merged["operation"] = "watch"
+      DiagnosticsRecorder.shared.record(eventName: name, properties: merged)
+    }
+  )
   private lazy var configPort = SessionConfigRWPort(controller: self)
   private lazy var configController = ConfigRWController(scheduler: scheduler, port: configPort)
   private lazy var locationTracker = LocationTracker(
@@ -904,6 +927,7 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `loadAlertRules`
   func reloadAlertRules() {
+    pushStandaloneColdState()
     guard let boardId = config?.appBoardId else {
       alertCoordinator.replaceRules([])
       return
@@ -1531,13 +1555,16 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
     configPersistenceQueue.async { [weak self] in
       var freshSave: FreshBoardConfigSave?
       var freshSavedOk = false
+      var savedOk = false
       do {
         switch origin {
         case .freshRead:
           freshSave = try store.saveFresh(values)
           freshSavedOk = true
+          savedOk = true
         case .vescapeWrite(let source, let tuneProfileId):
           try store.saveWrite(values, source: source, tuneProfileId: tuneProfileId)
+          savedOk = true
         }
       } catch {
         RecordingStorageFailure.report(operation: "board_config_save", category: "write_failed", error: error)
@@ -1553,6 +1580,9 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
         }
         if freshSavedOk, let boardId = values.boardId, let attemptId = linkAttemptId {
           self?.onFreshConfigPersisted?(boardId, .board, attemptId)
+        }
+        if savedOk {
+          self?.pushStandaloneColdState()
         }
         onPersisted?()
       }
@@ -1698,6 +1728,7 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
             if let boardId = decoded.boardId, let attemptId = linkAttemptId {
               self?.onFreshConfigPersisted?(boardId, .motor, attemptId)
             }
+            self?.pushStandaloneColdState()
           }
         } catch {
           RecordingStorageFailure.report(operation: "motor_config_save", category: "write_failed", error: error)
@@ -1810,6 +1841,7 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
     do {
       try appData.updateControllerId(boardId: config.appBoardId, controllerId: controllerId)
       self.config?.controllerId = controllerId
+      pushStandaloneColdState()
     } catch {
       RecordingStorageFailure.report(operation: "controller_id_backfill", category: "write_failed", error: error)
     }
@@ -1899,6 +1931,7 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
       try appData.updateLastBattery(boardId: boardId, percent: percent, voltage: voltage, atMs: now)
       lastBatteryPersistedAt = now
       pushWatchLastBattery()
+      pushStandaloneColdState()
     } catch {
       RecordingStorageFailure.report(operation: "last_battery_save", category: "write_failed", error: error)
     }
@@ -1925,6 +1958,11 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
     } catch {
       RecordingStorageFailure.reportRead(operation: "watch_last_battery_read", error: error)
     }
+  }
+
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/watch/WatchStandaloneConfig.kt `WatchStandaloneConfigPusher`
+  func pushStandaloneColdState() {
+    standaloneColdStatePusher.push()
   }
 
   private func recordAlertDiagnostic(_ name: String, _ props: [String: Any?]) {
@@ -1969,6 +2007,7 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
   func startWatchMirror() {
     watchMirror.start()
     pushWatchLastBattery()
+    pushStandaloneColdState()
     reloadWatchSettings()
     pushWatchBoard()
     removeRideNoticesListener = RideNotices.shared.addListener { [weak self] in self?.watchMirror.pushRideNotices($0) }

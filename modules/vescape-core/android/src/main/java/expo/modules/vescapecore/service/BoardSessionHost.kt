@@ -38,6 +38,7 @@ import expo.modules.vescapecore.telemetry.TelemetryRepository
 import expo.modules.vescapecore.watch.WatchLightsSwitch
 import expo.modules.vescapecore.watch.WatchMirrorWakeLevel
 import expo.modules.vescapecore.watch.WatchSettingsPusher
+import expo.modules.vescapecore.watch.WatchStandaloneConfigPusher
 import expo.modules.vescapecore.watch.toWatchSettings
 import expo.modules.vescapecore.weather.WeatherAlertLine
 import io.sentry.Sentry
@@ -433,9 +434,11 @@ object BoardSessionHost {
 
     fun reloadAlertRules(context: Context) {
         val generation = alertRulesGeneration.incrementAndGet()
+        val appContext = context.applicationContext
+        WatchStandaloneConfigPusher.push(appContext)
         appDataScope.launch {
             alertRulesReloadMutex.withLock {
-                activeService?.controller?.loadAlertRules(context.applicationContext, generation)
+                activeService?.controller?.loadAlertRules(appContext, generation)
             }
         }
     }

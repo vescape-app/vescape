@@ -60,5 +60,8 @@ enum SettingChangeRouter {
     if watchSourceSettingKeys.contains(key) {
       onMain { coordinator.reloadWatchSettings() }
     }
+    if standaloneColdStateSettingKeys.contains(key) {
+      onMain { coordinator.pushStandaloneColdState() }
+    }
   }
 }

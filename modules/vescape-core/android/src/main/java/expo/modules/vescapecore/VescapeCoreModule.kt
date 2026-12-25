@@ -46,6 +46,7 @@ import expo.modules.vescapecore.virtualboard.VirtualBoardError
 import expo.modules.vescapecore.virtualboard.VirtualBoards
 import expo.modules.vescapecore.virtualboard.isVirtualBoardId
 import expo.modules.vescapecore.watch.WatchLastBatteryPusher
+import expo.modules.vescapecore.watch.WatchStandaloneConfigPusher
 import expo.modules.vescapecore.watch.WatchRideNoticePusher
 import expo.modules.vescapecore.watch.WatchRouteMirror
 import expo.modules.vescapecore.weather.WeatherAlertLine
@@ -219,6 +220,7 @@ class VescapeCoreModule : VescapeModuleBase() {
       }
       connects.boardSelected(boardId)
       WatchLastBatteryPusher.push(context)
+      WatchStandaloneConfigPusher.push(appCtx)
       CompanionPresence.refreshForSelectedBoard(appCtx)
     }
 
@@ -406,6 +408,7 @@ class VescapeCoreModule : VescapeModuleBase() {
             connects.selection.store(ticket, boardId)
           }
           WatchLastBatteryPusher.push(appCtx)
+          WatchStandaloneConfigPusher.push(appCtx)
           CompanionPresence.refreshForSelectedBoard(appCtx)
           buildSessionConfig(appCtx, boardId, BoardSessionLaunch.requestedDebugRecordingEnabled)
         },

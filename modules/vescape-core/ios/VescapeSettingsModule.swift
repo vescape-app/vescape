@@ -96,6 +96,7 @@ public class VescapeSettingsModule: VescapeModuleBase, AnyModule {
         try self.appData.deleteBoard(id)
         onMain {
           self.coordinator.pushWatchLastBattery()
+          self.coordinator.pushStandaloneColdState()
           self.coordinator.connects.boardChanged(id, bleId: nil)
         }
       }
