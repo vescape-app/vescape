@@ -104,6 +104,15 @@ final class WatchTelemetryPusher: NSObject, WCSessionDelegate {
     }
   }
 
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/watch/WatchRoutePusher.kt `pushDirectionPoint`
+  func pushDirectionPoint(_ payload: [String: Any]) {
+    pushColdState(channel: watchDirectionPointChannel, payload: payload)
+    guard let session, canPush else { return }
+    session.sendMessage([watchDirectionPointChannel: payload], replyHandler: nil) { [weak self] error in
+      self?.reportIssue("watch_frame_send_failed", ["path": watchDirectionPointChannel, "error": error.localizedDescription])
+    }
+  }
+
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/watch/WatchRideNoticePusher.kt `WatchRideNoticePusher`
   func pushRideNotices(_ notices: [RideNotice], sentAtMs: Int64) {
     let frame = RideNoticeFrameCodec.encode(rideNoticeFrame(notices, sentAtMs: sentAtMs))
