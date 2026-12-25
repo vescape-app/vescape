@@ -1,5 +1,6 @@
 package expo.modules.vescapecore.telemetry
 
+import app.vescape.core.battery.BatterySocEstimator
 import expo.modules.vescapecore.alerts.AlertPresetSpec
 import expo.modules.vescapecore.alerts.GeigerLevel
 import org.json.JSONObject
@@ -60,7 +61,7 @@ internal object AlertPresetGenerator {
     }
   }
   private val cellPresetIds: Set<String> by lazy {
-    val cells = resource("cell-presets").getJSONArray("cells")
+    val cells = JSONObject(BatterySocEstimator.bundledPresetsJson()).getJSONArray("cells")
     (0 until cells.length()).map { cells.getJSONObject(it).getString("id") }.toSet()
   }
 

@@ -36,6 +36,7 @@ beforeEach(() => {
   write('assets/images/icon.png', 'icon')
   write('shared/alerts/packs/effects-arc/severity.warning.m4a', 'beep')
   write('shared/data/cell-presets.json', '{}')
+  write('shared/data/legal-policies.json', '{}')
   write('modules/vescape-core/expo-module.config.json', '{}')
   write('modules/vescape-core/ios/VescapeNative.podspec', 'spec')
   write('modules/vescape-core/ios/VescapeCoreModule.swift', 'class VescapeCoreModule {}')
@@ -180,6 +181,19 @@ describe('prebuildFingerprint', () => {
     expect(prebuildFingerprint('ios', root)).not.toEqual(iosBefore)
   })
 
+  it('tracks the watchOS target config and pods on iOS, but not its Swift sources', () => {
+    const before = prebuildFingerprint('ios', root)
+    write('watch/watchos/MirrorScreen.swift', 'struct MirrorScreen {}')
+    expect(prebuildFingerprint('ios', root)).toEqual(before)
+
+    write('watch/watchos/pods.rb', "pod 'VescapeCore'")
+    const withPods = prebuildFingerprint('ios', root)
+    expect(withPods).not.toEqual(before)
+
+    write('watch/watchos/expo-target.config.js', 'module.exports = {}')
+    expect(prebuildFingerprint('ios', root)).not.toEqual(withPods)
+  })
+
   it('ignores Swift edits, which prebuild does not regenerate', () => {
     const before = prebuildFingerprint('ios', root)
     write('modules/vescape-core/ios/BoardPhase.swift', 'enum BoardPhase {}')
@@ -216,8 +230,8 @@ describe('shared assets', () => {
     expect(missingSharedOutputs(root)).toEqual([
       'modules/vescape-core/android/src/main/assets/alert-packs/effects-arc/severity.warning.m4a',
       'modules/vescape-core/ios/alert-packs/effects-arc/severity.warning.m4a',
-      'modules/vescape-core/android/src/main/assets/data/cell-presets.json',
-      'modules/vescape-core/android/src/test/resources/data/cell-presets.json',
+      'modules/vescape-core/android/src/main/assets/data/legal-policies.json',
+      'modules/vescape-core/android/src/test/resources/data/legal-policies.json',
     ])
   })
 
@@ -255,6 +269,14 @@ describe('shared assets', () => {
 
     copyShared(root, { quiet: true })
     expect(missingSharedOutputs(root)).toEqual([])
+  })
+
+  it('leaves cell presets to VescapeCore and drops a copy an older sync made', () => {
+    const copy = 'modules/vescape-core/android/src/main/assets/data/cell-presets.json'
+    write(copy, '{}')
+    copyShared(root, { quiet: true })
+
+    expect(existsSync(join(root, copy))).toBe(false)
   })
 
   it('gives Windows pack paths forward slashes, so the pack filter still matches them', () => {

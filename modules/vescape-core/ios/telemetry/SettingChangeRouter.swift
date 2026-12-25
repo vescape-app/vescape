@@ -37,6 +37,12 @@ enum SettingChangeRouter {
     try RecordingStorageFailure.requireAvailable()
     try appData.updateSetting(key, rawValue: rawValue)
 
+    if key == "selectedBoardId" {
+      onMain { coordinator.connects.boardSelected(rawValue as? String) }
+    }
+    if key == "autoConnect", let enabled = rawValue as? Bool {
+      onMain { if enabled { coordinator.connects.launch() } else { coordinator.connects.disallow(.launch) } }
+    }
     if telemetrySettingKeys.contains(key) {
       onMain { coordinator.reloadTelemetrySettings() }
     }

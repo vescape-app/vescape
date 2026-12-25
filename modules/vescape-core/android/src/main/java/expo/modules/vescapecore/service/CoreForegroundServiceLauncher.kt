@@ -9,24 +9,18 @@ import android.util.Log
 
 internal enum class ForegroundServiceStartAction {
     BoardSession,
-    CompanionDevice,
-    AutoConnectSelectedBoard,
     AccessorySessions,
     GpsMonitoring,
     RideTogetherObserve,
 }
 
 internal enum class ForegroundServiceLaunchSkipReason {
-    AutoConnectDisabled,
-    SelectedBoardMissing,
     BluetoothPermissionMissing,
     LocationPermissionMissing,
 }
 
 internal data class ForegroundServiceLaunchPreflight(
     val action: ForegroundServiceStartAction,
-    val autoConnectEnabled: Boolean = true,
-    val selectedBoardId: String? = null,
     val bluetoothConnectGranted: Boolean = true,
     val locationGranted: Boolean = true,
     val virtualBoard: Boolean = false,
@@ -41,8 +35,6 @@ internal data class ForegroundServiceLaunchResult(
         when (skipReason) {
             ForegroundServiceLaunchSkipReason.BluetoothPermissionMissing -> "BLUETOOTH_PERMISSION"
             ForegroundServiceLaunchSkipReason.LocationPermissionMissing -> "LOCATION_PERMISSION"
-            ForegroundServiceLaunchSkipReason.AutoConnectDisabled,
-            ForegroundServiceLaunchSkipReason.SelectedBoardMissing,
             null -> "FOREGROUND_SERVICE_START"
         }
 
@@ -57,8 +49,6 @@ internal data class ForegroundServiceLaunchResult(
 
 private val ForegroundServiceLaunchSkipReason.message: String
     get() = when (this) {
-        ForegroundServiceLaunchSkipReason.AutoConnectDisabled -> "auto-connect disabled"
-        ForegroundServiceLaunchSkipReason.SelectedBoardMissing -> "selected board missing"
         ForegroundServiceLaunchSkipReason.BluetoothPermissionMissing -> "Bluetooth permission not granted"
         ForegroundServiceLaunchSkipReason.LocationPermissionMissing -> "location permission not granted"
     }
@@ -67,20 +57,11 @@ internal fun foregroundServiceLaunchSkipReason(
     preflight: ForegroundServiceLaunchPreflight,
 ): ForegroundServiceLaunchSkipReason? =
     when (preflight.action) {
-        ForegroundServiceStartAction.BoardSession,
-        ForegroundServiceStartAction.CompanionDevice -> {
+        ForegroundServiceStartAction.BoardSession -> {
             if (!preflight.bluetoothConnectGranted && !preflight.virtualBoard) {
                 ForegroundServiceLaunchSkipReason.BluetoothPermissionMissing
             } else {
                 null
-            }
-        }
-        ForegroundServiceStartAction.AutoConnectSelectedBoard -> {
-            when {
-                !preflight.autoConnectEnabled -> ForegroundServiceLaunchSkipReason.AutoConnectDisabled
-                preflight.selectedBoardId.isNullOrBlank() -> ForegroundServiceLaunchSkipReason.SelectedBoardMissing
-                !preflight.bluetoothConnectGranted && !preflight.virtualBoard -> ForegroundServiceLaunchSkipReason.BluetoothPermissionMissing
-                else -> null
             }
         }
         ForegroundServiceStartAction.AccessorySessions -> {
@@ -101,50 +82,28 @@ internal fun foregroundServiceLaunchSkipReason(
     }
 
 internal object CoreForegroundServiceLauncher {
-    fun startBoardSession(context: Context, virtualBoard: Boolean, beforeStart: () -> Unit): ForegroundServiceLaunchResult =
-        startConnectedDevice(
-            context = context,
-            action = ForegroundServiceStartAction.BoardSession,
-            intentAction = ACTION_START_SESSION,
-            failurePrefix = "Board session service start",
-            beforeStart = beforeStart,
-            virtualBoard = virtualBoard,
-        )
-
-    fun onCompanionDeviceAppeared(context: Context, address: String): ForegroundServiceLaunchResult =
-        startConnectedDevice(
-            context = context,
-            action = ForegroundServiceStartAction.CompanionDevice,
-            intentAction = ACTION_COMPANION_DEVICE_APPEARED,
-            failurePrefix = "Companion service start",
-            beforeStart = {},
-        ) {
-            putExtra(EXTRA_COMPANION_ADDRESS, address)
-        }
-
-    fun autoConnectSelectedBoard(
-        context: Context,
-        autoConnectEnabled: Boolean,
-        selectedBoardId: String?,
-        virtualBoard: Boolean,
-    ): ForegroundServiceLaunchResult {
-        val skipReason = foregroundServiceLaunchSkipReason(
+    fun boardSessionRefusal(context: Context, virtualBoard: Boolean): ForegroundServiceLaunchResult? =
+        foregroundServiceLaunchSkipReason(
             ForegroundServiceLaunchPreflight(
-                action = ForegroundServiceStartAction.AutoConnectSelectedBoard,
-                autoConnectEnabled = autoConnectEnabled,
-                selectedBoardId = selectedBoardId,
+                action = ForegroundServiceStartAction.BoardSession,
                 bluetoothConnectGranted = hasBluetoothConnectPermission(context),
                 virtualBoard = virtualBoard,
             ),
-        )
-        if (skipReason != null) return ForegroundServiceLaunchResult(started = false, skipReason = skipReason)
-        return startForegroundService(
+        )?.let { ForegroundServiceLaunchResult(started = false, skipReason = it) }
+
+    fun startBoardSession(context: Context, virtualBoard: Boolean): ForegroundServiceLaunchResult =
+        boardSessionRefusal(context, virtualBoard) ?: startForegroundService(
             context = context,
-            intentAction = ACTION_AUTO_CONNECT_SELECTED_BOARD,
-            failurePrefix = "Auto-connect service start",
-            beforeStart = {},
+            intentAction = ACTION_START_SESSION,
+            failurePrefix = "Board session service start",
         )
-    }
+
+    fun startForAutoStart(context: Context): ForegroundServiceLaunchResult =
+        boardSessionRefusal(context, virtualBoard = false) ?: startForegroundService(
+            context = context,
+            intentAction = ACTION_COMPANION_DEVICE_APPEARED,
+            failurePrefix = "Auto start service start",
+        )
 
     fun autoConnectAccessories(context: Context): ForegroundServiceLaunchResult {
         val skipReason = foregroundServiceLaunchSkipReason(
@@ -158,7 +117,6 @@ internal object CoreForegroundServiceLauncher {
             context = context,
             intentAction = ACTION_AUTO_CONNECT_ACCESSORIES,
             failurePrefix = "Accessory session service start",
-            beforeStart = {},
         )
     }
 
@@ -191,36 +149,14 @@ internal object CoreForegroundServiceLauncher {
         }
     }
 
-    private fun startConnectedDevice(
-        context: Context,
-        action: ForegroundServiceStartAction,
-        intentAction: String,
-        failurePrefix: String,
-        beforeStart: () -> Unit,
-        virtualBoard: Boolean = false,
-        configure: Intent.() -> Unit = {},
-    ): ForegroundServiceLaunchResult {
-        val skipReason = foregroundServiceLaunchSkipReason(
-            ForegroundServiceLaunchPreflight(
-                action = action,
-                bluetoothConnectGranted = hasBluetoothConnectPermission(context),
-                virtualBoard = virtualBoard,
-            ),
-        )
-        if (skipReason != null) return ForegroundServiceLaunchResult(started = false, skipReason = skipReason)
-        return startForegroundService(context, intentAction, failurePrefix, beforeStart, configure)
-    }
-
     private fun startForegroundService(
         context: Context,
         intentAction: String,
         failurePrefix: String,
-        beforeStart: () -> Unit,
-        configure: Intent.() -> Unit = {},
+        beforeStart: () -> Unit = {},
     ): ForegroundServiceLaunchResult {
         val intent = Intent(context, CoreForegroundService::class.java).apply {
             action = intentAction
-            configure()
         }
         beforeStart()
         return try {

@@ -24,16 +24,19 @@ let testSupportSources: Set<String> = [
   "replay/ConfigReplayHarness.swift",
   "accessory/AccessoryFixtures.swift",
   "integration/CoreIntegrationHarness.swift",
+  "connection/BoardConnectTestSupport.swift",
   "protocol/HubBoardLink.swift",
 ]
 
 let nativeBundledResources: Set<String> = [
-  "cell-presets.json", "alert-preset-definitions.json"
+  "alert-preset-definitions.json"
 ]
 
-let coreBundledResources: Set<String> = [
-  "refloat-field-overlay.json"
-]
+let coreBundledResources = Set(
+  ((try? FileManager.default.contentsOfDirectory(
+    atPath: packageRoot.appendingPathComponent("core/swift").path)) ?? [])
+    .filter { $0.hasSuffix(".json") }
+)
 
 struct SourceTree {
   var library: [String] = []

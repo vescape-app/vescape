@@ -10,6 +10,7 @@ import androidx.sqlite.execSQL
 internal object SyncSchema {
   const val GLOBAL_SEQUENCE = "global"
   const val PULL_ACTIVE = "pull_active"
+  const val CHUNK_BASE = "chunk_base"
   const val LAST_SYNCED_AT_KEY = "syncLastSyncedAtMs"
 
   private val V59_TRIGGER_STAMPED_TABLES = listOf(
@@ -60,6 +61,12 @@ internal object SyncSchema {
     "vesc_fault_capture_samples",
   )
 
+  /** @parity /modules/vescape-core/ios/database/SyncSchema.swift `minuteChunkTables` */
+  val MINUTE_CHUNK_TABLES = listOf("ride_track_chunks", "telemetry_chunks")
+
+  /** @parity /modules/vescape-core/ios/database/SyncSchema.swift `dirtyChunkSql` */
+  fun dirtyChunkSql(chunk: String): String = "$chunk.sync_seq > 0 AND $chunk.base_updated_at IS NOT $chunk.updated_at"
+
   private const val NOW_MS = "CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER)"
   private const val CURRENT_SEQ = "(SELECT value FROM sync_sequences WHERE name = '$GLOBAL_SEQUENCE')"
   private const val NOT_PULLING = "NOT EXISTS (SELECT 1 FROM sync_sequences WHERE name = '$PULL_ACTIVE' AND value = 1)"
@@ -75,11 +82,23 @@ internal object SyncSchema {
     "DELETE FROM sync_pull_cursors",
     "DELETE FROM sync_actions",
     "DELETE FROM app_settings WHERE key IN ('$LAST_SYNCED_AT_KEY', 'syncRidesEnabled', 'syncPlacesEnabled', 'syncRidesBannerDismissed')",
+    FORGET_CHUNK_BASE_SQL,
+  ) + withoutTriggers(
+    MINUTE_CHUNK_TABLES.map { "UPDATE $it SET base_updated_at = NULL, sync_seq = 0 WHERE base_updated_at IS NOT NULL OR sync_seq != 0" },
   ) + (MUTABLE_TABLES + INSERT_ONLY_SEQ_TABLES).map { table ->
     "INSERT OR REPLACE INTO sync_cursors (table_name, uploaded_seq) VALUES ('$table', COALESCE((SELECT MAX(sync_seq) FROM $table), 0))"
   } + (PULLED_FLAG_TABLES + "diagnostic_events").map { table ->
     "INSERT OR REPLACE INTO sync_cursors (table_name, uploaded_seq) VALUES ('$table', COALESCE((SELECT MAX(id) FROM $table), 0))"
   } + "UPDATE ride_track_points SET pulled = 1 WHERE pulled = 0"
+
+  const val FORGET_CHUNK_BASE_SQL = "DELETE FROM sync_sequences WHERE name = '$CHUNK_BASE'"
+
+  /** @parity /modules/vescape-core/ios/database/SyncSchema.swift `writeChunkBaseSql` */
+  fun writeChunkBaseSql(supported: Boolean): String =
+    "INSERT OR REPLACE INTO sync_sequences (name, value) VALUES ('$CHUNK_BASE', ${if (supported) 1 else 0})"
+
+  /** @parity /modules/vescape-core/ios/database/SyncSchema.swift `chunkBaseSql` */
+  const val CHUNK_BASE_SQL = "SELECT value FROM sync_sequences WHERE name = '$CHUNK_BASE'"
 
   const val FORGET_LAST_SYNCED_SQL = "DELETE FROM app_settings WHERE key = '$LAST_SYNCED_AT_KEY'"
 
@@ -91,6 +110,7 @@ internal object SyncSchema {
     "DELETE FROM sync_pull_cursors",
     "DELETE FROM sync_actions",
     FORGET_LAST_SYNCED_SQL,
+    FORGET_CHUNK_BASE_SQL,
   ) + adoptPulledRowsSql(SYNCED_ROW_TABLES)
 
   /**
@@ -103,17 +123,57 @@ internal object SyncSchema {
 
   private fun quoted(names: Set<String>): String = names.sorted().joinToString(", ") { "'$it'" }
 
-  private fun adoptPulledRowsSql(tables: Set<String>): List<String> = listOf(
-    SEED_SQL,
-    "INSERT OR REPLACE INTO sync_sequences (name, value) VALUES ('$PULL_ACTIVE', 1)",
-  ) + (MUTABLE_TABLES + INSERT_ONLY_SEQ_TABLES).filter { it in tables }.flatMap { table ->
-    listOf(
-      "UPDATE $table SET sync_seq = $CURRENT_SEQ + rowid WHERE sync_seq = 0",
-      "UPDATE sync_sequences SET value = value + COALESCE((SELECT MAX(rowid) FROM $table), 0) WHERE name = '$GLOBAL_SEQUENCE'",
-    )
-  } + PULLED_FLAG_TABLES.filter { it in tables }.map { table ->
-    "UPDATE $table SET pulled = 0 WHERE pulled = 1"
-  } + "INSERT OR REPLACE INTO sync_sequences (name, value) VALUES ('$PULL_ACTIVE', 0)"
+  private fun withoutTriggers(sql: List<String>): List<String> =
+    listOf("INSERT OR REPLACE INTO sync_sequences (name, value) VALUES ('$PULL_ACTIVE', 1)") + sql +
+      "INSERT OR REPLACE INTO sync_sequences (name, value) VALUES ('$PULL_ACTIVE', 0)"
+
+  private fun adoptPulledRowsSql(tables: Set<String>): List<String> = listOf(SEED_SQL) + withoutTriggers(
+    (MUTABLE_TABLES + INSERT_ONLY_SEQ_TABLES).filter { it in tables }.flatMap { table ->
+      listOf(
+        "UPDATE $table SET sync_seq = $CURRENT_SEQ + rowid WHERE sync_seq = 0",
+        "UPDATE sync_sequences SET value = value + COALESCE((SELECT MAX(rowid) FROM $table), 0) WHERE name = '$GLOBAL_SEQUENCE'",
+      )
+    } + MINUTE_CHUNK_TABLES.filter { it in tables }.map { table ->
+      "UPDATE $table SET base_updated_at = NULL WHERE base_updated_at IS NOT NULL"
+    } + PULLED_FLAG_TABLES.filter { it in tables }.map { table ->
+      "UPDATE $table SET pulled = 0 WHERE pulled = 1"
+    },
+  )
+
+  private fun overlapsDirtyChunkSql(action: String): String = MINUTE_CHUNK_TABLES.joinToString(" OR ", "(", ")") { table ->
+    "EXISTS (SELECT 1 FROM $table c WHERE ${dirtyChunkSql("c")} AND c.minute_start_ms > $action.start_ms - 60000 " +
+      "AND c.minute_start_ms <= MIN($action.end_ms, $action.deleted_at) AND c.board_key IN " +
+      "(SELECT key FROM boards WHERE $action.scope = 'all' OR id = $action.board_id))"
+  }
+
+  /** @parity /modules/vescape-core/ios/database/SyncSchema.swift `pruneDeletedRangesSql` */
+  val PRUNE_DELETED_RANGES_SQL =
+    "DELETE FROM sync_actions WHERE target = 'telemetryRange' " +
+      "AND id <= COALESCE((SELECT uploaded_seq FROM sync_cursors WHERE table_name = 'sync_actions_rides'), 0) " +
+      "AND NOT ${overlapsDirtyChunkSql("sync_actions")}"
+
+  /** @parity /modules/vescape-core/ios/database/SyncSchema.swift `rearmConflictedChunksSql` */
+  fun rearmConflictedChunksSql(table: String): Pair<String, String> = Pair(
+    "UPDATE $table SET base_updated_at = NULL, sync_seq = $CURRENT_SEQ + rowid WHERE ${dirtyChunkSql(table)} " +
+      "AND sync_seq <= COALESCE((SELECT uploaded_seq FROM sync_cursors WHERE table_name = '$table'), 0) " +
+      "AND minute_start_ms > ? - 60000 AND minute_start_ms <= ? AND board_key IN (SELECT key FROM boards WHERE ? = 'all' OR id = ?)",
+    "UPDATE sync_sequences SET value = MAX(value, COALESCE((SELECT MAX(sync_seq) FROM $table), 0)) WHERE name = '$GLOBAL_SEQUENCE'",
+  )
+
+  /** @parity /modules/vescape-core/ios/database/SyncSchema.swift `v63Sql` */
+  val V63_SQL: List<String> = listOf(
+    "ALTER TABLE ride_track_chunks ADD COLUMN base_updated_at INTEGER",
+    "ALTER TABLE telemetry_chunks ADD COLUMN base_updated_at INTEGER",
+    "ALTER TABLE sync_pull_cursors ADD COLUMN has_more INTEGER NOT NULL DEFAULT 0",
+  ) + withoutTriggers(
+    MINUTE_CHUNK_TABLES.flatMap { table ->
+      val uploaded = "sync_seq <= COALESCE((SELECT uploaded_seq FROM sync_cursors WHERE table_name = '$table'), 0)"
+      listOf(
+        "UPDATE $table SET base_updated_at = updated_at WHERE board_key IS NOT NULL AND $uploaded AND EXISTS (SELECT 1 FROM sync_binding)",
+        "UPDATE $table SET sync_seq = 0 WHERE sync_seq != 0 AND $uploaded AND NOT EXISTS (SELECT 1 FROM sync_binding)",
+      )
+    },
+  )
 
   const val PLACES_PRESET_INDEX_SQL =
     "CREATE UNIQUE INDEX IF NOT EXISTS idx_places_preset ON places(preset) WHERE preset IN ('home', 'work')"

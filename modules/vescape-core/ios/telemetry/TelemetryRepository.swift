@@ -1,11 +1,9 @@
 import Foundation
 import GRDB
+import VescapeCore
 
-internal let TELEMETRY_FLAG_KEYFRAME = 1
 internal let TELEMETRY_FLAG_HAS_LOCATION = 1 << 2
-internal let GAP_BOUNDARY_MS: Int64 = 90_000
 internal let KEYFRAME_INTERVAL_MS: Int64 = 60_000
-internal let MIN_PERSIST_INTERVAL_MS: Int64 = 500
 internal let DEFAULT_HISTORY_LIMIT = 100
 internal let DEFAULT_SAMPLE_LIMIT = 2_000
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/TelemetryRepository.kt `SAMPLE_COLUMN_COUNT`
@@ -20,18 +18,17 @@ internal final class TelemetryRepository {
 
   internal var pool: DatabasePool? { VescapeDatabase.pool }
   private let queue = DispatchQueue(label: "vesc.telemetry.repository")
-  private var pendingStates: [FullTelemetryState] = []
-  private var pendingPersisted: [FullTelemetryState] = []
+  private var pendingStates: [ScaledTelemetry] = []
+  private var pendingPersisted: [ScaledTelemetry] = []
   private var pendingMarkers: [[String: Any?]] = []
   private var pendingTrack: [RideTrackPoint] = []
   private var lastFlushedTrackPoint: RideTrackPoint?
   private var lastFlushedFreeSpin = FreeSpinCarry()
-  private var lastFrameAtMs: Int64?
-  private var lastHistoryAtMs: Int64?
+  private let sampler = TelemetryRecordingSampler()
   private var lastKeyframeAtMs: Int64?
   private var metricConfig = MetricSanitizerConfig()
-  private var enabledPrivacyZones: [PrivacyZoneEntity] = []
-  internal let batteryEstimator = BatterySocEstimator()
+  private var enabledPrivacyZones: [PrivacyZone] = []
+  internal let batteryEstimator = BatterySocEstimator(onCatalogFailure: reportBatterySocCatalogFailure)
   private var onRecordingFailure: (() -> Void)?
   // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/TelemetryRepository.kt `exportRideGpx`
   func exportRideGpx(_ options: [String: Any]) throws -> [String: Any] {
@@ -101,7 +98,7 @@ internal final class TelemetryRepository {
   }
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/TelemetryRepository.kt `reloadPrivacyZones`
-  func reloadPrivacyZones(_ zones: [PrivacyZoneEntity]) {
+  func reloadPrivacyZones(_ zones: [PrivacyZone]) {
     queue.async { self.enabledPrivacyZones = zones }
   }
 
@@ -109,25 +106,24 @@ internal final class TelemetryRepository {
   func recordGpsFix(_ location: TelemetryLocationCapture, boardId: String?) {
     queue.async {
       guard !self.databaseSwapInProgress, self.recordingCommitBoundary.isAccepting() else { return }
-      let latitudeE7 = Int64((location.latitude * 10_000_000.0).rounded())
-      let longitudeE7 = Int64((location.longitude * 10_000_000.0).rounded())
+      let fix = location.toRideTrackFix()
       guard
         !isInsideAnyPrivacyZone(
-          latitudeE7: Int(latitudeE7),
-          longitudeE7: Int(longitudeE7),
+          latitudeE7: Int(fix.latitudeE7),
+          longitudeE7: Int(fix.longitudeE7),
           zones: self.enabledPrivacyZones
         )
       else { return }
       self.pendingTrack.append(
         RideTrackPoint(
           boardId: boardId,
-          fixAtMs: location.timestamp,
-          latitudeE7: latitudeE7,
-          longitudeE7: longitudeE7,
-          accuracyCm: location.accuracyM.map { telemetryCenti($0) },
-          gpsSpeedCentiMps: location.speedMps.map { telemetryCenti($0) },
-          bearingCentiDeg: location.bearingDeg.map { telemetryCenti($0) },
-          altitudeCm: location.altitudeM.map { telemetryCenti($0) }
+          fixAtMs: fix.fixAtMs,
+          latitudeE7: fix.latitudeE7,
+          longitudeE7: fix.longitudeE7,
+          accuracyCm: fix.accuracyCm.map { Int($0) },
+          gpsSpeedCentiMps: fix.gpsSpeedCentiMps.map { Int($0) },
+          bearingCentiDeg: fix.bearingCentiDeg.map { Int($0) },
+          altitudeCm: fix.altitudeCm.map { Int($0) }
         )
       )
       if self.pendingTrack.count >= 25 { self.flushOnQueue() }
@@ -138,23 +134,21 @@ internal final class TelemetryRepository {
   func recordTelemetry(_ capture: TelemetryCapture) {
     queue.async {
       guard !self.databaseSwapInProgress, self.recordingCommitBoundary.isAccepting() else { return }
-      let state = FullTelemetryState(capture: capture)
-      let gapMs = self.lastHistoryAtMs.map { capture.capturedAtMs - $0 }
-      let gap = (gapMs ?? 0) > GAP_BOUNDARY_MS
-      let keyframe = self.lastHistoryAtMs == nil || gap || self.lastKeyframeAtMs == nil ||
+      let state = ScaledTelemetry(capture)
+      let forceKeyframe = self.lastKeyframeAtMs == nil ||
         capture.capturedAtMs - (self.lastKeyframeAtMs ?? 0) >= KEYFRAME_INTERVAL_MS
       self.pendingStates.append(state)
 
-      let sinceKept = self.lastHistoryAtMs.map { capture.capturedAtMs - $0 }
-      let persist = keyframe || sinceKept == nil || (sinceKept ?? 0) >= MIN_PERSIST_INTERVAL_MS
-      if persist {
+      switch self.sampler.admit(capturedAtMs: capture.capturedAtMs, force: forceKeyframe) {
+      case .skip:
+        break
+      case .persist:
         self.pendingPersisted.append(state)
-        if gap {
-          self.pendingMarkers.append(self.marker(type: "gap", capture: capture, gapMs: gapMs))
-        }
-        self.lastHistoryAtMs = capture.capturedAtMs
-        self.lastFrameAtMs = capture.capturedAtMs
-        if keyframe { self.lastKeyframeAtMs = capture.capturedAtMs }
+        if forceKeyframe { self.lastKeyframeAtMs = capture.capturedAtMs }
+      case let .persistAfterGap(gapMs):
+        self.pendingPersisted.append(state)
+        self.pendingMarkers.append(self.marker(type: "gap", capture: capture, gapMs: gapMs))
+        self.lastKeyframeAtMs = capture.capturedAtMs
       }
       if self.pendingStates.count >= 25 || self.pendingPersisted.count >= 25 {
         self.flushOnQueue()
@@ -198,8 +192,7 @@ internal final class TelemetryRepository {
       pendingTrack.removeAll()
       lastFlushedTrackPoint = nil
       lastFlushedFreeSpin = FreeSpinCarry()
-      lastFrameAtMs = nil
-      lastHistoryAtMs = nil
+      sampler.reset()
       lastKeyframeAtMs = nil
       databaseSwapInProgress = false
     }
@@ -207,8 +200,7 @@ internal final class TelemetryRepository {
 
   func resetSessionState() {
     queue.async {
-      self.lastFrameAtMs = nil
-      self.lastHistoryAtMs = nil
+      self.sampler.reset()
       self.lastKeyframeAtMs = nil
     }
   }
@@ -246,7 +238,7 @@ internal final class TelemetryRepository {
           """,
         arguments: [fromMs, toMs, beforeMs, boardId, boardId, limit]
       )
-      let markerFrom = (rows.map { $0["bucket_start_ms"] as Int64 }.min() ?? fromMs) - GAP_BOUNDARY_MS
+      let markerFrom = (rows.map { $0["bucket_start_ms"] as Int64 }.min() ?? fromMs) - TelemetryRecordingSampler.gapBoundaryMs
       let markerTo = (rows.map { $0["bucket_start_ms"] as Int64 }.max() ?? toMs) + TELEMETRY_BUCKET_SIZE_MS
       let markers = try Row.fetchAll(
         db,
@@ -527,8 +519,7 @@ internal final class TelemetryRepository {
       pendingTrack.removeAll()
       lastFlushedTrackPoint = nil
       lastFlushedFreeSpin = FreeSpinCarry()
-      lastFrameAtMs = nil
-      lastHistoryAtMs = nil
+      sampler.reset()
       lastKeyframeAtMs = nil
     }
   }
@@ -626,11 +617,9 @@ internal final class TelemetryRepository {
     ]
   }
 
-  private static func isInPrivacyZone(_ state: FullTelemetryState, _ zones: [PrivacyZoneEntity]) -> Bool {
+  private static func isInPrivacyZone(_ state: ScaledTelemetry, _ zones: [PrivacyZone]) -> Bool {
     guard let loc = state.location else { return false }
-    let latE7 = Int((loc.latitude * 10_000_000.0).rounded())
-    let lonE7 = Int((loc.longitude * 10_000_000.0).rounded())
-    return isInsideAnyPrivacyZone(latitudeE7: latE7, longitudeE7: lonE7, zones: zones)
+    return isInsideAnyPrivacyZone(latitudeE7: Int(loc.latitudeE7), longitudeE7: Int(loc.longitudeE7), zones: zones)
   }
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/TelemetryRepository.kt `recordDiagnosticEvent`

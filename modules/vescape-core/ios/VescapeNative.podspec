@@ -46,19 +46,18 @@ Pod::Spec.new do |s|
   s.source_files = "**/*.{h,m,mm,swift}"
   s.exclude_files = ["**/*Tests.swift"] + test_support_files
 
-  # Bundle the canonical cell-preset SoC curves so the iOS BatterySocEstimator can estimate battery
-  # percent. `cell-presets.json` is a symlink to the single shared source (../../../shared/data);
+  # `legal-policies.json` is a symlink to the single shared source (../../../shared/data);
   # CocoaPods only copies resources under the pod root, and following the symlink keeps one source
   # of truth instead of a committed per-platform copy.
   # `fixtures/` holds bundled replay recordings for the dev-mode Replay UI (#230) and the screenshot
-  # capture run. Unlike `cell-presets.json` it is a generated copy (`bun run copy:shared`), not a
+  # capture run. Unlike `legal-policies.json` it is a generated copy (`bun run copy:shared`), not a
   # symlink: CocoaPods resolves a symlinked file under the pod root but does not expand a glob
   # through a symlinked directory, so `fixtures/*.jsonl` silently matched nothing.
   # `alert-packs/` is a generated copy of the built-in effects packs (`bun run copy:shared`), bundled
   # as a folder so every `<pack>/pack.json` keeps its slot file names.
   s.resource_bundles = {
     'VescapeCoreAssets' => [
-      'cell-presets.json', 'alert-preset-definitions.json',
+      'alert-preset-definitions.json',
       'legal-policies.json',
       'alert-packs',
       'fixtures/*.jsonl'

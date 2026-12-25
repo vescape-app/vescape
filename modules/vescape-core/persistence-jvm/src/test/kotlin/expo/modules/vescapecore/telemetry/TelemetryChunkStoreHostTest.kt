@@ -1,5 +1,9 @@
 package expo.modules.vescapecore.telemetry
 
+import app.vescape.core.recording.TELEMETRY_CHUNK_VALUE_COLUMNS
+import app.vescape.core.recording.TELEMETRY_FLAG_KEYFRAME
+import app.vescape.core.recording.TelemetryChunkCodec
+import app.vescape.core.recording.reconstructTelemetryValues
 import androidx.room.Room
 import expo.modules.vescapecore.database.SyncSchema
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
@@ -13,9 +17,8 @@ import org.junit.Assert.*
 import org.junit.Test
 import expo.modules.vescapecore.database.BoardEntity
 import expo.modules.vescapecore.database.DatabaseReplacementFence
-import expo.modules.vescapecore.database.TELEMETRY_FLAG_KEYFRAME
-import expo.modules.vescapecore.database.TELEMETRY_MASK_SPEED
-import expo.modules.vescapecore.database.TELEMETRY_MASK_TEMP_MOSFET
+import app.vescape.core.recording.TELEMETRY_MASK_SPEED
+import app.vescape.core.recording.TELEMETRY_MASK_TEMP_MOSFET
 import expo.modules.vescapecore.database.TelemetryFrameEntity
 import expo.modules.vescapecore.database.TelemetryMinuteBucketEntity
 import expo.modules.vescapecore.database.VescapeDao

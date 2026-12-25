@@ -34,6 +34,12 @@ The Hub adds a numeric suffix if the name's slug is already taken.
   unwrapped `PING_CAN` with the controller's id and ignores other unwrapped commands; only
   `FORWARD_CAN` to that id reaches the controller. Fixture boards default to the fixture's
   transport, emulated boards to `direct`.
+- **Auto start address (Android).** Companion associations need a Bluetooth address, so the debug app
+  derives one from the `vb:` id (`companionAddress` in `scripts/virtual-board/companion.ts`). Associate
+  it with `adb shell cmd companiondevice associate 0 app.vescape.dev <address>`, then
+  `simulate-device-appeared <association id>` wakes the closed app as a nearby Board would.
+  `bun run smoke:connect` covers this. Real advertising and Android's own presence scan still need a
+  Board.
 - **Power.** Off drops a live link (status 8), withdraws the advertisement, stops the firmware
   worker and refuses connects (status 133) until it is back on. On counts only once the firmware
   answers. A failed start leaves an existing board off or prevents a new powered board from being

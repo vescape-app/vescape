@@ -36,6 +36,7 @@ internal interface MaintenanceJob {
 /** @parity /modules/vescape-core/ios/telemetry/MaintenanceJobs.swift `MaintenanceJobOutcome` */
 internal sealed class MaintenanceJobOutcome {
   data object Completed : MaintenanceJobOutcome()
+  data object RangeCompleted : MaintenanceJobOutcome()
   data class Deferred(val retryAtMs: Long) : MaintenanceJobOutcome()
 }
 
@@ -64,6 +65,8 @@ internal class MaintenanceJobScope(
   val sealFailure: (ChunkSealFailure) -> Unit = {},
   val diagnostic: (String, Map<String, Any?>) -> Unit = { _, _ -> },
   val http: MaintenanceHttp = MaintenanceHttp { throw java.io.IOException("No network transport") },
+  val pullHeld: () -> Boolean = { false },
+  val isRecording: () -> Boolean = { false },
 ) {
   suspend fun <T> chunk(block: suspend (VescapeDao) -> T): T {
     currentCoroutineContext().ensureActive()
@@ -109,7 +112,41 @@ internal object RideSummariesJob : MaintenanceJob {
   override fun inputs(settings: AppSettings): String =
     "moving=${settings.toMetricSanitizerConfig().movingSpeedThresholdCentiKmh}"
 
+  override suspend fun hasWork(scope: MaintenanceJobScope, settings: AppSettings): Boolean =
+    scope.chunk { it.pendingRideSummariesRange() } != null || (!scope.pullHeld() && super.hasWork(scope, settings))
+
+  override suspend fun begin(scope: MaintenanceJobScope, settings: AppSettings) {
+    if (!onlyRange(scope, settings)) super.begin(scope, settings)
+  }
+
   override suspend fun run(scope: MaintenanceJobScope, settings: AppSettings): MaintenanceJobOutcome {
+    val onlyRange = onlyRange(scope, settings)
+    rebuildRange(scope, settings)?.let { return it }
+    return if (onlyRange || scope.pullHeld()) MaintenanceJobOutcome.RangeCompleted else rebuildHistory(scope, settings)
+  }
+
+  private suspend fun onlyRange(scope: MaintenanceJobScope, settings: AppSettings): Boolean =
+    scope.pullHeld() || scope.chunk {
+      it.pendingRideSummariesRange() != null && it.storedMaintenanceFingerprint(id) == fingerprint(settings)
+    }
+
+  /** @parity /modules/vescape-core/ios/telemetry/MaintenanceJobs.swift `rebuildRange` */
+  private suspend fun rebuildRange(scope: MaintenanceJobScope, settings: AppSettings): MaintenanceJobOutcome? {
+    val config = settings.toMetricSanitizerConfig()
+    while (true) {
+      val range = scope.chunk { it.pendingRideSummariesRange() } ?: return null
+      val windows = scope.chunk { it.rideSummariesRangeWindows(range) }
+      for (index in 0..maxOf(0, windows.lastIndex)) {
+        if (scope.isRecording()) return MaintenanceJobOutcome.Deferred(scope.nowMs() + settings.rideSplitGapMinutes * 60_000L)
+        val finishing = range.takeIf { index >= windows.lastIndex }
+        scope.chunk { it.rebuildRideSummariesRangeStep(windows.getOrNull(index), finishing, config, scope.nowMs()) }
+        scope.committed()
+        scope.progress(minOf(index + 1, windows.size), windows.size)
+      }
+    }
+  }
+
+  private suspend fun rebuildHistory(scope: MaintenanceJobScope, settings: AppSettings): MaintenanceJobOutcome {
     val config = settings.toMetricSanitizerConfig()
     val gapMs = settings.rideSplitGapMinutes * 60_000L
     val start = scope.chunk { it.rideSummariesStartMs() } ?: return MaintenanceJobOutcome.Completed

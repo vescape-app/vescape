@@ -4,6 +4,7 @@ import java.io.IOException
 import java.time.Instant
 import java.time.ZoneOffset
 import java.util.Locale
+import java.util.UUID
 import org.json.JSONArray
 import org.json.JSONObject
 import expo.modules.vescapecore.database.AppSettings
@@ -78,6 +79,32 @@ internal fun parseWeatherBackfillWatermark(value: String?, version: Int): Long? 
   val parts = value?.split('|') ?: return null
   if (parts.size != 2 || parts[0].toIntOrNull() != version) return null
   return parts[1].toLongOrNull()
+}
+
+/** @parity /modules/vescape-core/ios/telemetry/RideWeatherBackfill.swift `WeatherBackfillMark` */
+data class WeatherBackfillMark(val watermark: String?, val rewind: String?)
+
+/** @parity /modules/vescape-core/ios/telemetry/RideWeatherBackfill.swift `WEATHER_BACKFILL_REWIND_ID` */
+private const val WEATHER_BACKFILL_REWIND_ID = "rideWeather.rewind"
+
+/** @parity /modules/vescape-core/ios/telemetry/RideWeatherBackfill.swift `weatherBackfillMark` */
+internal suspend fun VescapeDao.weatherBackfillMark() =
+  WeatherBackfillMark(storedMaintenanceFingerprint(RideWeatherJob.id), storedMaintenanceFingerprint(WEATHER_BACKFILL_REWIND_ID))
+
+/** @parity /modules/vescape-core/ios/telemetry/RideWeatherBackfill.swift `publishWeatherBackfill` */
+internal suspend fun VescapeDao.publishWeatherBackfillImpl(expected: WeatherBackfillMark, doneThroughMs: Long, nowMs: Long): Boolean {
+  if (weatherBackfillMark() != expected) return false
+  publishMaintenanceFingerprint(RideWeatherJob.id, weatherBackfillWatermarkValue(RideWeatherJob.version, doneThroughMs), nowMs)
+  return true
+}
+
+/** @parity /modules/vescape-core/ios/telemetry/RideWeatherBackfill.swift `rewindWeatherBackfill` */
+internal suspend fun VescapeDao.rewindWeatherBackfill(fromMs: Long, nowMs: Long) {
+  publishMaintenanceFingerprint(WEATHER_BACKFILL_REWIND_ID, UUID.randomUUID().toString(), nowMs)
+  val doneThroughMs = parseWeatherBackfillWatermark(weatherBackfillMark().watermark, RideWeatherJob.version) ?: return
+  if (doneThroughMs > fromMs) {
+    publishMaintenanceFingerprint(RideWeatherJob.id, weatherBackfillWatermarkValue(RideWeatherJob.version, fromMs), nowMs)
+  }
 }
 
 private fun floorDay(ms: Long) = Math.floorDiv(ms, WEATHER_BACKFILL_DAY_MS) * WEATHER_BACKFILL_DAY_MS
@@ -279,9 +306,14 @@ internal object RideWeatherJob : MaintenanceJob {
     else pass(scope, settings, fetch = true)
 
   private suspend fun pass(scope: MaintenanceJobScope, settings: AppSettings, fetch: Boolean): MaintenanceJobOutcome {
+    while (true) unrewoundPass(scope, settings, fetch)?.let { return it }
+  }
+
+  /** @parity /modules/vescape-core/ios/telemetry/RideWeatherBackfill.swift `unrewoundPass` */
+  private suspend fun unrewoundPass(scope: MaintenanceJobScope, settings: AppSettings, fetch: Boolean): MaintenanceJobOutcome? {
     val gapMs = settings.rideSplitGapMinutes * 60_000L
-    val stored = scope.chunk { dao -> dao.storedMaintenanceFingerprint(id) }
-    val start = parseWeatherBackfillWatermark(stored, version) ?: Long.MIN_VALUE
+    var mark = scope.chunk { it.weatherBackfillMark() }
+    val start = parseWeatherBackfillWatermark(mark.watermark, version) ?: Long.MIN_VALUE
     var watermark = start
     var cursor: WeatherBackfillCursor? = WeatherBackfillCursor(saturatingMinus(start, WEATHER_BACKFILL_LOOKBACK_MS), start)
     var blocked = false
@@ -298,7 +330,7 @@ internal object RideWeatherJob : MaintenanceJob {
       if (!fetch && page.segments.isNotEmpty()) {
         val firstPending = page.segments.minOf { it.ride }
         watermark = settle(page.rides.take(firstPending), watermark)
-        if (watermark != start) scope.chunk { publish(it, watermark, scope.nowMs()) }
+        if (watermark != start && !scope.chunk { it.publishWeatherBackfill(mark, watermark, scope.nowMs()) }) return null
         return MaintenanceJobOutcome.Deferred(scope.nowMs())
       }
       val resolved = BooleanArray(page.segments.size)
@@ -349,7 +381,8 @@ internal object RideWeatherJob : MaintenanceJob {
         val settled = settle(page.rides.take(firstUnresolved ?: page.rides.size), watermark)
         if (settled != watermark) {
           watermark = settled
-          scope.chunk { publish(it, watermark, scope.nowMs()) }
+          if (!scope.chunk { it.publishWeatherBackfill(mark, watermark, scope.nowMs()) }) return null
+          mark = mark.copy(watermark = weatherBackfillWatermarkValue(version, watermark))
         }
         blocked = firstUnresolved != null
       }
@@ -376,7 +409,4 @@ internal object RideWeatherJob : MaintenanceJob {
 
   private fun settle(rides: List<WeatherBackfillRide>, watermark: Long): Long =
     rides.fold(watermark) { mark, ride -> maxOf(mark, ride.endMs) }
-
-  private suspend fun publish(dao: VescapeDao, doneThroughMs: Long, nowMs: Long) =
-    dao.publishMaintenanceFingerprint(id, weatherBackfillWatermarkValue(version, doneThroughMs), nowMs)
 }

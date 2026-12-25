@@ -11,6 +11,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.ParcelUuid
 import android.util.Log
+import expo.modules.vescapecore.connection.ScanBudget
 import java.util.UUID
 
 private const val TAG = "VescapeAccessory"
@@ -58,21 +59,35 @@ object AccessoryDiscovery {
             }
 
             override fun onScanFailed(errorCode: Int) {
-                scanCallback = null
-                emit?.invoke("onAccessoryScanError", mapOf("error" to "scan-failed"))
+                if (scanCallback !== this) return
+                scanFailed("scan-failed")
             }
         }
         scanCallback = callback
         scanContext = app
-        scanner.startScan(
-            listOf(
-                ScanFilter.Builder()
-                    .setServiceUuid(ParcelUuid(AccessoryProtocol.SERVICE_UUID))
-                    .build(),
-            ),
-            ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(),
-            callback,
+        ScanBudget.shared.discoveryStarted(this)
+        val filters = listOf(
+            ScanFilter.Builder()
+                .setServiceUuid(ParcelUuid(AccessoryProtocol.SERVICE_UUID))
+                .build(),
         )
+        val settings = ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build()
+        try {
+            scanner.startScan(filters, settings, callback)
+        } catch (error: SecurityException) {
+            Log.w(TAG, "scan refused: ${error.message}")
+            scanFailed("bluetooth-unavailable")
+        } catch (error: IllegalStateException) {
+            Log.w(TAG, "scan start failed: ${error.message}")
+            scanFailed("bluetooth-unavailable")
+        }
+    }
+
+    private fun scanFailed(error: String) {
+        scanCallback = null
+        scanContext = null
+        ScanBudget.shared.discoveryStopped(this)
+        emit?.invoke("onAccessoryScanError", mapOf("error" to error))
     }
 
     fun stopScan() {
@@ -84,6 +99,7 @@ object AccessoryDiscovery {
         val app = scanContext
         scanCallback = null
         scanContext = null
+        ScanBudget.shared.discoveryStopped(this)
         try {
             (app?.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)
                 ?.adapter

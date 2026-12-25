@@ -1,5 +1,6 @@
 interface DebuggerTarget {
   appId?: string
+  deviceName?: string
   title?: string
   webSocketDebuggerUrl?: string
 }
@@ -47,6 +48,7 @@ export class MetroInspector {
     appId: string,
     readinessExpression: string,
     timeoutMs = 120_000,
+    deviceName: string | null = null,
   ): Promise<MetroInspector> {
     const deadlineAt = Date.now() + timeoutMs
     const remainingMs = () => Math.max(0, deadlineAt - Date.now())
@@ -55,6 +57,7 @@ export class MetroInspector {
       const targets = await MetroInspector.listTargets(
         port,
         appId,
+        deviceName,
         AbortSignal.timeout(Math.min(5_000, remainingMs())),
       ).catch((error: unknown) => {
         lastProblem = String(error)
@@ -91,6 +94,7 @@ export class MetroInspector {
   private static async listTargets(
     port: number,
     appId: string,
+    deviceName: string | null,
     signal: AbortSignal,
   ): Promise<DebuggerTarget[]> {
     const response = await fetch(`http://127.0.0.1:${port}/json/list`, { signal })
@@ -99,7 +103,12 @@ export class MetroInspector {
     }
     const targets = (await response.json()) as DebuggerTarget[]
     const matching = targets
-      .filter((item) => item.appId === appId && item.webSocketDebuggerUrl)
+      .filter(
+        (item) =>
+          item.appId === appId &&
+          item.webSocketDebuggerUrl &&
+          (!deviceName || item.deviceName?.split(' - ')[0] === deviceName),
+      )
       .reverse()
     return [
       ...matching.filter(

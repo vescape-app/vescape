@@ -23,8 +23,8 @@ dependencies {
 
 sourceSets.main {
   resources {
-    srcDirs("../../shared")
-    include("refloat-field-overlay.json")
+    srcDirs("../../shared", "../../../../shared/data")
+    include("refloat-field-overlay.json", "cell-presets.json")
   }
 }
 
@@ -34,5 +34,8 @@ lint {
 }
 
 tasks.test {
+  inputs.dir("../../shared").withPathSensitivity(PathSensitivity.RELATIVE)
   inputs.property("coreIntegrationCases", providers.environmentVariable("VESCAPE_CORE_INTEGRATION_CASES").orElse(""))
+  inputs.property("telemetryChunkGoldenOut", providers.environmentVariable("VESCAPE_CHUNK_GOLDEN_OUT").orElse(""))
+  inputs.property("trackChunkGoldenOut", providers.environmentVariable("VESCAPE_TRACK_CHUNK_GOLDEN_OUT").orElse(""))
 }

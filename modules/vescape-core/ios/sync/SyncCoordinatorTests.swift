@@ -1,5 +1,6 @@
 import Foundation
 import GRDB
+import VescapeCore
 import XCTest
 
 @testable import VescapeNative
@@ -181,6 +182,10 @@ final class SyncCoordinatorTests: XCTestCase {
 
   private func enableRidesSync() throws {
     try store.writeSyncRidesEnabled(true, nowMs: 1000)
+  }
+
+  private func rememberServerWithoutBases() async throws {
+    try await queue.write { try $0.execute(sql: SyncSchema.writeChunkBaseSql(false)) }
   }
 
   private func insertAction(_ target: String) async throws {
@@ -573,7 +578,8 @@ final class SyncCoordinatorTests: XCTestCase {
     XCTAssertEqual(ridesPass, .sent(rowCount: 2, morePending: false))
     XCTAssertEqual(sentActionTargets(), ["board", "alert", "favorite", "telemetryRange"])
     let remainingAfterRides = try await remainingActionTargets()
-    XCTAssertTrue(remainingAfterRides.isEmpty)
+    XCTAssertEqual(remainingAfterRides, ["telemetryRange"], "the range waits for a finished rides pull")
+    XCTAssertEqual(try store.pendingCount([.rides]), 0)
 
     _ = try await coord.setRidesSyncEnabled(false)
     try await insertAction("place")
@@ -582,7 +588,7 @@ final class SyncCoordinatorTests: XCTestCase {
     XCTAssertEqual(offPass, .sent(rowCount: 1, morePending: false))
     XCTAssertEqual(sentActionTargets().last, "tuneProfile")
     let remainingWhileOff = try await remainingActionTargets()
-    XCTAssertEqual(remainingWhileOff, ["place"])
+    XCTAssertEqual(remainingWhileOff, ["telemetryRange", "place"])
 
     _ = try await coord.setPlacesSyncEnabled(true)
     try await insertAction("accessory")
@@ -590,7 +596,7 @@ final class SyncCoordinatorTests: XCTestCase {
     XCTAssertEqual(onPass, .sent(rowCount: 2, morePending: false))
     XCTAssertEqual(Array(sentActionTargets().suffix(2)), ["place", "accessory"])
     let remainingAtEnd = try await remainingActionTargets()
-    XCTAssertTrue(remainingAtEnd.isEmpty)
+    XCTAssertEqual(remainingAtEnd, ["telemetryRange"])
     XCTAssertEqual(try store.pendingCount(), 0)
   }
 
@@ -667,6 +673,7 @@ final class SyncCoordinatorTests: XCTestCase {
   }
 
   func testUploadsAllFiveTelemetryTablesWithTelemetryRangeActionsAndProgress() async throws {
+    try await rememberServerWithoutBases()
     try enableRidesSync()
     let boardId = "6f1c2b4e-7a1d-4c2e-9b3f-0a1b2c3d4e5f"
     try await queue.write { db in
@@ -757,6 +764,7 @@ final class SyncCoordinatorTests: XCTestCase {
   }
 
   func testSkipsUnownedChunksTracksAndBucketsWithoutStallingCursors() async throws {
+    try await rememberServerWithoutBases()
     try enableRidesSync()
     let boardId = "6f1c2b4e-7a1d-4c2e-9b3f-0a1b2c3d4e5f"
     try await queue.write { db in
@@ -809,6 +817,7 @@ final class SyncCoordinatorTests: XCTestCase {
   }
 
   func testReuploadsResealedOrTrimmedChunksViaSyncSeq() async throws {
+    try await rememberServerWithoutBases()
     try enableRidesSync()
     let boardId = "6f1c2b4e-7a1d-4c2e-9b3f-0a1b2c3d4e5f"
     var chunkId: Int64 = 0
@@ -883,7 +892,7 @@ final class SyncCoordinatorTests: XCTestCase {
       switch pass {
       case .retry:
         retries += 1
-      case .sent(_, let morePending):
+      case .sent(_, let morePending, _):
         sentBatches += 1
         if !morePending { break }
         continue
@@ -891,7 +900,7 @@ final class SyncCoordinatorTests: XCTestCase {
         break
       }
       XCTAssertFalse(coord.statusSnapshot().syncing)
-      if case .sent(_, false) = pass { break }
+      if case .sent(_, false, _) = pass { break }
     }
 
     XCTAssertGreaterThan(retries, 0)
@@ -1055,7 +1064,7 @@ final class SyncCoordinatorTests: XCTestCase {
     let firstId = try await queue.read { db in
       try XCTUnwrap(try Int64.fetchOne(db, sql: "SELECT MIN(id) FROM sync_actions"))
     }
-    XCTAssertTrue(try store.commitAdvances(fenceTicket: fence.ticket(), tiers: SyncTier.all, advances: [.deleteActions: firstId]))
+    XCTAssertTrue(try store.commitPush(fenceTicket: fence.ticket(), tiers: SyncTier.all, push: SyncPushCommit(advances: [.deleteActions: firstId])))
     let remainingAfterPrune = try await queue.read { db in
       try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM sync_actions") ?? -1
     }
@@ -1626,6 +1635,187 @@ final class SyncCoordinatorTests: XCTestCase {
     let pass = await coord.drainOnce()
     XCTAssertEqual(pass, .sent(rowCount: 1, morePending: false))
     XCTAssertEqual(try store.pendingCount(), 0)
+  }
+
+  private let chunkBoardId = "6f1c2b4e-7a1d-4c2e-9b3f-0a1b2c3d4e5f"
+
+  private func telemetryPayload(_ offsets: [Int64]) throws -> Data {
+    try TelemetryChunkCodec.encode(offsets.map {
+      TelemetrySample(
+        capturedAtMs: 60_000 + $0, elapsedRealtimeMs: 0, canId: 9, flags: Int32(TELEMETRY_FLAG_KEYFRAME),
+        values: [Int64?](repeating: 3, count: TELEMETRY_CHUNK_VALUE_COLUMNS))
+    })
+  }
+
+  private func writeLocalChunk(_ offsets: [Int64]) async throws {
+    let payload = try telemetryPayload(offsets)
+    let boardId = chunkBoardId
+    try await queue.write { db in
+      try db.execute(sql: "INSERT OR IGNORE INTO boards (id, name, created_at) VALUES (?, 'GT', 500)", arguments: [boardId])
+      try db.execute(
+        sql: """
+          INSERT INTO telemetry_chunks (board_key, minute_start_ms, codec_version, sample_count, first_at_ms, last_at_ms, payload)
+          SELECT key, 60000, 1, ?, ?, ?, ? FROM boards WHERE id = ?
+          """,
+        arguments: [offsets.count, 60_000 + offsets.first!, 60_000 + offsets.last!, payload, boardId]
+      )
+    }
+  }
+
+  private func localChunkOffsets() async throws -> [Int64] {
+    let payload = try await queue.read { try Data.fetchOne($0, sql: "SELECT payload FROM telemetry_chunks") }
+    return try TelemetryChunkCodec.decode(try XCTUnwrap(payload)).map { $0.capturedAtMs - 60_000 }
+  }
+
+  private func chunkBasePage(_ tier: SyncTier, _ nextSeq: Int64, updatedAt: Int64? = nil, _ offsets: [Int64] = []) throws -> String {
+    var rows: [String: Any] = [:]
+    if let updatedAt {
+      rows["telemetryChunks"] = [
+        [
+          "boardId": chunkBoardId, "minuteStartMs": 60_000, "codecVersion": 1, "sampleCount": offsets.count,
+          "firstAtMs": 60_000 + offsets.first!, "lastAtMs": 60_000 + offsets.last!,
+          "payload": try telemetryPayload(offsets).base64EncodedString(), "updatedAt": updatedAt,
+        ] as [String: Any]
+      ]
+    }
+    let page: [String: Any] = ["tier": tier.wire, "nextSeq": nextSeq, "hasMore": false, "rows": rows, "chunkBase": true]
+    return String(decoding: try JSONSerialization.data(withJSONObject: page), as: UTF8.self)
+  }
+
+  private func conflicted(_ batch: [String: Any]) -> SyncResponse {
+    let reply: [String: Any] = [
+      "accepted": batch.mapValues { ($0 as? [Any])?.count ?? 0 },
+      "chunkBase": true,
+      "chunkConflicts": ["telemetryChunks": [["boardId": chunkBoardId, "minuteStartMs": 60_000] as [String: Any]]],
+    ]
+    return .accepted(String(decoding: try! JSONSerialization.data(withJSONObject: reply), as: UTF8.self))
+  }
+
+  private func chunkPushes() -> Int { server.receivedBatches.filter { $0["telemetryChunks"] != nil }.count }
+
+  private func chunkBaseCoordinator() async throws -> SyncCoordinator {
+    let (coord, _) = try boundCoordinator()
+    try enableRidesSync()
+    server.queuePull(.core, try chunkBasePage(.core, 1))
+    server.queuePull(.rides, try chunkBasePage(.rides, 1))
+    _ = await coord.drainBurst()
+    server.calls.removeAll()
+    pulled.removeAll()
+    try await writeLocalChunk([1_000])
+    return coord
+  }
+
+  func testChunkConflictPullsMergesAndUploadsInTheSameDrain() async throws {
+    let coord = try await chunkBaseCoordinator()
+    let mergePage = try chunkBasePage(.rides, 2, updatedAt: 77, [2_000])
+    var conflicts = 0
+    server.handler = { [unowned self] batch in
+      if conflicts > 0 { return self.server.acceptAll(batch) }
+      conflicts += 1
+      self.server.queuePull(.rides, mergePage)
+      return self.conflicted(batch)
+    }
+    _ = await coord.drainBurst()
+
+    XCTAssertEqual(Array(server.calls.prefix(4)), ["push", "pull:core", "pull:rides", "push"])
+    XCTAssertEqual(chunkPushes(), 2)
+    let resent = try XCTUnwrap((server.receivedBatches.last?["telemetryChunks"] as? [[String: Any]])?.first)
+    XCTAssertEqual((resent["baseUpdatedAt"] as? NSNumber)?.int64Value, 77)
+    let offsets = try await localChunkOffsets()
+    XCTAssertEqual(offsets, [1_000, 2_000])
+    XCTAssertTrue(pulled.contains { $0.mutatedTables.contains(.telemetryChunks) }, "the merged minute reaches the onPulled listeners")
+    XCTAssertEqual(try store.pendingCount(), 0)
+    XCTAssertEqual(coord.statusSnapshot().activity, .upToDate)
+  }
+
+  func testChunksWaitForAnUnknownServerAndUploadInTheDrainThatLearnsIt() async throws {
+    for (riding, supported) in [(false, true), (false, false), (true, true), (true, false)] {
+      try setUpWithError()
+      let coord = try await chunkBaseCoordinator()
+      coord.setRidingSamples(riding)
+      _ = await coord.drainBurst()
+      try await queue.write {
+        try $0.execute(sql: SyncSchema.forgetChunkBaseSql)
+        try $0.execute(sql: "UPDATE telemetry_chunks SET payload = payload")
+      }
+      server.calls.removeAll()
+      server.receivedBatches.removeAll()
+
+      for _ in 0..<5 {
+        let wakeAtMs = await coord.drainBurst()
+        XCTAssertTrue((nowMs + 1...nowMs + SyncPolicy.idleIntervalMs).contains(wakeAtMs), "a held chunk waits for a later wake, not a loop")
+      }
+      XCTAssertEqual(server.calls, [])
+      XCTAssertEqual(try store.pendingCount(), 1)
+
+      nowMs += SyncPolicy.idleIntervalMs
+      if supported {
+        server.queuePull(.core, try chunkBasePage(.core, 2))
+        server.queuePull(.rides, try chunkBasePage(.rides, 2))
+      }
+      _ = await coord.drainBurst()
+      let expected = (riding ? ["pull:core"] : ["pull:core", "pull:rides"]) + ["push"]
+      XCTAssertEqual(Array(server.calls.prefix(expected.count)), expected, "riding \(riding), supported \(supported)")
+      XCTAssertEqual(server.receivedBatches.count, 1)
+      let sent = try XCTUnwrap((server.receivedBatches.last?["telemetryChunks"] as? [[String: Any]])?.first)
+      XCTAssertEqual(sent["baseUpdatedAt"] != nil, supported)
+      XCTAssertEqual(try store.pendingCount(), 0)
+      XCTAssertTrue(recordedFailures.isEmpty)
+    }
+  }
+
+  func testConflictTakesNoFollowUpSlotWhenAPullIsAlreadyDue() async throws {
+    let coord = try await chunkBaseCoordinator()
+    var version: Int64 = 100
+    server.handler = { [unowned self] batch in
+      version += 1
+      self.server.pullPages[.rides] = []
+      self.server.queuePull(.rides, try! self.chunkBasePage(.rides, version, updatedAt: version, [1_000, 2_000]))
+      return self.conflicted(batch)
+    }
+    for round in 0...SyncFollowUpBudget.maxPerWindow {
+      if round > 0 { try await queue.write { try $0.execute(sql: "UPDATE telemetry_chunks SET payload = payload") } }
+      if round < SyncFollowUpBudget.maxPerWindow { coord.requestPull() }
+      server.calls.removeAll()
+      _ = await coord.drainBurst()
+      XCTAssertEqual(server.calls, ["push", "pull:core", "pull:rides"], "round \(round)")
+    }
+  }
+
+  func testServerThatConflictsForeverCannotMakeTheDrainSpin() async throws {
+    let coord = try await chunkBaseCoordinator()
+    var version: Int64 = 100
+    server.handler = { [unowned self] batch in
+      version += 1
+      self.server.pullPages[.rides] = []
+      self.server.queuePull(.rides, try! self.chunkBasePage(.rides, version, updatedAt: version, [version]))
+      return self.conflicted(batch)
+    }
+    _ = await coord.drainBurst()
+    let afterOneDrain = chunkPushes()
+    XCTAssertTrue((2...SyncFollowUpBudget.maxPerWindow + 1).contains(afterOneDrain), "\(afterOneDrain) pushes")
+
+    for _ in 0..<30 { _ = await coord.drainBurst() }
+    XCTAssertLessThanOrEqual(chunkPushes(), afterOneDrain + 1)
+    XCTAssertTrue(recordedFailures.isEmpty)
+
+    nowMs += SyncPolicy.idleIntervalMs
+    let before = chunkPushes()
+    _ = await coord.drainBurst()
+    XCTAssertGreaterThan(chunkPushes(), before, "the next idle interval tries again")
+    XCTAssertLessThanOrEqual(chunkPushes(), before + SyncFollowUpBudget.maxPerWindow + 1)
+  }
+
+  func testEndOfARecordingPullsRides() async throws {
+    let coord = try await chunkBaseCoordinator()
+    coord.setRidingSamples(true)
+    coord.requestPull()
+    _ = await coord.drainBurst()
+    XCTAssertFalse(server.calls.contains("pull:rides"), "rides are not pulled while riding")
+    server.calls.removeAll()
+    coord.setRidingSamples(false)
+    _ = await coord.drainBurst()
+    XCTAssertTrue(server.calls.contains("pull:rides"))
   }
 }
 

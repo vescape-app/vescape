@@ -214,7 +214,7 @@ internal class RideTogetherSessionCoordinator(
     @AnyThread
     suspend fun loadPrivacyZones(context: Context) {
         val loaded = try {
-            AppDataRepository.get(context).getEnabledPrivacyZoneEntities()
+            AppDataRepository.get(context).getEnabledPrivacyZones()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

@@ -5,6 +5,12 @@ enum PendingLinkConnect {
   private static let lock = NSLock()
   private static var boardId: String?
 
+  static var isArmed: Bool {
+    lock.lock()
+    defer { lock.unlock() }
+    return boardId != nil
+  }
+
   static func arm(boardId: String) {
     lock.lock()
     defer { lock.unlock() }

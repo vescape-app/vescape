@@ -61,12 +61,20 @@ struct SyncPendingSnapshot {
   }
 }
 
+/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/sync/SyncEngine.kt `SyncPushCommit`
+struct SyncPushCommit {
+  let advances: [SyncTable: Int64]
+  var syncedChunks: [SyncUploadedChunk] = []
+  var chunkBase: Bool?
+}
+
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/sync/SyncEngine.kt `SyncSource`
 protocol SyncSource: AnyObject {
   func generation() -> Int64
   func pendingCount(tiers: Set<SyncTier>) async throws -> Int
   func pending(rowCap: Int, tiers: Set<SyncTier>) async throws -> SyncPendingSnapshot
-  func commit(fenceTicket: Int64, tiers: Set<SyncTier>, advances: [SyncTable: Int64]) async throws -> Bool
+  func commit(fenceTicket: Int64, tiers: Set<SyncTier>, push: SyncPushCommit) async throws -> Bool
+  func markChunkBaseUnsupported(fenceTicket: Int64) async throws -> Bool
   func fenceTicket() -> Int64
   func binding() async throws -> SyncBinding?
   func pullCursor(tier: SyncTier) async throws -> Int64
@@ -85,7 +93,7 @@ protocol SyncTransport: Sendable {
 enum SyncPass: Equatable {
   case idle
   case retry
-  case sent(rowCount: Int, morePending: Bool)
+  case sent(rowCount: Int, morePending: Bool, conflicted: Bool = false)
   case pulled(SyncPullResult, hasMore: Bool)
   case waiting(atMs: Int64)
   case paused(SyncPauseReason)
@@ -257,7 +265,7 @@ final class SyncEngine {
           _ = try await source.commit(
             fenceTicket: snapshot.fenceTicket,
             tiers: snapshot.tiers,
-            advances: snapshot.skippedAdvances
+            push: SyncPushCommit(advances: snapshot.skippedAdvances)
           )
         } catch {
           backoffMs = SyncPolicy.nextBackoffMs(backoffMs)
@@ -267,12 +275,13 @@ final class SyncEngine {
       return .idle
     case .rowTooLarge(let table, let cursor, _):
       return await pauseWith(.rowTooLarge, detail: "\(table.wire)@\(cursor)")
-    case .ready(let body, let counts, let advances, let rowCount, _):
+    case .ready(let body, let counts, let advances, let rowCount, _, let chunks):
       return await deliver(
         body: body,
         counts: counts,
         advances: advances,
         rowCount: rowCount,
+        chunks: chunks,
         generation: generation,
         snapshot: snapshot,
         replicaId: replicaId
@@ -285,6 +294,7 @@ final class SyncEngine {
     counts: [SyncTable: Int],
     advances: [SyncTable: Int64],
     rowCount: Int,
+    chunks: [SyncUploadedChunk],
     generation: Int64,
     snapshot: SyncPendingSnapshot,
     replicaId: String?
@@ -299,6 +309,7 @@ final class SyncEngine {
         counts: counts,
         advances: advances,
         rowCount: rowCount,
+        chunks: chunks,
         body: responseBody,
         snapshot: snapshot
       )
@@ -307,8 +318,33 @@ final class SyncEngine {
     case .transient:
       byteTarget = max(byteTarget / 2, Self.minByteTarget)
       return await fail(response, detailPrefix: "")
+    case .invalid(400, _) where !chunks.isEmpty:
+      return await rejectedWithBase(response, fenceTicket: snapshot.fenceTicket, replicaId: replicaId)
     default:
       return await fail(response, detailPrefix: "")
+    }
+  }
+
+  private func rejectedWithBase(_ response: SyncResponse, fenceTicket: Int64, replicaId: String?) async -> SyncPass {
+    let generation = source.generation()
+    do {
+      let afterSeq = try await source.pullCursor(tier: .core)
+      totals.requests += 1
+      let probe = await transport.pull(tier: .core, afterSeq: afterSeq, limit: Self.minPullLimit, replicaId: replicaId)
+      if source.generation() != generation { return .idle }
+      switch probe {
+      case .unauthorized, .rateLimited, .transient:
+        return await fail(probe, detailPrefix: "pull:")
+      case .invalid, .tooLarge:
+        return await fail(response, detailPrefix: "")
+      case .accepted(let body):
+        guard let page = SyncPullPage.parse(body), !page.chunkBase else { return await fail(response, detailPrefix: "") }
+        return try await source.markChunkBaseUnsupported(fenceTicket: fenceTicket) ? .retry : .idle
+      }
+      // intentional-suppression: DB failure backs off instead of aborting the drain loop
+    } catch {
+      backoffMs = SyncPolicy.nextBackoffMs(backoffMs)
+      return backOff(backoffMs)
     }
   }
 
@@ -338,11 +374,13 @@ final class SyncEngine {
     counts: [SyncTable: Int],
     advances: [SyncTable: Int64],
     rowCount: Int,
+    chunks: [SyncUploadedChunk],
     body: String,
     snapshot: SyncPendingSnapshot
   ) async -> SyncPass {
-    guard let accepted = SyncAccepted.parse(body),
-          SyncAccepted.matches(sent: counts, accepted: accepted)
+    guard let reply = SyncAccepted.parse(body),
+          SyncAccepted.matches(sent: counts, accepted: reply.accepted),
+          reply.chunkConflicts.isSubset(of: chunks.map(\.key))
     else {
       return await pauseWith(.protocol, detail: "acceptedMismatch")
     }
@@ -355,7 +393,11 @@ final class SyncEngine {
       committed = try await source.commit(
         fenceTicket: snapshot.fenceTicket,
         tiers: snapshot.tiers,
-        advances: mergedAdvances
+        push: SyncPushCommit(
+          advances: mergedAdvances,
+          syncedChunks: chunks.filter { !reply.chunkConflicts.contains($0.key) },
+          chunkBase: reply.chunkBase
+        )
       )
     } catch {
       backoffMs = SyncPolicy.nextBackoffMs(backoffMs)
@@ -370,7 +412,7 @@ final class SyncEngine {
     byteTarget = MAX_SYNC_BATCH_BYTES
     // intentional-suppression: post-commit pending count check is advisory and next loop pass recounts
     let remaining = (try? await source.pendingCount(tiers: snapshot.tiers)) ?? 0
-    return .sent(rowCount: rowCount, morePending: remaining > 0)
+    return .sent(rowCount: rowCount, morePending: remaining > 0, conflicted: !reply.chunkConflicts.isEmpty)
   }
 
   private func shrink(

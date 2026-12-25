@@ -1,8 +1,10 @@
 package expo.modules.vescapecore.telemetry
 
 import android.content.Context
+import app.vescape.core.connection.BoardConnectOrigin
 import expo.modules.vescapecore.alerts.AlertTestSession
 import expo.modules.vescapecore.navigation.NavigationController
+import expo.modules.vescapecore.service.BoardConnects
 import expo.modules.vescapecore.service.BoardSessionHost
 import expo.modules.vescapecore.watch.WATCH_SOURCE_SETTING_KEYS
 
@@ -49,6 +51,13 @@ internal object SettingChangeRouter {
     val repository = AppDataRepository.get(appCtx)
     repository.updateSetting(key, value)
 
+    when {
+      key == "selectedBoardId" -> BoardConnects.get(appCtx).boardSelected(value as? String)
+      key == "autoConnect" && value == true -> BoardConnects.get(appCtx).launch()
+      key == "autoConnect" && value == false -> BoardConnects.get(appCtx).disallow(BoardConnectOrigin.Launch)
+      key == "companionPresenceEnabled" && value == false ->
+        BoardConnects.get(appCtx).disallow(BoardConnectOrigin.AutoStart)
+    }
     if (key == "navigationRerouteDistanceMeters") {
       NavigationController.get(appCtx).reloadRerouteDistance()
     }

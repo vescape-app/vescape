@@ -1,5 +1,6 @@
 import Foundation
 import GRDB
+import VescapeCore
 
 /// @parity /modules/vescape-core/persistence-jvm/src/test/kotlin/expo/modules/vescapecore/sync/SyncPullApplierHostTest.kt `SyncPullApplierHostTest`
 func runSyncPullApplierContract() throws {

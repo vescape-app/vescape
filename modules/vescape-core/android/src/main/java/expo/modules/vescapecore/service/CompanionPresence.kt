@@ -1,5 +1,6 @@
 package expo.modules.vescapecore.service
 
+import app.vescape.core.connection.BoardConnectOrigin
 import app.vescape.core.connection.BoardPhase
 
 import android.Manifest
@@ -20,6 +21,7 @@ import android.util.Log
 import androidx.core.content.ContextCompat
 import expo.modules.kotlin.Promise
 import expo.modules.vescapecore.telemetry.AppDataRepository
+import expo.modules.vescapecore.virtualboard.VirtualBoards
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -40,7 +42,7 @@ internal class CompanionPresence(
     fun removeBoard(boardId: String, promise: Promise) {
         CoroutineScope(Dispatchers.IO).launch {
             val bleId = boardBleId(AppDataRepository.get(context), boardId)
-            if (bleId != null) forget(bleId)
+            if (bleId != null) forget(VirtualBoards.companionAddress(bleId))
             pruneOrphanAssociations()
             syncPresenceScan()
             promise.resolve(null)
@@ -56,11 +58,12 @@ internal class CompanionPresence(
         return repo.getBoards().mapNotNull { board ->
             val link = board["link"] as? Map<*, *> ?: return@mapNotNull null
             val bleId = link["bleId"] as? String ?: return@mapNotNull null
-            if (associated.none { it.equals(bleId, ignoreCase = true) }) return@mapNotNull null
+            val address = VirtualBoards.companionAddress(bleId)
+            if (associated.none { it.equals(address, ignoreCase = true) }) return@mapNotNull null
             mapOf(
                 "boardId" to (board["id"] as String),
                 "name" to (board["name"] as String),
-                "bleId" to bleId,
+                "bleId" to address,
             )
         }
     }
@@ -123,9 +126,7 @@ internal class CompanionPresence(
 
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                val repo = AppDataRepository.get(context)
-                repo.updateSetting("autoConnect", true)
-                repo.updateSetting("companionPresenceEnabled", true)
+                saveEnabled()
                 pruneOrphanAssociations()
                 val boards = getBoards()
                 for (board in boards) {
@@ -163,13 +164,14 @@ internal class CompanionPresence(
                 promise.reject("COMPANION_BOARD_UNLINKED", "Board must have a BLE link", null)
                 return@launch
             }
+            val address = VirtualBoards.companionAddress(bleId)
             if (isSelectedBoardConnected(bleId)) {
-                BoardSessionHost.stopBoardSession(context.applicationContext) {
-                    mainHandler.post { associateOrObserveSafely(bleId, promise) }
+                BoardConnects.get(context).stop(byRider = false) {
+                    mainHandler.post { associateOrObserveSafely(address, promise) }
                 }
                 return@launch
             }
-            mainHandler.post { associateOrObserveSafely(bleId, promise) }
+            mainHandler.post { associateOrObserveSafely(address, promise) }
         }
     }
 
@@ -178,6 +180,7 @@ internal class CompanionPresence(
             val repo = AppDataRepository.get(context)
             for (board in getBoards()) stopObserving(board.getValue("bleId"))
             repo.updateSetting("companionPresenceEnabled", false)
+            BoardConnects.get(context).disallow(BoardConnectOrigin.AutoStart)
             CompanionPresenceScan.disarm(context)
             promise.resolve(null)
         }
@@ -274,15 +277,20 @@ internal class CompanionPresence(
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 observe(bleId)
-                val repo = AppDataRepository.get(context)
-                repo.updateSetting("autoConnect", true)
-                repo.updateSetting("companionPresenceEnabled", true)
+                saveEnabled()
                 syncPresenceScan()
                 promise.resolve(null)
             } catch (e: Exception) {
                 promise.reject("COMPANION_OBSERVE_FAILED", e.message, e)
             }
         }
+    }
+
+    private suspend fun saveEnabled() {
+        val repo = AppDataRepository.get(context)
+        repo.updateSetting("autoConnect", true)
+        repo.updateSetting("companionPresenceEnabled", true)
+        BoardConnects.get(context).launch()
     }
 
     @SuppressLint("MissingPermission")
@@ -344,7 +352,7 @@ internal class CompanionPresence(
         val manager = companionManager() ?: return
         val linked = AppDataRepository.get(context).getBoards()
             .mapNotNull { (it["link"] as? Map<*, *>)?.get("bleId") as? String }
-            .map { it.uppercase() }
+            .map { VirtualBoards.companionAddress(it).uppercase() }
             .toSet()
         for (address in associatedAddresses(manager)) {
             if (address.uppercase() !in linked) forget(address)

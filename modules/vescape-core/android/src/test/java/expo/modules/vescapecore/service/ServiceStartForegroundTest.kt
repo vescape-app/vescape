@@ -11,7 +11,6 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
@@ -19,10 +18,12 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class ServiceStartForegroundTest {
+    private var service: CoreForegroundService? = null
+
     @After
     fun tearDown() {
         BoardSessionHost.pending.setPendingGpsStart(false)
-        BoardSessionHost.pending.setPendingStop(null)
+        service?.let(BoardSessionHost::detach)
     }
 
     @Test
@@ -47,13 +48,8 @@ class ServiceStartForegroundTest {
     }
 
     @Test
-    fun `a companion appearance without an address goes foreground before stopping`() {
+    fun `an Auto start that was already refused goes foreground before stopping`() {
         assertForegroundThenStopped(Intent(ACTION_COMPANION_DEVICE_APPEARED))
-    }
-
-    @Test
-    fun `a stop command whose stop was already handled stops the service`() {
-        assertForegroundThenStopped(Intent(ACTION_STOP_SESSION))
     }
 
     @Test
@@ -72,32 +68,25 @@ class ServiceStartForegroundTest {
     }
 
     @Test
-    fun `a stop command with active GPS demotes foreground type instead of keeping CONNECTED_DEVICE`() {
-        val service = Robolectric.buildService(CoreForegroundService::class.java).get()
-        val controller = BoardSessionController(service)
-        CoreForegroundService::class.java.getDeclaredField("controller").apply { isAccessible = true }
-            .set(service, controller)
+    fun `a disconnect with active GPS demotes foreground type instead of keeping CONNECTED_DEVICE`() {
+        val service = attachedService().also { service = it }
+        val controller = service.controller
         val gpsMonitor = BoardSessionController::class.java.getDeclaredMethod("getGpsMonitor")
             .apply { isAccessible = true }
             .invoke(controller)!!
         gpsMonitor.javaClass.getDeclaredField("locationManager").apply { isAccessible = true }
             .set(gpsMonitor, service.getSystemService(LocationManager::class.java))
-        var stopCompleted = false
-        BoardSessionHost.pending.setPendingStop(PendingStop { stopCompleted = true })
 
-        service.onStartCommand(Intent(ACTION_STOP_SESSION), 0, 1)
+        service.onStartCommand(Intent(ACTION_DISCONNECT_FROM_NOTIFICATION), 0, 1)
 
         val shadow = shadowOf(service)
-        assertTrue(stopCompleted)
         assertFalse(shadow.isStoppedBySelf)
         assertFalse(shadow.isForegroundStopped)
         assertEquals(ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION, service.foregroundServiceType)
     }
 
     private fun assertForegroundThenStopped(intent: Intent?) {
-        val service = Robolectric.buildService(CoreForegroundService::class.java).get()
-        CoreForegroundService::class.java.getDeclaredField("controller").apply { isAccessible = true }
-            .set(service, BoardSessionController(service))
+        val service = attachedService().also { service = it }
         service.onStartCommand(intent, 0, 1)
         val shadow = shadowOf(service)
         assertNotEquals(0, shadow.lastForegroundNotificationId)

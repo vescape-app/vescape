@@ -1,4 +1,5 @@
 import Foundation
+import VescapeCore
 
 struct PresetPoint: Decodable {
   let threshold: Double
@@ -91,7 +92,10 @@ final class AlertPresetGenerator {
           value.match.allSatisfy({ metrics.contains($0.key) && $0.value.fieldId != nil }) else { throw InvalidPreset.invalidDefinition }
     return value
   }
-  private static let cellIds = Result { Set(try resource("cell-presets", as: CellCatalog.self).cells.map(\.id)) }
+  private static let cellIds = Result {
+    let json = try BatterySocEstimator.bundledPresetsJson()
+    return Set(try JSONDecoder().decode(CellCatalog.self, from: Data(json.utf8)).cells.map(\.id))
+  }
 
   static func matchField(_ metric: String) throws -> String? { try catalog.get().match[metric]?.fieldId }
 

@@ -5,24 +5,28 @@ enum DatabaseRestoreCoordinator {
   static func restore(uri: String, coordinator: BoardSessionController = .shared) async throws {
     onMainSync {
       coordinator.stopScan()
-      coordinator.stopBoard()
+      coordinator.connects.stop(byRider: false)
       coordinator.stopLocationUpdates()
     }
     do {
       try await Task.detached(priority: .userInitiated) {
         try DatabaseBackupManager.restoreBackup(uriString: uri)
       }.value
-      await resetPostRestoreState()
+      await resetPostRestoreState(coordinator)
       onMain { coordinator.pushWatchLastBattery() }
     } catch {
-      await resetPostRestoreState()
+      await resetPostRestoreState(coordinator)
       throw error
     }
   }
 
-  private static func resetPostRestoreState() async {
+  private static func resetPostRestoreState(_ coordinator: BoardSessionController) async {
     MaintenanceRunner.shared.onDatabaseReplaced()
     await SyncCoordinator.shared.onDatabaseReplaced()
     ExternalBatterySessionController.shared.load()
+    onMain {
+      coordinator.connects.linkedBoardsChanged()
+      coordinator.connects.launch()
+    }
   }
 }

@@ -16,7 +16,7 @@ final class RideTogetherObserverTests: XCTestCase {
     XCTAssertNotNil(RiderSignals.sendIntent(RiderSignalKind(rawValue: "down")!, context))
 
     try zones.reload {
-      [PrivacyZoneEntity(id: "home", enabled: true, centerLatitudeE7: 520_000_000, centerLongitudeE7: 210_000_000, radiusMeters: 200)]
+      [PrivacyZone(centerLatitudeE7: 520_000_000, centerLongitudeE7: 210_000_000, privacyRadiusMeters: 200)]
     }
     XCTAssertNil(zones.presenceFix(fix))
     context = zones.signalContext(fix, nowMs: 2_000)

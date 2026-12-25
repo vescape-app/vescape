@@ -1,5 +1,5 @@
-import { existsSync, readdirSync } from 'fs'
-import { join } from 'path'
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'fs'
+import { basename, join } from 'path'
 import { METRO_URL, watchRideUrl } from './lib/devLinks.ts'
 
 const ROOT = join(import.meta.dir, '..')
@@ -23,11 +23,6 @@ function run(args: string[], capture = false): string {
 if (command !== 'build' && command !== 'replay' && command !== 'ride') {
   fail('Use watchos:build, watchos:replay or watchos:ride')
 }
-
-const ios = join(ROOT, 'ios')
-if (!existsSync(ios)) fail('Generate the iOS project first with bun run native:sync ios')
-const projects = readdirSync(ios).filter((name) => name.endsWith('.xcodeproj'))
-if (projects.length !== 1) fail('Expected exactly one Xcode project in ios/')
 
 interface Simulator {
   udid: string
@@ -69,36 +64,37 @@ if (command === 'ride') {
   deviceId = watches[0]!.udid
 }
 
+run(['bun', 'run', 'scripts/native-sync.ts', 'ios'])
+const ios = join(ROOT, 'ios')
+const workspaces = readdirSync(ios).filter((name) => name.endsWith('.xcworkspace'))
+if (workspaces.length !== 1) fail('Expected exactly one Xcode workspace in ios/')
+const workspace = join(ios, workspaces[0]!)
 const args = [
-  '-project',
-  join(ios, projects[0]!),
-  '-target',
-  'VescapeWatch',
+  '-workspace',
+  workspace,
+  '-scheme',
+  writeWatchScheme(workspace),
   '-configuration',
   'Debug',
-  '-sdk',
-  'watchsimulator',
+  '-destination',
+  'generic/platform=watchOS Simulator',
+  `ARCHS=${process.arch === 'arm64' ? 'arm64' : 'x86_64'}`,
 ]
 run(['xcodebuild', 'build', ...args])
 
+const settings = JSON.parse(run(['xcodebuild', ...args, '-showBuildSettings', '-json'], true)) as {
+  target: string
+  buildSettings: Record<string, string>
+}[]
+const build = settings.find((entry) => entry.target === 'VescapeWatch')?.buildSettings
+if (!build?.TARGET_BUILD_DIR || !build.FULL_PRODUCT_NAME || !build.PRODUCT_BUNDLE_IDENTIFIER) {
+  fail('Missing watch app paths in Xcode build settings')
+}
+const app = join(build.TARGET_BUILD_DIR, build.FULL_PRODUCT_NAME)
+verifyCoreResources(app)
+
 if (command === 'replay' || command === 'ride') {
-  const settings = JSON.parse(
-    run(['xcodebuild', ...args, '-showBuildSettings', '-json'], true),
-  ) as {
-    target: string
-    buildSettings: Record<string, string>
-  }[]
-  const build = settings.find((entry) => entry.target === 'VescapeWatch')?.buildSettings
-  if (!build?.TARGET_BUILD_DIR || !build.FULL_PRODUCT_NAME || !build.PRODUCT_BUNDLE_IDENTIFIER) {
-    fail('Missing watch app paths in Xcode build settings')
-  }
-  run([
-    'xcrun',
-    'simctl',
-    'install',
-    deviceId,
-    join(build.TARGET_BUILD_DIR, build.FULL_PRODUCT_NAME),
-  ])
+  run(['xcrun', 'simctl', 'install', deviceId, app])
   if (command === 'ride') {
     run([
       'xcrun',
@@ -124,6 +120,56 @@ if (command === 'replay' || command === 'ride') {
       (flag) => Bun.argv.includes(flag),
     ),
   ])
+}
+
+function writeWatchScheme(workspacePath: string): string {
+  const name = 'VescapeWatchOnly'
+  const project = `${basename(workspacePath, '.xcworkspace')}.xcodeproj`
+  const { objects } = JSON.parse(
+    run(['plutil', '-convert', 'json', '-o', '-', join(ios, project, 'project.pbxproj')], true),
+  ) as { objects: Record<string, { isa: string; name?: string }> }
+  const target = Object.entries(objects).find(
+    ([, object]) => object.isa === 'PBXNativeTarget' && object.name === 'VescapeWatch',
+  )
+  if (!target) fail(`No VescapeWatch target in ${project}`)
+
+  const schemes = join(workspacePath, 'xcshareddata', 'xcschemes')
+  mkdirSync(schemes, { recursive: true })
+  writeFileSync(
+    join(schemes, `${name}.xcscheme`),
+    `<?xml version="1.0" encoding="UTF-8"?>
+<Scheme version="1.7">
+  <BuildAction parallelizeBuildables="YES" buildImplicitDependencies="YES">
+    <BuildActionEntries>
+      <BuildActionEntry buildForRunning="YES">
+        <BuildableReference
+          BuildableIdentifier="primary"
+          BlueprintIdentifier="${target[0]}"
+          BuildableName="VescapeWatch.app"
+          BlueprintName="VescapeWatch"
+          ReferencedContainer="container:${project}" />
+      </BuildActionEntry>
+    </BuildActionEntries>
+  </BuildAction>
+</Scheme>
+`,
+  )
+  return name
+}
+
+function verifyCoreResources(appPath: string) {
+  const core = join(ROOT, 'modules/vescape-core/core/swift')
+  const bundle = join(appPath, 'VescapeCoreResources.bundle')
+  const names = readdirSync(core).filter((name) => name.endsWith('.json'))
+  if (names.length === 0) fail(`No VescapeCore resources found in ${core}`)
+  for (const name of names) {
+    const embedded = join(bundle, name)
+    if (!existsSync(embedded)) fail(`${name} is missing from ${bundle}`)
+    if (!readFileSync(embedded).equals(readFileSync(join(core, name)))) {
+      fail(`${embedded} does not match the source resource`)
+    }
+  }
+  console.log(`watchos: VescapeCoreResources has ${names.join(', ')}`)
 }
 
 function startPhoneRide(bundleId: string) {

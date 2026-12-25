@@ -357,7 +357,8 @@ export interface AccessoryEnrollment {
 
 /**
  * @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/location/LocationSnapshot.kt `LocationSnapshot`
- * @parity /modules/vescape-core/ios/telemetry/TelemetryPipeline.swift `TelemetryLocationCapture`
+ * @parity /modules/vescape-core/core/swift/location/TelemetryLocationCapture.swift `TelemetryLocationCapture`
+ * @parity /modules/vescape-core/ios/telemetry/TelemetryPipeline.swift `map`
  */
 export interface LocationEvent {
   latitude: number
@@ -937,6 +938,7 @@ export interface LiveStateEvent {
     devices: DeviceFoundEvent[]
     error: string | null
   }
+  reach: BoardsInReach
   recording: {
     enabled: boolean
     paused: boolean
@@ -948,6 +950,15 @@ export interface LiveStateEvent {
      */
     failure?: RecordingFailureState | null
   }
+}
+
+/**
+ * @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/connection/BoardReach.kt `BoardsInReach`
+ * @parity /modules/vescape-core/core/swift/connection/BoardReach.swift `BoardsInReach`
+ */
+export interface BoardsInReach {
+  boardIds: string[]
+  switchBoardId: string | null
 }
 
 export interface RecordingFailureState {
@@ -2718,6 +2729,7 @@ interface NativeEventEmitter<TEvents extends Record<string, (...args: never[]) =
 type VescapeCoreNativeModule = NativeEventEmitter<VescapeCoreEvents> & {
   scan(): void
   stopScan(): void
+  setBoardSetupOpen(open: boolean): void
   exitApp(): void
   hideLaunchSplash(): Promise<void>
   refreshLocationDemand(): void
@@ -3088,6 +3100,14 @@ export function stopScan(): void {
   }
 
   coreNative.stopScan()
+}
+
+/**
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `setBoardSetupOpen`
+ * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `setBoardSetupOpen`
+ */
+export function setBoardSetupOpen(open: boolean): void {
+  coreNative.setBoardSetupOpen(open)
 }
 
 /**

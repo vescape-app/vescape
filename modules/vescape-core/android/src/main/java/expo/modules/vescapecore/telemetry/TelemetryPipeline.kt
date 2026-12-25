@@ -1,6 +1,8 @@
 package expo.modules.vescapecore.telemetry
 
 import app.vescape.core.protocol.RefloatTelemetry
+import app.vescape.core.recording.ScaledTelemetry
+import app.vescape.core.recording.TelemetryCapture
 import expo.modules.vescapecore.service.SessionConfig
 import app.vescape.core.runtime.BoardSession
 import expo.modules.vescapecore.telemetry.sanitizers.FreeSpinCarry
@@ -243,7 +245,7 @@ internal class TelemetryPipeline(
     private fun retain(parsed: RefloatTelemetry, cfg: SessionConfig, sanitize: Boolean = true): ProcessedTelemetry {
         val capture = captureBuilder(parsed, cfg, canId)
         val baseEventMap = parsed.toMap().toMutableMap()
-        val state = FullTelemetryState.from(capture)
+        val state = ScaledTelemetry.from(capture)
         val bucketPoint = state.toBucketPoint()
         val updates = synchronized(liveLock) {
             liveTelemetryPoints.addLast(LivePoint(bucketPoint, baseEventMap))

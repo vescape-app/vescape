@@ -134,8 +134,9 @@ the job of **Maintenance Jobs**, which native runs by itself. There is no Rebuil
 - **Done state.** A job is done when the `app_settings` row `maintenanceJob.<id>` holds its
   fingerprint `version|inputs`, e.g. `2|moving=300`. Anything
   else is stale. A done job costs one row read. Fingerprints travel with backups, so restoring an
-  older backup makes its jobs stale again. There is no progress cursor and no pending-work state: a
-  run that stops early restarts from zero, and the missing fingerprint is the only obligation. A job
+  older backup makes its jobs stale again. There is no progress cursor: a run that stops early
+  restarts from zero, and the missing fingerprint is the only obligation, except for the Ride
+  summaries dirty range below. A job
   may own its done state instead (`hasWork`, `begin`, `complete`); Ride weather does, with a
   watermark. Telemetry storage and Cleanup record completion for the process launch and database generation.
 - **Runner.** `MaintenanceRunner` runs stale jobs one at a time, in declaration order, on one
@@ -143,8 +144,8 @@ the job of **Maintenance Jobs**, which native runs by itself. There is no Rebuil
   launch (10 s after startup), when the network comes back (network jobs only), 3 s after the last
   change to an input setting (a running pass is cancelled and restarted with the new values), when
   a skipped active ride closes, and after Restore or Clear all.
-  Ride summaries also stays `pending` from the first synced page with telemetry until that sync
-  stops, then runs once; the other jobs keep running.
+  The full Ride summaries rebuild also stays `pending` from the first synced page with telemetry until
+  that sync stops, then runs once; the other jobs and a dirty range keep running.
 - **Restore and Clear all.** Every job write is a chunk under `DatabaseReplacementFence`. A fence
   waits for the in-flight chunk, and the next chunk of a run that started before it stops the run.
   The runner then checks again against the resulting database, also when the restore failed.
@@ -209,12 +210,35 @@ fingerprint, restarts a running Ride summaries run, and triggers a pass that reb
 minutes from their chunks. `MaintenanceRunner.notifyHistoryChanged` bumps `historyRevision` for
 other pulled history rows.
 
+**Dirty range.** An external chunk ingest rebuilds only the minutes it changed. The ingest transaction
+stores `maintenanceJob.rideSummaries.dirtyRange` in `app_settings` as `from|to|token` (half-open whole
+minutes), and unions it with a range that is still pending. The row survives a restart, and Clear all
+and Restore treat it like the rest of the database it describes.
+
+- The range runs during a sync hold and never publishes the job's fingerprint: a held or stale full
+  rebuild is still owed, and the job reads `pending` until it has run. When a full rebuild is due as
+  well, the range runs first.
+- It waits only for a recording in progress, not for the active ride gap, so an ingested closed ride
+  is summarized at once. A range that had to wait runs when the recording ends.
+- Each window (at most one clock hour) warms up from the stored history before it: free-spin state
+  from the last point where it settles (at once when the Board was silent for more than 15 s before its
+  first sample in the window), and the last precise fix. Past the end, the rebuild continues
+  until free spin settles and also covers the next first precise fix of each Board. The result equals a
+  full rebuild, and buckets outside it are untouched.
+- The last window clears the range and rewinds Ride weather in the same transaction, only when the
+  token is still the one the run started with. An ingest during the rebuild writes a new token, so its
+  range stays pending.
+
 **Ride weather** (`rideWeather`, network) fills `weather_observations` for past ride days that
 have no usable weather under the Ride weather read and 24-hour freshness rule: rides from before
 weather was stored and rides recorded offline. Its `app_settings` row holds a watermark,
 `version|doneThroughMs`, not a fingerprint. Rides ending at or before it are settled; every trigger
 scans only closed rides after it, so a done job costs one bounded query and a version bump rescans
 all history once.
+A dirty range that finishes pulls the watermark back to the start of its first minute and writes a new
+rewind token. A pass publishes its watermark only while the watermark and token are the ones it read,
+and otherwise starts again, so a running pass cannot settle a day it has not seen. A missing watermark
+stays missing.
 
 - **Candidates.** Each UTC day a closed derived ride touches is a candidate when that part of the
   ride has no usable weather and has a precise Ride Track fix. Days without GPS never are. A
@@ -243,6 +267,35 @@ this ships.
 Retired one-shot jobs and their keys may be removed once the Release Policy minimum supported version
 is past the version that shipped them. Ride summaries is not one-shot: sanitizer changes must keep
 rebuilding history.
+
+### External chunk ingest
+
+`ExternalChunkIngest` merges Telemetry Chunks, Ride Track Chunks and markers recorded for this phone
+by another device, such as a standalone watch. It is separate from `SyncPullApplier`: ingested rows are
+new local history and the stored sample wins, while a pulled minute replaces the local one unless that
+has changes the server has not seen, in which case both are merged and the pulled sample wins (see
+[Sync § Minute Chunks](sync.md#minute-chunks)). No transfer channel calls it yet.
+
+- **Admission.** The caller takes `transferTicket()` when the transfer arrives. A ticket from before a
+  Restore or Clear all returns `Fenced`. A recording in progress returns `Deferred`. A chunk with an
+  unknown codec version, an unreadable payload or a sample outside its minute, or a chunk or marker
+  sync could not upload (key or marker message length, payload size, time range), returns `Rejected`:
+  the batch itself is bad and sending it again cannot help. `Blocked` means the batch is good but a local
+  minute cannot take it: the stored one is unreadable, or the merge would exceed
+  `MinuteChunkBlob.MAX_SAMPLES` or `MAX_MERGED_CHUNK_BYTES`. The sender keeps its copy. Both write
+  nothing. Only `Committed` confirms the data is stored; storage errors are thrown.
+- **Buffered frames.** A telemetry minute with buffered frames is sealed before the merge, along with the
+  following minutes up to the Board's next keyframe. Delta frames after the minute build on its last
+  values, and a merged sample between them would corrupt every value up to the keyframe.
+- **Merge.** Telemetry samples are deduplicated by `capturedAtMs` and fixes by `fixAtMs`; the stored one
+  wins. An incoming fix within 5 s (inclusive) of a phone fix in the same minute is dropped. Stored
+  fixes identical to an incoming one count as ingested earlier, not as phone fixes, so a repeated
+  transfer merges to the same minute. This needs whole minutes: a sender puts every fix it holds for
+  a minute in one batch and repeats them all if the minute grows, or its earlier fixes count as phone
+  fixes and drop later ones within 5 s. Markers are deduplicated by time, type, Board, message and gap.
+- **Sync.** Changed minutes and new markers upload like recorded ones. An unchanged minute is not
+  rewritten, so a retry uploads nothing. A minute ingested before its server version was pulled keeps both
+  parts. An unknown Board gets a placeholder that is not uploaded.
 
 ### Bucket route previews
 

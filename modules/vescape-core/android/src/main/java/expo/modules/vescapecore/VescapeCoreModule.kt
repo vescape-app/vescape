@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
 import android.content.pm.PackageManager
 import androidx.core.content.ContextCompat
+import app.vescape.core.connection.BoardConnectOrigin
 import expo.modules.kotlin.exception.CodedException
 import expo.modules.kotlin.functions.Coroutine
 import expo.modules.kotlin.functions.Queues
@@ -30,10 +31,12 @@ import expo.modules.vescapecore.riderprofiles.RiderStatsSender
 import expo.modules.vescapecore.runtime.FrontendOwner
 import expo.modules.vescapecore.runtime.FrontendVisibility
 import expo.modules.vescapecore.runtime.SessionEventRouter
-import expo.modules.vescapecore.service.CompanionPresence
+import expo.modules.vescapecore.service.BoardConnects
 import expo.modules.vescapecore.service.BoardSessionHost
-import expo.modules.vescapecore.service.ManualDisconnectAutoStartGate
+import expo.modules.vescapecore.service.BoardStartRequest
+import expo.modules.vescapecore.service.CompanionPresence
 import expo.modules.vescapecore.service.ReplaySpec
+import expo.modules.vescapecore.service.SessionConfig
 import expo.modules.vescapecore.serviceconfig.ServiceConfigCoordinator
 import expo.modules.vescapecore.splash.LaunchSplash
 import expo.modules.vescapecore.sync.SyncCoordinator
@@ -93,7 +96,6 @@ class VescapeCoreModule : VescapeModuleBase() {
 
     OnActivityEntersForeground {
       FrontendVisibility.setActive(true)
-      BoardSessionHost.setAppVisible(appCtx, true)
       AppStatusCoordinator.get(context).refresh()
       ServiceConfigCoordinator.get(context).refresh()
       SyncCoordinator.get(context).requestPull()
@@ -106,7 +108,6 @@ class VescapeCoreModule : VescapeModuleBase() {
     OnActivityEntersBackground {
       FrontendVisibility.setActive(false)
       ExternalBatterySessionManager.setVisible(false)
-      BoardSessionHost.setAppVisible(appCtx, false)
     }
 
     OnDestroy {
@@ -119,6 +120,7 @@ class VescapeCoreModule : VescapeModuleBase() {
         BoardSessionHost.liveStateChanged = null
         RecordingStorageFailure.observeOutage(null)
         DatabaseRestoreCoordinator.stopScan = null
+        mainHandler.post { BoardConnects.get(appCtx).boardSetupChanged(open = false) }
       }
       AlertTestSession.shared.releasePreview()
       AlertTestSession.shared.stop()
@@ -129,6 +131,11 @@ class VescapeCoreModule : VescapeModuleBase() {
 
     Function("scan") { mainHandler.post { boardDiscovery.start() } }
     Function("stopScan") { mainHandler.post { boardDiscovery.stop() } }
+    // @parity /modules/vescape-core/src/index.ts `setBoardSetupOpen`
+    // @parity /modules/vescape-core/ios/VescapeCoreModule.swift `setBoardSetupOpen`
+    Function("setBoardSetupOpen") { open: Boolean ->
+      mainHandler.post { BoardConnects.get(appCtx).boardSetupChanged(open) }
+    }
     Function("exitApp") { BoardSessionHost.exitApp(appCtx) }
 
     // @parity /modules/vescape-core/ios/VescapeCoreModule.swift `hideLaunchSplash`
@@ -205,10 +212,12 @@ class VescapeCoreModule : VescapeModuleBase() {
     }.runOnQueue(Queues.MAIN)
 
     Function("setSelectedBoard") { boardId: String? ->
+      val connects = BoardConnects.get(appCtx)
+      val ticket = connects.selection.nextTicket()
       withStorageWrite("setting_save", message = "Could not select Board") {
-        runBlocking { AppDataRepository.get(appCtx).setSelectedBoardId(boardId) }
+        runBlocking { connects.selection.store(ticket, boardId) }
       }
-      ManualDisconnectAutoStartGate.clear(appCtx)
+      connects.boardSelected(boardId)
       WatchLastBatteryPusher.push(context)
       CompanionPresence.refreshForSelectedBoard(appCtx)
     }
@@ -216,7 +225,7 @@ class VescapeCoreModule : VescapeModuleBase() {
     AsyncFunction("selectBoard") Coroutine { boardId: String -> selectBoard(boardId) }
     AsyncFunction("stopBoard") Coroutine { ->
       val stopped = CompletableDeferred<Unit>()
-      BoardSessionHost.stopBoardSession(appCtx) { stopped.complete(Unit) }
+      BoardConnects.get(appCtx).stop(byRider = true) { stopped.complete(Unit) }
       stopped.await()
     }
     AsyncFunction("probeBoardLink") Coroutine { bleId: String, probeId: String ->
@@ -283,7 +292,7 @@ class VescapeCoreModule : VescapeModuleBase() {
     // @parity /modules/vescape-core/ios/VescapeCoreModule.swift `startDebugReplay`
     // @parity /modules/vescape-core/src/index.ts `DebugReplayOptions`
     AsyncFunction("startDebugReplay") Coroutine { name: String, options: Map<String, Any?>? ->
-      withContext(Dispatchers.IO) { startDebugReplay(name, options) }
+      startDebugReplay(name, options)
     }
     // @parity /modules/vescape-core/ios/VescapeCoreModule.swift `getVirtualHubSettings`
     // @parity /modules/vescape-core/src/index.ts `VirtualHubSettings`
@@ -301,7 +310,7 @@ class VescapeCoreModule : VescapeModuleBase() {
     }
     AsyncFunction("stopDebugReplay") Coroutine { ->
       val stopped = CompletableDeferred<Unit>()
-      BoardSessionHost.stopBoardSession(appCtx) { stopped.complete(Unit) }
+      BoardConnects.get(appCtx).stop(byRider = false) { stopped.complete(Unit) }
       stopped.await()
     }
     Function("getDebugReplayState") { debugReplayStateMap {} }
@@ -384,36 +393,58 @@ class VescapeCoreModule : VescapeModuleBase() {
    * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `selectBoard`
    */
   private suspend fun selectBoard(boardId: String) {
-    withStorageWrite("setting_save", message = "Could not select Board") {
-      AppDataRepository.get(appCtx).setSelectedBoardId(boardId)
-    }
-    WatchLastBatteryPusher.push(appCtx)
-    ManualDisconnectAutoStartGate.clear(appCtx)
-    CompanionPresence.refreshForSelectedBoard(appCtx)
-    val config = try {
-      buildSessionConfig(appCtx, boardId, BoardSessionLaunch.requestedDebugRecordingEnabled)
-    } catch (error: IllegalArgumentException) {
-      throw CodedException("NO_LINK", error.message ?: "Board has no Board Link: $boardId", error)
-    }
-    BoardSessionHost.startBoardSession(
-      appCtx,
-      config,
-      onSuccess = {},
-      onError = { _, message -> emitIfObserved("onError", mapOf("message" to message)) },
+    val begun = CompletableDeferred<Unit>()
+    val connects = BoardConnects.get(appCtx)
+    var ticket = 0L
+    connects.start(
+      BoardStartRequest(
+        BoardConnectOrigin.Rider,
+        boardId,
+        onLoading = { ticket = connects.selection.nextTicket() },
+        load = {
+          withStorageWrite("setting_save", message = "Could not select Board") {
+            connects.selection.store(ticket, boardId)
+          }
+          WatchLastBatteryPusher.push(appCtx)
+          CompanionPresence.refreshForSelectedBoard(appCtx)
+          buildSessionConfig(appCtx, boardId, BoardSessionLaunch.requestedDebugRecordingEnabled)
+        },
+        onBegun = { begun.complete(Unit) },
+        onRejected = { code, message -> begun.completeExceptionally(CodedException(code, message, null)) },
+        onError = { _, message -> emitIfObserved("onError", mapOf("message" to message)) },
+      ),
     )
+    begun.await()
   }
 
   private suspend fun startDebugReplay(name: String, options: Map<String, Any?>?) {
+    val result = CompletableDeferred<Unit>()
+    val fail = { code: String, message: String ->
+      result.completeExceptionally(CodedException(code, message, null))
+      Unit
+    }
+    BoardConnects.get(appCtx).start(
+      BoardStartRequest(
+        BoardConnectOrigin.Replay,
+        load = { onBoardKnown -> replayConfig(name, options, onBoardKnown) },
+        onRejected = fail,
+        onSuccess = { result.complete(Unit) },
+        onError = fail,
+      ),
+    )
+    result.await()
+  }
+
+  private suspend fun replayConfig(
+    name: String,
+    options: Map<String, Any?>?,
+    onBoardKnown: (String) -> Unit,
+  ): SessionConfig {
     val boardId = AppDataRepository.get(appCtx).getTypedSettings().selectedBoardId
       ?: throw CodedException("ERR_NO_BOARD", "Replay runs as the selected Board: select one first", null)
-    val recording = try {
-      ReplayRecording.parse(name, ReplayRecordings.read(appCtx, name))
-    } catch (error: CancellationException) {
-      throw error
-    } catch (error: Exception) {
-      throw CodedException("ERR_START_DEBUG_REPLAY", error.message, error)
-    }
-    val config = try {
+    onBoardKnown(boardId)
+    return try {
+      val recording = ReplayRecording.parse(name, ReplayRecordings.read(appCtx, name))
       buildSessionConfig(appCtx, boardId, recordingEnabled = false, hardware = recording.hardware)
         .copy(
           replay = ReplaySpec(
@@ -427,14 +458,6 @@ class VescapeCoreModule : VescapeModuleBase() {
     } catch (error: Exception) {
       throw CodedException("ERR_START_DEBUG_REPLAY", error.message, error)
     }
-    val result = CompletableDeferred<Unit>()
-    BoardSessionHost.startBoardSession(
-      appCtx,
-      config,
-      onSuccess = { result.complete(Unit) },
-      onError = { code, message -> result.completeExceptionally(CodedException(code, message, null)) },
-    )
-    result.await()
   }
 
   /**

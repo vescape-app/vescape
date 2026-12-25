@@ -132,7 +132,7 @@ final class CoreIntegrationTests: XCTestCase {
       "Board Link finished without persisted board and motor config"
     )
     try TestFailure.check(session.phase == .idle, "Board Link left the session \(session.phase)")
-    try TestFailure.check(!BoardProbeAutoStartGate.active, "Board Link left the auto-start gate closed")
+    try TestFailure.check(session.controller.connects.state == .idle, "Board Link did not leave linking")
     try TestFailure.check(PendingLinkConnect.consume(boardId: boardId), "Board Link armed no saved-link connect")
     try TestFailure.check(
       !events.since(start, "recording").contains { ($0["enabled"] ?? nil) as? Bool == true },

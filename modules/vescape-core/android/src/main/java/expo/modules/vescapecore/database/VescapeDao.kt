@@ -23,7 +23,16 @@ import expo.modules.vescapecore.telemetry.TELEMETRY_BUCKET_SIZE_MS
 import expo.modules.vescapecore.telemetry.TelemetryChunks
 import expo.modules.vescapecore.telemetry.TelemetryMinuteKey
 import expo.modules.vescapecore.telemetry.TelemetryTimeRange
+import expo.modules.vescapecore.telemetry.DecodedExternalBatch
+import expo.modules.vescapecore.telemetry.RIDE_SUMMARIES_DIRTY_RANGE_KEY
+import expo.modules.vescapecore.telemetry.RideSummariesDirtyRange
+import expo.modules.vescapecore.telemetry.RideSummariesWindow
+import expo.modules.vescapecore.telemetry.WeatherBackfillMark
 import expo.modules.vescapecore.telemetry.drainMinutesImpl
+import expo.modules.vescapecore.telemetry.mergeExternalBatchImpl
+import expo.modules.vescapecore.telemetry.publishWeatherBackfillImpl
+import expo.modules.vescapecore.telemetry.rebuildRideSummariesRangeStepImpl
+import expo.modules.vescapecore.telemetry.rideSummariesRangeWindowsImpl
 import expo.modules.vescapecore.telemetry.dropPackedRideTrackPointsImpl
 import expo.modules.vescapecore.telemetry.firstTelemetrySampleAtOrAfter
 import expo.modules.vescapecore.telemetry.packRideTrackMinuteImpl
@@ -151,6 +160,13 @@ interface VescapeDao {
 
   @Update
   suspend fun updateFrame(frame: TelemetryFrameEntity)
+
+  /** @parity /modules/vescape-core/ios/telemetry/ExternalChunkPersistence.swift `mergeExternalBatch` */
+  @Query("""
+    SELECT EXISTS(SELECT 1 FROM telemetry_markers WHERE occurred_at_ms = :occurredAtMs AND type = :type
+      AND board_id IS :boardId AND message IS :message AND gap_ms IS :gapMs)
+  """)
+  suspend fun markerExists(occurredAtMs: Long, type: String, boardId: String?, message: String?, gapMs: Long?): Boolean
 
   @Insert
   suspend fun insertMarkers(markers: List<TelemetryMarkerEntity>)
@@ -492,6 +508,12 @@ interface VescapeDao {
   """)
   suspend fun latestBufferKeyframeBefore(beforeMs: Long, boardId: String?, allBoards: Boolean): Long?
 
+  /** @parity /modules/vescape-core/ios/telemetry/ExternalChunkPersistence.swift `materializeTelemetry` */
+  @Query("""
+    SELECT MIN(captured_at_ms) FROM telemetry_frames WHERE captured_at_ms >= :fromMs AND board_id IS :boardId AND (flags & 1) != 0
+  """)
+  suspend fun firstBufferKeyframeAtOrAfter(fromMs: Long, boardId: String?): Long?
+
   @Query("""
     SELECT first_at_ms FROM telemetry_chunks WHERE minute_start_ms < :beforeMs AND first_at_ms < :beforeMs
       AND (:allBoards OR board_key IS $BOARD_KEY_OF_BOARD_ID)
@@ -752,6 +774,7 @@ interface VescapeDao {
     clearRideTrackChunks()
     clearWeatherObservations()
     forgetTelemetryStorage()
+    deleteAppSettingRow(RIDE_SUMMARIES_DIRTY_RANGE_KEY)
   }
 
   /**
@@ -849,6 +872,26 @@ interface VescapeDao {
     nowMs: Long,
   ): RideSummariesChunkResult = rebuildRideSummariesChunkImpl(fromMs, context, config, gapMs, nowMs)
 
+  @Transaction
+  suspend fun rideSummariesRangeWindows(range: RideSummariesDirtyRange): List<RideSummariesWindow> =
+    rideSummariesRangeWindowsImpl(range)
+
+  @Transaction
+  suspend fun rebuildRideSummariesRangeStep(
+    window: RideSummariesWindow?,
+    finishing: RideSummariesDirtyRange?,
+    config: MetricSanitizerConfig,
+    nowMs: Long,
+  ) = rebuildRideSummariesRangeStepImpl(window, finishing, config, nowMs)
+
+  @Transaction
+  suspend fun mergeExternalBatch(batch: DecodedExternalBatch, nowMs: Long, isRecording: () -> Boolean): Boolean? =
+    mergeExternalBatchImpl(batch, nowMs, isRecording)
+
+  @Transaction
+  suspend fun publishWeatherBackfill(expected: WeatherBackfillMark, doneThroughMs: Long, nowMs: Long): Boolean =
+    publishWeatherBackfillImpl(expected, doneThroughMs, nowMs)
+
   @Query("SELECT * FROM telemetry_minute_buckets WHERE bucket_start_ms >= :fromMs AND bucket_start_ms < :toMs")
   suspend fun getBucketsRange(fromMs: Long, toMs: Long): List<TelemetryMinuteBucketEntity>
 
@@ -862,6 +905,15 @@ interface VescapeDao {
   suspend fun firstBufferFrameAtOrAfter(fromMs: Long): Long?
 
   suspend fun firstFrameAtOrAfter(fromMs: Long): Long? = firstTelemetrySampleAtOrAfter(fromMs)
+
+  /** @parity /modules/vescape-core/ios/telemetry/RideTrackChunkStore.swift `latestRideTrackAtBefore` */
+  @Query("""
+    SELECT MAX(at) FROM (
+      SELECT MAX(fix_at_ms) AS at FROM ride_track_points WHERE fix_at_ms < :beforeMs
+      UNION ALL SELECT MAX(minute_start_ms) FROM ride_track_chunks WHERE minute_start_ms < :beforeMs
+    )
+  """)
+  suspend fun latestRideTrackAtBefore(beforeMs: Long): Long?
 
   @Query("SELECT MIN(fix_at_ms) FROM ride_track_points WHERE fix_at_ms >= :fromMs")
   suspend fun firstBufferedRideTrackAtOrAfter(fromMs: Long): Long?

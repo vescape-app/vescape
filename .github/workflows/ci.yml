@@ -30,6 +30,7 @@ jobs:
     outputs:
       android: ${{ steps.filter.outputs.android }}
       ios: ${{ steps.filter.outputs.ios }}
+      watchos: ${{ steps.filter.outputs.watchos }}
       firmware: ${{ steps.filter.outputs.firmware }}
     steps:
       - uses: actions/checkout@v4
@@ -39,6 +40,7 @@ jobs:
           filters: |
             shared: &shared
               - 'shared/**'
+              - 'modules/*/shared/**'
               - 'package.json'
               - 'bun.lock'
               - 'patches/**'
@@ -63,6 +65,12 @@ jobs:
               - 'modules/*/Package.swift'
               - 'scripts/test-ios.ts'
               - 'scripts/native-sync.ts'
+            watchos:
+              - 'watch/watchos/**'
+              - 'targets/watch-battery/**'
+              - 'app.config.ts'
+              - 'plugins/**'
+              - 'scripts/watchos.ts'
             firmware:
               - *shared
               - 'scripts/virtual-board/**'
@@ -218,10 +226,16 @@ jobs:
   # CocoaPods ships, so the tests cannot run without compiling it.
   ios:
     needs: native-gate
-    if: github.event_name == 'workflow_dispatch' || needs.native-gate.outputs.ios == 'true'
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      needs.native-gate.outputs.ios == 'true' ||
+      needs.native-gate.outputs.watchos == 'true'
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
       - uses: oven-sh/setup-bun@v2
       - uses: actions/cache@v5
         with:
@@ -232,6 +246,7 @@ jobs:
           restore-keys: |
             spm-${{ runner.os }}-
       - name: Prepare an available iOS test simulator
+        if: github.event_name == 'workflow_dispatch' || needs.native-gate.outputs.ios == 'true'
         timeout-minutes: 15
         run: |
           bun run - <<'JS'
@@ -268,7 +283,29 @@ jobs:
             `IOS_TEST_DESTINATION=platform=iOS Simulator,id=${selected.udid}\n`)
           JS
       - run: bun run build:core:watchos
+      - uses: actions/cache/restore@v5
+        id: pods-cache
+        with:
+          path: |
+            ~/Library/Caches/CocoaPods
+            ~/.cocoapods/repos
+          key: ci-pods-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+          restore-keys: |
+            ci-pods-${{ runner.os }}-
+      # Only the watch app links VescapeCore through CocoaPods, so SwiftPM builds cannot catch a
+      # broken Podfile target or a resource missing from VescapeWatch.app.
+      - run: bun install --frozen-lockfile
+      - run: bun run watchos:build
+      # Only dev saves it, for the same reason as the Gradle caches above.
+      - uses: actions/cache/save@v5
+        if: github.ref == 'refs/heads/dev' && steps.pods-cache.outputs.cache-hit != 'true'
+        with:
+          path: |
+            ~/Library/Caches/CocoaPods
+            ~/.cocoapods/repos
+          key: ${{ steps.pods-cache.outputs.cache-primary-key }}
       - name: Run iOS tests with one retry for simulator audio cleanup timeout
+        if: github.event_name == 'workflow_dispatch' || needs.native-gate.outputs.ios == 'true'
         shell: bash
         run: |
           log=$(mktemp /tmp/vesc-ios-tests-retry-XXXXXX)

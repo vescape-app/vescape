@@ -76,6 +76,41 @@ func parseWeatherBackfillWatermark(_ value: String?, version: Int) -> Int64? {
   return Int64(parts[1])
 }
 
+/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/RideWeatherBackfill.kt `WeatherBackfillMark`
+struct WeatherBackfillMark: Equatable {
+  var watermark: String?
+  let rewind: String?
+}
+
+/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/RideWeatherBackfill.kt `WEATHER_BACKFILL_REWIND_ID`
+private let weatherBackfillRewindId = "rideWeather.rewind"
+
+/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/RideWeatherBackfill.kt `weatherBackfillMark`
+func weatherBackfillMark(_ db: Database) throws -> WeatherBackfillMark {
+  WeatherBackfillMark(watermark: try storedMaintenanceFingerprint(db, id: RideWeatherJob.shared.id),
+                      rewind: try storedMaintenanceFingerprint(db, id: weatherBackfillRewindId))
+}
+
+/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/RideWeatherBackfill.kt `publishWeatherBackfillImpl`
+func publishWeatherBackfill(_ db: Database, expected: WeatherBackfillMark, doneThroughMs: Int64, nowMs: Int64) throws -> Bool {
+  guard try weatherBackfillMark(db) == expected else { return false }
+  let job = RideWeatherJob.shared
+  try publishMaintenanceFingerprint(
+    db, id: job.id, fingerprint: weatherBackfillWatermarkValue(version: job.version, doneThroughMs: doneThroughMs), nowMs: nowMs)
+  return true
+}
+
+/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/RideWeatherBackfill.kt `rewindWeatherBackfill`
+func rewindWeatherBackfill(_ db: Database, fromMs: Int64, nowMs: Int64) throws {
+  let job = RideWeatherJob.shared
+  try publishMaintenanceFingerprint(db, id: weatherBackfillRewindId, fingerprint: UUID().uuidString, nowMs: nowMs)
+  guard let doneThroughMs = parseWeatherBackfillWatermark(try weatherBackfillMark(db).watermark, version: job.version),
+        doneThroughMs > fromMs
+  else { return }
+  try publishMaintenanceFingerprint(
+    db, id: job.id, fingerprint: weatherBackfillWatermarkValue(version: job.version, doneThroughMs: fromMs), nowMs: nowMs)
+}
+
 private func floorDay(_ ms: Int64) -> Int64 {
   let q = ms / WEATHER_BACKFILL_DAY_MS
   return (ms % WEATHER_BACKFILL_DAY_MS != 0 && ms < 0 ? q - 1 : q) * WEATHER_BACKFILL_DAY_MS
@@ -329,9 +364,16 @@ final class RideWeatherJob: MaintenanceJob {
   }
 
   private func pass(_ scope: MaintenanceJobScope, settings: [String: Any?], fetch: Bool) throws -> MaintenanceJobOutcome {
-    let gapMs = Int64(telemetryInt(settings["rideSplitGapMinutes"] ?? nil) ?? DEFAULT_RIDE_SPLIT_GAP_MINUTES) * 60_000
-    let stored = try scope.chunk { try storedMaintenanceFingerprint($0, id: id) }
-    let start = parseWeatherBackfillWatermark(stored, version: version) ?? Int64.min
+    while true {
+      if let outcome = try unrewoundPass(scope, settings: settings, fetch: fetch) { return outcome }
+    }
+  }
+
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/RideWeatherBackfill.kt `unrewoundPass`
+  private func unrewoundPass(_ scope: MaintenanceJobScope, settings: [String: Any?], fetch: Bool) throws -> MaintenanceJobOutcome? {
+    let gapMs = rideSplitGapMs(settings)
+    var mark = try scope.chunk { try weatherBackfillMark($0) }
+    let start = parseWeatherBackfillWatermark(mark.watermark, version: version) ?? Int64.min
     var watermark = start
     var cursor: WeatherBackfillCursor? = WeatherBackfillCursor(
       bucketFromMs: saturatingMinus(start, WEATHER_BACKFILL_LOOKBACK_MS), ridesAfterMs: start
@@ -351,7 +393,7 @@ final class RideWeatherJob: MaintenanceJob {
       if !fetch && !page.segments.isEmpty {
         let firstPending = page.segments.map(\.ride).min()!
         watermark = settle(page.rides.prefix(firstPending), watermark)
-        if watermark != start { try publish(scope, watermark) }
+        if watermark != start, try !publish(scope, &mark, watermark) { return nil }
         return .deferred(retryAtMs: scope.nowMs())
       }
       var resolved = page.segments.map { $0.dayMs < WEATHER_ARCHIVE_FIRST_DAY_MS }
@@ -395,14 +437,14 @@ final class RideWeatherJob: MaintenanceJob {
         let settled = settle(page.rides.prefix(firstUnresolved ?? page.rides.count), watermark)
         if settled != watermark {
           watermark = settled
-          try publish(scope, watermark)
+          if try !publish(scope, &mark, watermark) { return nil }
         }
         blocked = firstUnresolved != nil
       }
       if blocked && stopped { break }
       cursor = page.next
     }
-    if !fetch { return activeRetryAtMs.map { .deferred(retryAtMs: $0) } ?? .completed }
+    if !fetch { return activeRetryAtMs.map { MaintenanceJobOutcome.deferred(retryAtMs: $0) } ?? .completed }
     if !blocked { failedRuns = 0; rateLimitedUntilMs = Int64.min }
     if blocked {
       failedRuns += 1
@@ -419,10 +461,12 @@ final class RideWeatherJob: MaintenanceJob {
     rides.reduce(watermark) { max($0, $1.endMs) }
   }
 
-  private func publish(_ scope: MaintenanceJobScope, _ doneThroughMs: Int64) throws {
+  private func publish(_ scope: MaintenanceJobScope, _ mark: inout WeatherBackfillMark, _ doneThroughMs: Int64) throws -> Bool {
     let nowMs = scope.nowMs()
-    try scope.chunk {
-      try publishMaintenanceFingerprint($0, id: id, fingerprint: weatherBackfillWatermarkValue(version: version, doneThroughMs: doneThroughMs), nowMs: nowMs)
-    }
+    let expected = mark
+    guard try scope.chunk({ try publishWeatherBackfill($0, expected: expected, doneThroughMs: doneThroughMs, nowMs: nowMs) })
+    else { return false }
+    mark.watermark = weatherBackfillWatermarkValue(version: version, doneThroughMs: doneThroughMs)
+    return true
   }
 }

@@ -1,5 +1,8 @@
 package expo.modules.vescapecore.telemetry
 
+import app.vescape.core.recording.ChunkFormatException
+import app.vescape.core.recording.RideTrackChunkCodec
+import app.vescape.core.recording.RideTrackFix
 import expo.modules.vescapecore.database.MinuteChunkHeader
 import expo.modules.vescapecore.database.RideTrackChunkEntity
 import expo.modules.vescapecore.database.RideTrackPoint
@@ -30,6 +33,9 @@ internal object RideTrackChunks : MinuteChunkTable<RideTrackFix>(
 private fun RideTrackPointEntity.toFix() =
   RideTrackFix(fixAtMs, latitudeE7, longitudeE7, accuracyCm, gpsSpeedCentiMps, bearingCentiDeg, altitudeCm)
 
+internal fun RideTrackFix.toPoint(boardId: String?, id: Long = 0) =
+  RideTrackPoint(id, boardId, fixAtMs, latitudeE7, longitudeE7, accuracyCm, gpsSpeedCentiMps, bearingCentiDeg, altitudeCm)
+
 private val trackOrder = compareBy<RideTrackPoint>({ it.fixAtMs }, { it.id })
 
 /**
@@ -41,10 +47,7 @@ internal suspend fun VescapeDao.rideTrackPageImpl(
 ): List<RideTrackPoint> {
   val points = getBufferedRideTrackPage(fromMs, toMs, boardId, allBoards, afterMs, afterId, limit) +
     RideTrackChunks.page(this, fromMs, toMs, boardId, allBoards, afterMs, afterId, limit,
-      onUnreadable = { header, _ -> onUnreadable(header) }) { id, owner, fix ->
-      RideTrackPoint(id, owner, fix.fixAtMs, fix.latitudeE7, fix.longitudeE7, fix.accuracyCm,
-        fix.gpsSpeedCentiMps, fix.bearingCentiDeg, fix.altitudeCm)
-    }
+      onUnreadable = { header, _ -> onUnreadable(header) }) { id, owner, fix -> fix.toPoint(owner, id) }
   return points.sortedWith(trackOrder).take(limit)
 }
 
@@ -55,7 +58,7 @@ internal suspend fun VescapeDao.packRideTrackMinuteImpl(boardId: String?, minute
   val boardKey = boardId?.let { resolveBoardKey(it) }
   val rows = getBufferedRideTrackMinute(boardKey, minuteStartMs, minuteStartMs + TELEMETRY_BUCKET_SIZE_MS)
   if (rows.isEmpty()) return 0
-  val packed = getRideTrackChunkId(boardKey, minuteStartMs)?.let { RideTrackChunks.samples(this, it) }.orEmpty()
+  val packed = RideTrackChunks.stored(this, boardKey, minuteStartMs)
   val packedAtMs = packed.mapTo(HashSet()) { it.fixAtMs }
   val added = rows.filter { it.fixAtMs !in packedAtMs }
   if (added.isNotEmpty()) {

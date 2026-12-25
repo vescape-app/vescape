@@ -1,3 +1,4 @@
+import VescapeCore
 import XCTest
 @testable import VescapeNative
 
@@ -8,11 +9,11 @@ final class PrivacyZoneReadStateTests: XCTestCase {
     XCTAssertFalse(state.allowsLocationEgress)
     try state.reload { [] }
     XCTAssertTrue(state.allowsLocationEgress, "a successfully loaded empty list may publish")
-    let trusted = PrivacyZoneEntity(id: "zone", enabled: true, centerLatitudeE7: 1, centerLongitudeE7: 2, radiusMeters: 50)
+    let trusted = PrivacyZone(centerLatitudeE7: 1, centerLongitudeE7: 2, privacyRadiusMeters: 50)
     try state.reload { [trusted] }
 
     XCTAssertThrowsError(try state.reload { throw CocoaError(.fileReadUnknown) })
     XCTAssertFalse(state.allowsLocationEgress, "a failed refresh blocks coordinate publication")
-    XCTAssertEqual(state.zones.map(\.id), ["zone"])
+    XCTAssertEqual(state.zones, [trusted])
   }
 }

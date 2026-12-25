@@ -74,6 +74,8 @@ const BOARD_CONNECTION_PILLS: FloatingStatusPillModel[] = [
     onPress: noop,
   },
   actionPill('Connect to the board', 'warning', BluetoothSlashIcon),
+  actionPill('Connect to Floatwheel ADV', 'warning', BluetoothSlashIcon),
+  actionPill('Switch to a Board with a very long name', 'warning', BluetoothSlashIcon),
   actionPill('Retry connection', 'error', BluetoothXIcon),
 ]
 

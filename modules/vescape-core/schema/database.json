@@ -1153,6 +1153,12 @@
     },
     "ride_track_chunks": {
       "columns": {
+        "base_updated_at": {
+          "default": null,
+          "notNull": false,
+          "primaryKey": 0,
+          "type": "INTEGER"
+        },
         "board_key": {
           "default": null,
           "notNull": false,
@@ -1426,6 +1432,12 @@
           "primaryKey": 0,
           "type": "INTEGER"
         },
+        "has_more": {
+          "default": "0",
+          "notNull": true,
+          "primaryKey": 0,
+          "type": "INTEGER"
+        },
         "readable": {
           "default": "''",
           "notNull": true,
@@ -1464,6 +1476,12 @@
     },
     "telemetry_chunks": {
       "columns": {
+        "base_updated_at": {
+          "default": null,
+          "notNull": false,
+          "primaryKey": 0,
+          "type": "INTEGER"
+        },
         "board_key": {
           "default": null,
           "notNull": false,

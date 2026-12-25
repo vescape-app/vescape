@@ -2,6 +2,7 @@ package expo.modules.vescapecore.recording
 
 import expo.modules.vescapecore.riderprofiles.RiderStatsSender
 import expo.modules.vescapecore.sync.SyncCoordinator
+import expo.modules.vescapecore.telemetry.MaintenanceRunner
 import app.vescape.core.recording.RecordingSpan
 import app.vescape.core.recording.RideRecordingGate
 import app.vescape.core.location.LocationSnapshot
@@ -10,8 +11,7 @@ import expo.modules.vescapecore.service.SessionConfig
 import expo.modules.vescapecore.telemetry.AppDataRepository
 import expo.modules.vescapecore.database.AppSettings
 import expo.modules.vescapecore.database.RECORDING_STOP_MARKER
-import expo.modules.vescapecore.telemetry.TelemetryCapture
-import expo.modules.vescapecore.telemetry.TelemetryLocationCapture
+import app.vescape.core.recording.TelemetryCapture
 import expo.modules.vescapecore.telemetry.TelemetryRepository
 
 // @parity /modules/vescape-core/ios/recording/RecordingCoordinator.swift
@@ -67,11 +67,6 @@ internal class RecordingCoordinator(
         flushTelemetryBlocking(gate.endBoardSession())
     }
 
-    fun failSession(status: String = "error") {
-        finishRecording(status)
-        flushTelemetryBlocking(gate.endBoardSession())
-    }
-
     fun finishDebugRecording(status: String) {
         finishRecording(status)
     }
@@ -92,7 +87,7 @@ internal class RecordingCoordinator(
         if (gate.isRecording) store.recordTelemetry(capture)
     }
 
-    fun recordGpsFix(location: TelemetryLocationCapture) {
+    fun recordGpsFix(location: LocationSnapshot) {
         if (gate.isRecording) store.recordGpsFix(location, gate.boardId)
     }
 
@@ -135,6 +130,7 @@ internal class RecordingCoordinator(
         gate.storageFailed()
         requestedTelemetryRecordingEnabled = false
         SyncCoordinator.get(context).setRidingSamples(false)
+        MaintenanceRunner.onRecordingEnded()
     }
 
     private fun finishRecording(status: String) {
@@ -146,6 +142,7 @@ internal class RecordingCoordinator(
         span ?: return
         store.flushBlocking()
         SyncCoordinator.get(context).setRidingSamples(false)
+        MaintenanceRunner.onRecordingEnded()
         val boardId = span.boardId ?: return
         RiderStatsSender.get(context).recordingEnded(boardId, span.startedAtMs)
     }
@@ -156,7 +153,7 @@ internal class RecordingCoordinator(
         val settings = readSettings("recording_settings_read") ?: return false
         val zones = try {
             kotlinx.coroutines.runBlocking {
-                AppDataRepository.get(context).getEnabledPrivacyZoneEntities()
+                AppDataRepository.get(context).getEnabledPrivacyZones()
             }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e

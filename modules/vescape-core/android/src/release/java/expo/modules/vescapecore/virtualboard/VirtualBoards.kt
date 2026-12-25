@@ -34,4 +34,6 @@ internal object VirtualBoards {
         onDevice: (VirtualHubDevice) -> Unit,
         onDeviceLost: (String) -> Unit,
     ): VirtualHubScan? = null
+
+    fun companionAddress(bleId: String): String = bleId
 }
