@@ -168,16 +168,16 @@ final class BoardConnectsTests: XCTestCase {
 
     scheduler.advance(15_000)
 
-    XCTAssertEqual(presence.watched, [try config("A").bleId])
+    XCTAssertEqual(presence.watched, [try config("A").bleId, try config("B").bleId])
   }
 
   func testABoardOutOfRangeLeavesTheAppIdleUntilItAdvertises() throws {
     openApp()
-    XCTAssertEqual(presence.watched, [try config("A").bleId])
+    XCTAssertEqual(presence.watched, [try config("A").bleId, try config("B").bleId])
     XCTAssertEqual(controller.phase, .idle)
     XCTAssertNil(controller.connectedBoardId)
 
-    presence.seen(try config("B").bleId)
+    try see("B")
     scheduler.advance(0)
     XCTAssertNil(controller.connectedBoardId)
 
@@ -196,7 +196,7 @@ final class BoardConnectsTests: XCTestCase {
     XCTAssertEqual(controller.connects.state, .idle)
 
     openApp()
-    XCTAssertEqual(presence.watched, [try config("A").bleId])
+    XCTAssertEqual(presence.watched, [try config("A").bleId, try config("B").bleId])
   }
 
   func testAProcessWithoutUINeitherWaitsNorConnects() {
@@ -214,7 +214,85 @@ final class BoardConnectsTests: XCTestCase {
 
     controller.connects.boardSelected("A")
     scheduler.advance(0)
-    XCTAssertEqual(presence.watched, [try config("A").bleId])
+    XCTAssertEqual(presence.watched, [try config("A").bleId, try config("B").bleId])
+  }
+
+  func testANearbySelectedBoardIsInReachButNotConnectedWithAutoConnectOffOrAfterAManualStop() throws {
+    try repository.updateSetting("autoConnect", rawValue: false)
+    openApp()
+    XCTAssertEqual(try inReach(), [])
+
+    try seeBoard("A")
+    XCTAssertEqual(controller.connects.state, .idle)
+    XCTAssertEqual(try inReach(), ["A"])
+
+    try repository.updateSetting("autoConnect", rawValue: true)
+    controller.connects.launch()
+    scheduler.advance(0)
+    try seeBoard("A")
+    XCTAssertEqual(controller.connectedBoardId, "A")
+    XCTAssertEqual(try inReach(), [])
+    controller.connects.stop(byRider: true)
+    scheduler.advance(0)
+    try seeBoard("A")
+    XCTAssertEqual(controller.connects.state, .idle)
+    XCTAssertEqual(try inReach(), ["A"])
+  }
+
+  func testAnotherBoardInReachLeavesAutoConnectWaitingAndASessionClearsIt() throws {
+    openApp()
+    let waiting = controller.connects.state
+    try seeBoard("B")
+    XCTAssertEqual(try inReach(), ["B"])
+    XCTAssertEqual(controller.connects.state, waiting)
+
+    rider("B")(.success(try config("B")))
+    XCTAssertEqual(controller.connectedBoardId, "B")
+    XCTAssertEqual(presence.watched, [])
+    XCTAssertEqual(try inReach(), [])
+  }
+
+  func testReachPublishesOncePerChangeAndEndsWhenTheAppHidesOrBluetoothGoesOff() throws {
+    openApp()
+    var published = 0
+    controller.onStateChanged = { published += 1 }
+    for rssi in -60 ... -40 { try see("B", rssi: rssi) }
+    XCTAssertEqual(published, 1)
+
+    presence.onBluetoothOff?()
+    XCTAssertEqual(try inReach(), [])
+    try see("B")
+    XCTAssertEqual(try inReach(), ["B"])
+
+    controller.appVisible = false
+    XCTAssertEqual(try inReach(), [])
+    XCTAssertEqual(presence.watched, [])
+  }
+
+  func testADeletedBoardLeavesReach() throws {
+    openApp()
+    try see("B")
+    try repository.deleteBoard("B")
+    controller.connects.boardChanged("B", bleId: nil)
+    scheduler.advance(0)
+    XCTAssertEqual(try inReach(), [])
+  }
+
+  func testAVirtualBoardAlreadyAnnouncedConnectsOnceAutoConnectStartsWaiting() throws {
+    try repository.upsertBoard([
+      "id": "A", "name": "A", "createdAt": Int64(1),
+      "link": ["bleId": "vb:a", "transport": "direct"] as [String: Any?],
+    ])
+    try repository.updateSetting("autoConnect", rawValue: false)
+    openApp()
+    presence.announce("vb:a", rssi: -60)
+    XCTAssertEqual(try inReach(), ["A"])
+    XCTAssertEqual(controller.connects.state, .idle)
+
+    try repository.updateSetting("autoConnect", rawValue: true)
+    controller.connects.launch()
+    scheduler.advance(0)
+    XCTAssertEqual(controller.connectedBoardId, "A")
   }
 
   func testBoardSetupPausesWaitingUntilItClosesAlsoAfterItsBoardProbe() throws {
@@ -229,7 +307,7 @@ final class BoardConnectsTests: XCTestCase {
 
     controller.connects.boardSetupChanged(open: false)
     scheduler.advance(0)
-    XCTAssertEqual(presence.watched, [try config("A").bleId])
+    XCTAssertEqual(presence.watched, [try config("A").bleId, try config("B").bleId])
   }
 
   func testARelinkedBoardIsWatchedAtItsNewId() throws {
@@ -245,10 +323,10 @@ final class BoardConnectsTests: XCTestCase {
       "link": ["bleId": relinked, "transport": "direct"] as [String: Any?],
     ])
     controller.connects.boardChanged("A", bleId: relinked)
-    presence.seen(old)
+    presence.discovered(try XCTUnwrap(UUID(uuidString: old)), rssi: -50)
     scheduler.advance(0)
     XCTAssertNil(controller.connectedBoardId)
-    XCTAssertEqual(presence.watched, [relinked])
+    XCTAssertEqual(presence.watched, [relinked, try config("B").bleId])
   }
 
   private func withoutTransport(bleId: String) -> BoardConnectConfig {
@@ -266,9 +344,20 @@ final class BoardConnectsTests: XCTestCase {
   }
 
   private func seeBoard(_ boardId: String) throws {
-    presence.seen(try config(boardId).bleId)
+    try see(boardId)
     scheduler.advance(0)
   }
+
+  private func see(_ boardId: String, rssi: Int = -50) throws {
+    presence.discovered(try XCTUnwrap(UUID(uuidString: try config(boardId).bleId)), rssi: rssi)
+  }
+
+  private func reach() throws -> [String: Any?] {
+    let state = LiveStateMapper.buildLiveState(coordinator: controller, appData: repository)
+    return try XCTUnwrap(state["reach"] as? [String: Any?])
+  }
+
+  private func inReach() throws -> [String]? { try reach()["boardIds"] as? [String] }
 
   private func rider(_ boardId: String) -> BoardStartRequest.Loaded {
     var finish: BoardStartRequest.Loaded = { _ in }

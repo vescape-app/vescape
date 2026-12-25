@@ -54,6 +54,10 @@ enum LiveStateMapper {
           "devices": [] as [Any],
           "error": coordinator.scanError,
         ] as [String: Any?],
+        "reach": [
+          "boardIds": coordinator.connects.reach.boardIds,
+          "switchBoardId": coordinator.connects.reach.switchBoardId,
+        ] as [String: Any?],
         "recording": [
           "enabled": coordinator.telemetryRecordingEnabled(),
           "paused": coordinator.recordingPaused(),

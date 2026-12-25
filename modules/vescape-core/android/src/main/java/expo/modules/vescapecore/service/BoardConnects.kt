@@ -3,6 +3,7 @@ package expo.modules.vescapecore.service
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import androidx.annotation.AnyThread
 import androidx.annotation.MainThread
@@ -13,14 +14,19 @@ import app.vescape.core.connection.BoardConnectEvent
 import app.vescape.core.connection.BoardConnectFacts
 import app.vescape.core.connection.BoardConnectOrigin
 import app.vescape.core.connection.BoardConnectState
+import app.vescape.core.connection.BoardReach
+import app.vescape.core.connection.LinkedBoard
 import expo.modules.kotlin.exception.CodedException
 import expo.modules.vescapecore.connection.BoardPresenceScanner
 import expo.modules.vescapecore.connection.BoardSessionController
 import expo.modules.vescapecore.connection.PendingLinkConnect
 import expo.modules.vescapecore.connection.ScanBudget
 import expo.modules.vescapecore.connection.buildSessionConfig
+import expo.modules.vescapecore.recording.RecordingStorageFailure
+import expo.modules.vescapecore.runtime.HandlerScheduler
 import expo.modules.vescapecore.telemetry.AppDataRepository
 import expo.modules.vescapecore.virtualboard.VirtualBoards
+import expo.modules.vescapecore.virtualboard.isVirtualBoardId
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -46,6 +52,8 @@ internal class BoardStartRequest(
 
 /** @parity /modules/vescape-core/ios/connection/BoardConnects.swift */
 internal class BoardConnects private constructor(val context: Context) {
+    private data class WaitingBoard(val token: Long, val bleId: String)
+
     private class PendingBegin(
         val token: Long,
         val start: PendingStart,
@@ -59,14 +67,30 @@ internal class BoardConnects private constructor(val context: Context) {
     private val linkStarts = HashMap<Long, PendingStart>()
     private var pendingBegin: PendingBegin? = null
     private var boardSetupOpen = false
-    private var watchedToken: Long? = null
-    private val presence = BoardPresenceScanner(
-        context,
-        Handler(Looper.getMainLooper()),
-        ScanBudget.shared,
-        onSeen = { watchedBoardNearby() },
-        onBlind = ::watchedBoardNearby,
-    )
+    private var watching = false
+    private var waitingBoard: WaitingBoard? = null
+    private var linkedBleIds = emptySet<String>()
+    private var linkedBoardsRead = 0L
+    private val handler = Handler(Looper.getMainLooper())
+    private val reach = BoardReach(HandlerScheduler(handler), SystemClock::elapsedRealtime) {
+        BoardSessionHost.boardsInReach = it
+        BoardSessionHost.liveStateChanged?.invoke()
+    }
+    private val presence = BoardPresenceScanner(context, handler, ScanBudget.shared, object : BoardPresenceScanner.Listener {
+        override fun onSeen(bleId: String, rssi: Int) {
+            reach.seen(bleId, rssi)
+            waitingBoard?.takeIf { it.bleId.equals(bleId, ignoreCase = true) }?.let(::waitingBoardNearby)
+        }
+
+        override fun onWithdrawn(bleId: String) = reach.withdrawn(bleId)
+
+        override fun onBluetoothOff() = reach.radioLost()
+
+        override fun onBlind() {
+            reach.radioLost()
+            waitingBoard?.takeUnless { isVirtualBoardId(it.bleId) }?.let(::waitingBoardNearby)
+        }
+    })
 
     private val runningController: BoardSessionController?
         get() = BoardSessionHost.controller?.takeUnless { it.isStopping }
@@ -125,14 +149,21 @@ internal class BoardConnects private constructor(val context: Context) {
     fun linkingChanged(active: Boolean) = onMain { dispatch(BoardConnectEvent.LinkingChanged(active)) }
 
     @AnyThread
-    fun boardSelected(boardId: String?) = onMain { dispatch(BoardConnectEvent.BoardSelected(boardId)) }
+    fun boardSelected(boardId: String?) = onMain {
+        dispatch(BoardConnectEvent.BoardSelected(boardId))
+        linkedBoardsChanged()
+    }
 
     @AnyThread
     fun boardChanged(boardId: String, bleId: String?) = onMain {
         val waiting = arbiter.state as? BoardConnectState.Waiting
         val sameLink = waiting?.boardId == boardId && requests[waiting.token]?.config?.deviceId == bleId
         if (!sameLink) dispatch(BoardConnectEvent.BoardChanged(boardId))
+        linkedBoardsChanged()
     }
+
+    @AnyThread
+    fun linkedBoardsChanged() = onMain { if (watching) readLinkedBoards() }
 
     @AnyThread
     fun disallow(origin: BoardConnectOrigin) = onMain { dispatch(BoardConnectEvent.Disallowed(origin)) }
@@ -144,6 +175,7 @@ internal class BoardConnects private constructor(val context: Context) {
 
     @MainThread
     fun appResumed() {
+        presence.retry()
         if (arbiter.state == BoardConnectState.Idle) launch()
     }
 
@@ -176,14 +208,46 @@ internal class BoardConnects private constructor(val context: Context) {
     }
 
     private fun syncPresence() {
-        val token = (arbiter.state as? BoardConnectState.Waiting)?.token
-        if (token == watchedToken) return
-        watchedToken = token
-        presence.watch(setOfNotNull(requests[token]?.config?.deviceId))
+        val watch = BoardSessionHost.appVisible && !boardSetupOpen && arbiter.state.leavesRadioFree
+        if (watch != watching) {
+            watching = watch
+            if (watch) readLinkedBoards() else setLinkedBoards(emptyList(), null)
+        }
+        val waiting = (arbiter.state as? BoardConnectState.Waiting)?.takeIf { watch }?.let { state ->
+            requests[state.token]?.config?.deviceId?.let { WaitingBoard(state.token, it) }
+        }
+        val began = waiting != null && waiting != waitingBoard
+        waitingBoard = waiting
+        presence.watch(if (watch) linkedBleIds + setOfNotNull(waiting?.bleId) else emptySet())
+        if (!began) return
+        if (presence.isAnnounced(waiting.bleId)) waitingBoardNearby(waiting) else presence.retry()
     }
 
-    private fun watchedBoardNearby() {
-        watchedToken?.let { dispatch(BoardConnectEvent.BoardNearby(it)) }
+    private fun waitingBoardNearby(board: WaitingBoard) = dispatch(BoardConnectEvent.BoardNearby(board.token))
+
+    private fun readLinkedBoards() {
+        val read = ++linkedBoardsRead
+        BoardSessionHost.appDataScope.launch {
+            try {
+                val repo = AppDataRepository.get(context)
+                val boards = linkedBoards(repo.getBoards())
+                val selectedBoardId = repo.getTypedSettings().selectedBoardId
+                onMain {
+                    if (read != linkedBoardsRead || !watching) return@onMain
+                    setLinkedBoards(boards, selectedBoardId)
+                    syncPresence()
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                RecordingStorageFailure.reportRead("linked_boards_read", error)
+            }
+        }
+    }
+
+    private fun setLinkedBoards(boards: List<LinkedBoard>, selectedBoardId: String?) {
+        linkedBleIds = boards.mapTo(LinkedHashSet()) { it.bleId }
+        reach.setBoards(boards, selectedBoardId)
     }
 
     @MainThread
@@ -312,6 +376,7 @@ internal class BoardConnects private constructor(val context: Context) {
         linkStarts.remove(token)?.onError(error.code, error.message)
         val request = requests.remove(token) ?: return
         request.job?.cancel()
+        if (request.origin == BoardConnectOrigin.Rider) linkedBoardsChanged()
         request.onRejected(error.code, error.message)
     }
 
@@ -350,6 +415,14 @@ internal class BoardConnects private constructor(val context: Context) {
             instance ?: BoardConnects(context.applicationContext).also { instance = it }
         }
     }
+}
+
+/** @parity /modules/vescape-core/ios/connection/BoardConnects.swift `linkedBoards` */
+private fun linkedBoards(boards: List<Map<String, Any?>>): List<LinkedBoard> = boards.mapNotNull { board ->
+    val boardId = board["id"] as? String
+    val bleId = (board["link"] as? Map<*, *>)?.get("bleId") as? String
+    if (boardId == null || bleId == null) return@mapNotNull null
+    LinkedBoard(boardId, bleId, announcesOnce = isVirtualBoardId(bleId))
 }
 
 internal fun companionBoardIdForAddress(

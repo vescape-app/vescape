@@ -52,7 +52,10 @@ enum SyncPullFanOut {
           session.reloadWatchSettings()
         }
         session.reloadAlertRules()
-        if boardDataChanged { session.reloadBoardDataForActiveBoard() }
+        if boardDataChanged {
+          session.reloadBoardDataForActiveBoard()
+          session.connects.linkedBoardsChanged()
+        }
       }
     }
     if settingsChanged {

@@ -23,6 +23,7 @@ import androidx.core.location.LocationManagerCompat
 import expo.modules.vescapecore.virtualboard.VirtualBoards
 import expo.modules.vescapecore.virtualboard.VirtualHubScan
 import expo.modules.vescapecore.virtualboard.isVirtualBoardId
+import java.util.SortedSet
 
 private const val TAG = "BoardPresence"
 private const val START_SETTLE_MS = 250L
@@ -37,12 +38,20 @@ internal class BoardPresenceScanner(
     context: Context,
     private val handler: Handler,
     private val budget: ScanBudget,
-    private val onSeen: (bleId: String) -> Unit,
-    private val onBlind: () -> Unit,
+    private val listener: Listener,
 ) {
+    @MainThread
+    interface Listener {
+        fun onSeen(bleId: String, rssi: Int)
+        fun onWithdrawn(bleId: String)
+        fun onBluetoothOff()
+        fun onBlind()
+    }
+
     private val context = context.applicationContext
-    private var watched: Set<String> = emptySet()
+    private var watched: SortedSet<String> = sortedSetOf(String.CASE_INSENSITIVE_ORDER)
     private var hubScan: VirtualHubScan? = null
+    private val announced = HashMap<String, Int>()
     private var active: Pair<BluetoothLeScanner, ScanCallback>? = null
     private var pendingStart: Runnable? = null
     private var radioWatch: BroadcastReceiver? = null
@@ -53,45 +62,76 @@ internal class BoardPresenceScanner(
     }
 
     fun watch(bleIds: Set<String>) {
-        stop()
-        watched = bleIds
-        if (bleIds.isEmpty()) return
-        if (bleIds.any { !isVirtualBoardId(it) }) watchRadio()
+        val added = bleIds.filterNot(watched::contains)
+        val watchedRadio = watchesRadio
+        watched = bleIds.toSortedSet(String.CASE_INSENSITIVE_ORDER)
+        syncHubScan()
+        if (watchesRadio && !watchedRadio) {
+            failures = 0
+            watchRadio()
+            scheduleStart(START_SETTLE_MS)
+        } else if (!watchesRadio) {
+            stopRadio()
+        }
+        added.forEach { bleId -> announced[bleId]?.let { listener.onSeen(bleId, it) } }
+    }
+
+    fun retry() {
+        if (!watchesRadio || active != null || pendingStart != null || budget.discoveryActive) return
+        failures = 0
         scheduleStart(START_SETTLE_MS)
     }
 
     fun canScan(bleId: String): Boolean = isVirtualBoardId(bleId) || !bluetoothOn() || resultsVisible()
 
-    private fun stop() {
-        watched = emptySet()
-        failures = 0
+    fun isAnnounced(bleId: String): Boolean = bleId in announced
+
+    private val watchesRadio: Boolean get() = watched.any { !isVirtualBoardId(it) }
+
+    private fun syncHubScan() {
+        if (watched.none(::isVirtualBoardId)) {
+            hubScan?.stop()
+            hubScan = null
+            announced.clear()
+        } else if (hubScan == null) {
+            hubScan = VirtualBoards.scan(context, handler, { onAnnounced(it.id, it.rssi) }, ::onWithdrawn)
+        }
+    }
+
+    private fun onAnnounced(bleId: String, rssi: Int) {
+        announced[bleId] = rssi
+        report(bleId, rssi)
+    }
+
+    private fun onWithdrawn(bleId: String) {
+        announced.remove(bleId)
+        listener.onWithdrawn(bleId)
+    }
+
+    private fun stopRadio() {
         radioWatch?.let { context.unregisterReceiver(it) }
         radioWatch = null
-        hubScan?.stop()
-        hubScan = null
         stopBleScan()
     }
 
     private fun scheduleStart(delayMs: Long) {
-        pendingStart?.let(handler::removeCallbacks)
+        cancelPendingStart()
         val start = Runnable {
             pendingStart = null
-            start()
+            startBleScan()
         }
         pendingStart = start
         handler.postDelayed(start, delayMs)
     }
 
-    private fun start() {
-        if (hubScan == null && watched.any(::isVirtualBoardId)) {
-            hubScan = VirtualBoards.scan(context, handler, { report(it.id) }, {})
-        }
-        startBleScan()
+    private fun cancelPendingStart() {
+        pendingStart?.let(handler::removeCallbacks)
+        pendingStart = null
     }
 
     private fun startBleScan() {
-        if (active != null || watched.all(::isVirtualBoardId) || budget.discoveryActive || !bluetoothOn()) return
-        if (!resultsVisible()) return onBlind()
+        if (active != null || !watchesRadio || budget.discoveryActive || !bluetoothOn()) return
+        if (!resultsVisible()) return listener.onBlind()
         val delayMs = budget.presenceDelayMs()
         if (delayMs > 0) return scheduleStart(delayMs)
         val scanner = adapter()?.bluetoothLeScanner ?: return onFailed("scanner unavailable")
@@ -100,7 +140,7 @@ internal class BoardPresenceScanner(
             override fun onScanResult(callbackType: Int, result: ScanResult) {
                 if (active?.second !== this) return
                 failures = 0
-                report(result.device.address)
+                report(result.device.address, result.rssi)
             }
 
             @MainThread
@@ -118,27 +158,28 @@ internal class BoardPresenceScanner(
         } catch (error: SecurityException) {
             Log.w(TAG, "Presence scan refused: ${error.message}")
             active = null
-            return onBlind()
+            return listener.onBlind()
         } catch (error: IllegalStateException) {
             active = null
             return onFailed(error.toString())
         }
-        if (active?.second === callback) scheduleRenewal()
+        if (active?.second === callback) scheduleRenewal(RENEW_AFTER_MS)
     }
 
-    private fun scheduleRenewal() {
+    private fun scheduleRenewal(delayMs: Long) {
         val renew = Runnable {
             pendingStart = null
+            val budgetDelayMs = budget.presenceDelayMs()
+            if (budgetDelayMs > 0) return@Runnable scheduleRenewal(budgetDelayMs)
             stopBleScan()
             startBleScan()
         }
         pendingStart = renew
-        handler.postDelayed(renew, RENEW_AFTER_MS)
+        handler.postDelayed(renew, delayMs)
     }
 
     private fun stopBleScan() {
-        pendingStart?.let(handler::removeCallbacks)
-        pendingStart = null
+        cancelPendingStart()
         val (scanner, callback) = active ?: return
         active = null
         try {
@@ -151,18 +192,19 @@ internal class BoardPresenceScanner(
     }
 
     private fun onFailed(reason: String) {
+        cancelPendingStart()
         if (!bluetoothOn()) return
         failures += 1
         Log.w(TAG, "Presence scan failed ($failures/$FAILURE_LIMIT): $reason")
-        if (failures >= FAILURE_LIMIT) onBlind() else scheduleStart(FAILURE_RETRY_MS)
+        if (failures >= FAILURE_LIMIT) listener.onBlind() else scheduleStart(FAILURE_RETRY_MS)
     }
 
-    private fun report(bleId: String) {
-        watched.firstOrNull { it.equals(bleId, ignoreCase = true) }?.let(onSeen)
+    private fun report(bleId: String, rssi: Int) {
+        if (bleId in watched) listener.onSeen(bleId, rssi)
     }
 
     private fun onDiscoveriesChanged() {
-        if (watched.isEmpty()) return
+        if (!watchesRadio) return
         if (budget.discoveryActive) {
             stopBleScan()
         } else if (active == null) {
@@ -176,14 +218,17 @@ internal class BoardPresenceScanner(
             override fun onReceive(context: Context, intent: Intent) {
                 if (radioWatch !== this) return
                 when {
-                    !bluetoothOn() -> stopBleScan()
+                    !bluetoothOn() -> {
+                        stopBleScan()
+                        listener.onBluetoothOff()
+                    }
                     active == null -> {
                         failures = 0
                         scheduleStart(START_SETTLE_MS)
                     }
                     !resultsVisible() -> {
                         stopBleScan()
-                        onBlind()
+                        listener.onBlind()
                     }
                 }
             }

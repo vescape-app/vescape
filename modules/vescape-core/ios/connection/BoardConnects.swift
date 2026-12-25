@@ -33,6 +33,11 @@ struct BoardStartRequest {
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/service/BoardConnects.kt
 @MainActor
 final class BoardConnects {
+  private struct WaitingBoard: Equatable {
+    let token: Int64
+    let bleId: String
+  }
+
   private struct Restoration {
     let marker: SessionResumeMarker
     let done: BoardStartRequest.Loaded
@@ -49,10 +54,16 @@ final class BoardConnects {
   private var requests: [Int64: BoardStartRequest] = [:]
   private var restoration: Restoration?
   private var boardSetupOpen = false
-  private var watchedToken: Int64?
+  private var watching = false
+  private var waitingBoard: WaitingBoard?
+  private var linkedBleIds: Set<String> = []
+  private var linkedBoardsRead: Cancellable?
   private let presence: BoardPresenceScanner
+  private let boardReach: BoardReach
 
   var state: BoardConnectState { arbiter.state }
+
+  var reach: BoardsInReach { boardReach.current }
 
   var isRestoring: Bool {
     guard case let .resolving(resolving) = state else { return false }
@@ -69,7 +80,14 @@ final class BoardConnects {
     self.appData = appData
     self.scheduler = scheduler
     self.presence = presence
-    presence.onSeen = { [weak self] _ in self?.watchedBoardNearby() }
+    boardReach = BoardReach(
+      scheduler: scheduler,
+      nowMs: { Int64(ProcessInfo.processInfo.systemUptime * 1000) },
+      onChanged: { [weak controller] _ in controller?.onStateChanged?() }
+    )
+    presence.onSeen = { [weak self] in self?.seen($0, rssi: $1) }
+    presence.onWithdrawn = { [weak self] in self?.boardReach.withdrawn($0) }
+    presence.onBluetoothOff = { [weak self] in self?.boardReach.radioLost() }
   }
 
   func start(_ request: BoardStartRequest) {
@@ -124,14 +142,24 @@ final class BoardConnects {
 
   func linkingChanged(active: Bool) { dispatch(.linkingChanged(active: active)) }
 
-  func boardSelected(_ boardId: String?) { dispatch(.boardSelected(boardId: boardId)) }
+  func boardSelected(_ boardId: String?) {
+    dispatch(.boardSelected(boardId: boardId))
+    linkedBoardsChanged()
+  }
 
   func boardChanged(_ boardId: String, bleId: String?) {
+    linkedBoardsChanged()
     if case let .waiting(waiting) = state, waiting.boardId == boardId,
        requests[waiting.token]?.config?.bleId == bleId {
       return
     }
     dispatch(.boardChanged(boardId: boardId))
+  }
+
+  func linkedBoardsChanged() {
+    guard watching else { return }
+    linkedBoardsRead?.cancel()
+    linkedBoardsRead = scheduler.post { [weak self] in self?.readLinkedBoards() }
   }
 
   func disallow(_ origin: BoardConnectOrigin) { dispatch(.disallowed(origin: origin)) }
@@ -141,7 +169,7 @@ final class BoardConnects {
   }
 
   func appResumed() {
-    presence.authorizationMayHaveChanged()
+    presence.retry()
     if state == .idle { launch() }
   }
 
@@ -161,16 +189,45 @@ final class BoardConnects {
   }
 
   private func syncPresence() {
-    var token: Int64?
-    if case let .waiting(waiting) = state { token = waiting.token }
-    guard token != watchedToken else { return }
-    watchedToken = token
-    guard let token, let bleId = requests[token]?.config?.bleId else { return presence.watch([]) }
-    presence.watch([bleId])
+    let watch = controller.appVisible && !boardSetupOpen && state.leavesRadioFree
+    if watch != watching {
+      watching = watch
+      if watch { linkedBoardsChanged() } else { setLinkedBoards([], selectedBoardId: nil) }
+    }
+    var waiting: WaitingBoard?
+    if watch, case let .waiting(state) = state, let bleId = requests[state.token]?.config?.bleId {
+      waiting = WaitingBoard(token: state.token, bleId: bleId)
+    }
+    let began = waiting != waitingBoard
+    waitingBoard = waiting
+    presence.watch(watch ? linkedBleIds.union([waiting?.bleId].compactMap { $0 }) : [])
+    if began, let waiting, presence.isAnnounced(waiting.bleId) { waitingBoardNearby(waiting) }
   }
 
-  private func watchedBoardNearby() {
-    if let watchedToken { dispatch(.boardNearby(token: watchedToken)) }
+  private func seen(_ bleId: String, rssi: Int) {
+    boardReach.seen(bleId, rssi: rssi)
+    if let waitingBoard, waitingBoard.bleId.caseInsensitiveCompare(bleId) == .orderedSame {
+      waitingBoardNearby(waitingBoard)
+    }
+  }
+
+  private func waitingBoardNearby(_ board: WaitingBoard) { dispatch(.boardNearby(token: board.token)) }
+
+  private func readLinkedBoards() {
+    linkedBoardsRead = nil
+    guard watching else { return }
+    do {
+      let settings = try appData.getSettings()
+      setLinkedBoards(linkedBoards(try appData.getBoards()), selectedBoardId: settings["selectedBoardId"] as? String)
+    } catch {
+      return RecordingStorageFailure.reportRead(operation: "linked_boards_read", error: error)
+    }
+    syncPresence()
+  }
+
+  private func setLinkedBoards(_ boards: [LinkedBoard], selectedBoardId: String?) {
+    linkedBleIds = Set(boards.map(\.bleId))
+    boardReach.setBoards(boards, selectedBoardId: selectedBoardId)
   }
 
   private func run(_ effect: BoardConnectEffect) {
@@ -254,6 +311,7 @@ final class BoardConnects {
 
   private func reject(token: Int64, _ error: BoardConnectError) {
     guard let request = requests.removeValue(forKey: token) else { return }
+    if request.origin == .rider { linkedBoardsChanged() }
     if request.origin == .restore {
       _ = endRestoration()
       SessionResumeStore.shared.clear()
@@ -265,6 +323,16 @@ final class BoardConnects {
     defer { restoration = nil }
     restoration?.expiry.cancel()
     return restoration
+  }
+}
+
+/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/service/BoardConnects.kt `linkedBoards`
+private func linkedBoards(_ boards: [[String: Any?]]) -> [LinkedBoard] {
+  boards.compactMap { board in
+    guard let boardId = board["id"] as? String,
+          let bleId = (board["link"] as? [String: Any?])?["bleId"] as? String
+    else { return nil }
+    return LinkedBoard(boardId: boardId, bleId: bleId, announcesOnce: isVirtualBoardId(bleId))
   }
 }
 

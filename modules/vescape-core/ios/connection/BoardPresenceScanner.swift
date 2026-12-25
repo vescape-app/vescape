@@ -7,15 +7,21 @@ import VescapeCore
 @MainActor
 final class BoardPresenceScanner: NSObject {
   private static let startSettleMs: Int64 = 250
+  private static let unknownRssi = 127
+  private static let weakestRssi = -127
 
-  var onSeen: ((_ bleId: String) -> Void)?
+  var onSeen: ((_ bleId: String, _ rssi: Int) -> Void)?
+  var onWithdrawn: ((_ bleId: String) -> Void)?
+  var onBluetoothOff: (() -> Void)?
 
   private(set) var watched: Set<String> = []
+  private var watchedPeripherals: [UUID: String] = [:]
   private let scheduler: Scheduler
   private let isAuthorized: () -> Bool
   private let makeCentral: (CBCentralManagerDelegate) -> VescCentralManager
   private var central: VescCentralManager?
   private var hubScan: VirtualHubScan?
+  private var announced: [String: Int] = [:]
   private var pendingStart: Cancellable?
   private var scanning = false
 
@@ -32,53 +38,82 @@ final class BoardPresenceScanner: NSObject {
   }
 
   func watch(_ bleIds: Set<String>) {
-    stop()
+    guard bleIds != watched else { return }
+    let added = bleIds.subtracting(watched)
+    let watchedRadio = !watchedPeripherals.isEmpty
     watched = bleIds
-    guard !bleIds.isEmpty else { return }
-    pendingStart = scheduler.postDelayed(Self.startSettleMs) { [weak self] in self?.start() }
+    watchedPeripherals = Dictionary(
+      bleIds.compactMap { bleId in UUID(uuidString: bleId).map { ($0, bleId) } }, uniquingKeysWith: { first, _ in first }
+    )
+    syncHubScan()
+    if watchedPeripherals.isEmpty {
+      stopRadio()
+    } else if !watchedRadio {
+      pendingStart = scheduler.postDelayed(Self.startSettleMs) { [weak self] in
+        self?.pendingStart = nil
+        self?.startBleScan()
+      }
+    }
+    for bleId in added {
+      if let rssi = announced[bleId] { onSeen?(bleId, rssi) }
+    }
   }
 
-  func authorizationMayHaveChanged() {
-    guard !watched.isEmpty, pendingStart == nil else { return }
+  func retry() {
+    guard pendingStart == nil else { return }
     startBleScan()
   }
 
-  func seen(_ bleId: String) {
-    guard let match = watched.first(where: { $0.caseInsensitiveCompare(bleId) == .orderedSame }) else { return }
-    onSeen?(match)
+  func isAnnounced(_ bleId: String) -> Bool { announced[bleId] != nil }
+
+  func discovered(_ peripheralId: UUID, rssi: Int) {
+    guard let bleId = watchedPeripherals[peripheralId] else { return }
+    onSeen?(bleId, rssi == Self.unknownRssi ? Self.weakestRssi : rssi)
+  }
+
+  func announce(_ bleId: String, rssi: Int) {
+    announced[bleId] = rssi
+    if watched.contains(bleId) { onSeen?(bleId, rssi) }
+  }
+
+  func withdraw(_ bleId: String) {
+    announced[bleId] = nil
+    onWithdrawn?(bleId)
   }
 
   func radioStateChanged() {
     scanning = false
-    guard !watched.isEmpty, pendingStart == nil else { return }
-    startBleScan()
+    guard !watchedPeripherals.isEmpty else { return }
+    if central?.state != .poweredOn { onBluetoothOff?() }
+    retry()
   }
 
-  private func start() {
-    pendingStart = nil
-    if watched.contains(where: isVirtualBoardId) {
+  private func syncHubScan() {
+    if !watched.contains(where: isVirtualBoardId) {
+      hubScan?.stop()
+      hubScan = nil
+      announced = [:]
+    } else if hubScan == nil {
       hubScan = VirtualBoards.scan(
-        scheduler: scheduler, onDevice: { [weak self] in self?.seen($0.id) }, onDeviceLost: { _ in }
+        scheduler: scheduler,
+        onDevice: { [weak self] in self?.announce($0.id, rssi: $0.rssi) },
+        onDeviceLost: { [weak self] in self?.withdraw($0) }
       )
     }
-    startBleScan()
   }
 
   private func startBleScan() {
-    guard !scanning, !watched.allSatisfy(isVirtualBoardId), isAuthorized() else { return }
+    guard !scanning, !watchedPeripherals.isEmpty, isAuthorized() else { return }
     let central = self.central ?? makeCentral(self)
     self.central = central
     guard central.state == .poweredOn else { return }
     scanning = true
-    central.scanForPeripherals(withServices: nil, options: nil)
+    central.scanForPeripherals(withServices: nil, options: [CBCentralManagerScanOptionAllowDuplicatesKey: true])
   }
 
-  private func stop() {
-    watched = []
+  private func stopRadio() {
     pendingStart?.cancel()
     pendingStart = nil
-    hubScan?.stop()
-    hubScan = nil
     if scanning { central?.stopScan() }
     scanning = false
   }
@@ -95,7 +130,8 @@ extension BoardPresenceScanner: CBCentralManagerDelegate {
     advertisementData: [String: Any],
     rssi RSSI: NSNumber
   ) {
-    let bleId = peripheral.identifier.uuidString
-    MainActor.assumeIsolated { seen(bleId) }
+    let peripheralId = peripheral.identifier
+    let rssi = RSSI.intValue
+    MainActor.assumeIsolated { discovered(peripheralId, rssi: rssi) }
   }
 }

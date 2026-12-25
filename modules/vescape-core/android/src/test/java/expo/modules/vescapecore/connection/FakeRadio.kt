@@ -45,8 +45,8 @@ internal class FakeRadio(private val context: Context) {
             .let { (it.get(ScanBudget.shared) as ArrayDeque<*>).clear() }
     }
 
-    fun advertise(address: String, to: List<ScanCallback> = callbacks) {
-        val result = ScanResult(adapter.getRemoteDevice(address), null, -50, 0L)
+    fun advertise(address: String, to: List<ScanCallback> = callbacks, rssi: Int = -50) {
+        val result = ScanResult(adapter.getRemoteDevice(address), null, rssi, 0L)
         to.forEach { it.onScanResult(ScanSettings.CALLBACK_TYPE_ALL_MATCHES, result) }
     }
 

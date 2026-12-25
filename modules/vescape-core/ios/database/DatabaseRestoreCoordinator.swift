@@ -24,6 +24,9 @@ enum DatabaseRestoreCoordinator {
     MaintenanceRunner.shared.onDatabaseReplaced()
     await SyncCoordinator.shared.onDatabaseReplaced()
     ExternalBatterySessionController.shared.load()
-    onMain { coordinator.connects.launch() }
+    onMain {
+      coordinator.connects.linkedBoardsChanged()
+      coordinator.connects.launch()
+    }
   }
 }

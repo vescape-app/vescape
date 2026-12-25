@@ -28,6 +28,7 @@ internal object DatabaseRestoreCoordinator {
       MaintenanceRunner.onDatabaseReplaced()
       SyncCoordinator.get(appCtx).onDatabaseReplaced()
       ExternalBatterySessionManager.load(appCtx)
+      BoardConnects.get(appCtx).linkedBoardsChanged()
       BoardConnects.get(appCtx).launch()
     }
     WatchLastBatteryPusher.push(appCtx)

@@ -7,11 +7,13 @@ import android.content.Intent
 import android.os.Looper
 import app.vescape.core.connection.BoardConnectOrigin
 import app.vescape.core.connection.BoardConnectState
+import app.vescape.core.connection.SWITCH_CHOICE_MS
 import app.vescape.core.protocol.BoardTransport
 import app.vescape.core.runtime.LinkIdentity
 import expo.modules.vescapecore.connection.FakeRadio
 import expo.modules.vescapecore.integration.SessionEvents
 import expo.modules.vescapecore.telemetry.AppDataRepository
+import java.time.Duration
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -26,6 +28,10 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+
+private const val A = "AA:AA:AA:AA:AA:AA"
+private const val B = "BB:BB:BB:BB:BB:BB"
+private const val D = "DD:DD:DD:DD:DD:DD"
 
 /** @parity /modules/vescape-core/ios/connection/BoardConnectsTests.swift */
 @RunWith(RobolectricTestRunner::class)
@@ -49,6 +55,7 @@ class BoardConnectsTest {
 
     @After
     fun tearDown() {
+        BoardSessionHost.liveStateChanged = null
         BoardSessionHost.setAppVisible(connects.context, false)
         connects.linkingChanged(false)
         connects.stop(byRider = false)
@@ -271,7 +278,132 @@ class BoardConnectsTest {
         assertEquals(BoardConnectState.Idle, connects.state)
 
         connects.boardSelected("A")
-        events.until("waiting to start again") { radio.scans == 1 }
+        events.until("waiting to start again") { connects.state is BoardConnectState.Waiting }
+    }
+
+    @Test
+    fun `a nearby selected Board is in reach but not connected with auto-connect off or after a manual stop`() {
+        val repo = repoWithAutomaticStarts()
+        runBlocking {
+            repo.updateSetting("companionPresenceEnabled", false)
+            repo.updateSetting("autoConnect", false)
+        }
+        openApp()
+        events.until("the linked Boards to be watched") { radio.scans == 1 }
+        assertEquals(emptyList<String>(), inReach())
+
+        radio.advertise(A)
+        settle()
+        assertEquals(BoardConnectState.Idle, connects.state)
+        assertEquals(listOf("A"), inReach())
+
+        runBlocking { repo.updateSetting("autoConnect", true) }
+        connects.launch()
+        events.until("waiting to start") { connects.state is BoardConnectState.Waiting }
+        connects.stop(byRider = true)
+        radio.advertise(A)
+        settle()
+        assertEquals(BoardConnectState.Idle, connects.state)
+        assertEquals(listOf("A"), inReach())
+        assertNull(connectedBoardId())
+    }
+
+    @Test
+    fun `another Board in reach is offered while auto-connect keeps waiting on the same scan`() {
+        repoWithAutomaticStarts()
+        waitForBoard("A")
+        val scan = radio.callbacks
+        events.until("B to be watched") {
+            radio.advertise(B)
+            inReach() == listOf("B")
+        }
+        idleFor(SWITCH_CHOICE_MS)
+        assertEquals("B", reach()["switchBoardId"])
+        assertEquals("A", (connects.state as BoardConnectState.Waiting).boardId)
+
+        connects.boardSelected("A")
+        connects.stop(byRider = true)
+        settle()
+        assertEquals(scan, radio.callbacks)
+        assertEquals("B", reach()["switchBoardId"])
+
+        connect("B")
+        assertEquals(0, radio.scans)
+        assertEquals(emptyList<String>(), inReach())
+        assertNull(reach()["switchBoardId"])
+    }
+
+    @Test
+    fun `reach publishes once per change and ends when the app hides or Bluetooth goes off`() {
+        repoWithAutomaticStarts()
+        waitForBoard("A")
+        var published = 0
+        BoardSessionHost.liveStateChanged = { published += 1 }
+        events.until("B to be watched") {
+            radio.advertise(B)
+            inReach() == listOf("B")
+        }
+        repeat(20) { radio.advertise(B, rssi = -40 - it) }
+        assertEquals(1, published)
+
+        radio.setBluetoothOn(false)
+        assertEquals(emptyList<String>(), inReach())
+        assertEquals(2, published)
+        radio.setBluetoothOn(true)
+        events.until("the scan to resume") { radio.scans == 1 }
+        radio.advertise(B)
+        assertEquals(listOf("B"), inReach())
+
+        BoardSessionHost.setAppVisible(connects.context, false)
+        assertEquals(emptyList<String>(), inReach())
+        assertEquals(0, radio.scans)
+    }
+
+    @Test
+    fun `a deleted Board leaves reach`() {
+        val repo = repoWithAutomaticStarts()
+        runBlocking { repo.upsertBoard(savedBoard("D", D), null) }
+        waitForBoard("A")
+        events.until("D to be watched") {
+            radio.advertise(D)
+            inReach() == listOf("D")
+        }
+        runBlocking { repo.deleteBoard("D") }
+        connects.boardChanged("D", null)
+        events.until("D to leave reach") { inReach().isEmpty() }
+    }
+
+    @Test
+    fun `a scan that cannot see results does not connect a waiting Virtual Board`() {
+        val repo = repoWithAutomaticStarts()
+        runBlocking {
+            repo.upsertBoard(savedBoard("V", "vb:v"), null)
+            repo.setSelectedBoardId("V")
+        }
+        radio.setLocationGranted(false)
+        openApp()
+        events.until("V to be waited for") { connects.state is BoardConnectState.Waiting }
+        settle()
+        idleFor(1_000)
+        assertEquals("V", (connects.state as BoardConnectState.Waiting).boardId)
+    }
+
+    @Test
+    fun `a scan that failed before auto-connect was on still ends in a direct connect`() {
+        val repo = repoWithAutomaticStarts()
+        runBlocking {
+            repo.updateSetting("companionPresenceEnabled", false)
+            repo.updateSetting("autoConnect", false)
+        }
+        openApp()
+        failScans()
+        assertEquals(BoardConnectState.Idle, connects.state)
+
+        runBlocking { repo.updateSetting("autoConnect", true) }
+        connects.launch()
+        events.until("waiting to start") { connects.state is BoardConnectState.Waiting }
+        failScans()
+        events.until("A to begin") { connectedBoardId() == "A" }
     }
 
     @Test
@@ -305,7 +437,7 @@ class BoardConnectsTest {
         runBlocking { repo.upsertBoard(savedBoard("A", "CC:CC:CC:CC:CC:CC"), null) }
         connects.boardChanged("A", "CC:CC:CC:CC:CC:CC")
         radio.advertise("AA:AA:AA:AA:AA:AA", stale)
-        events.until("the new link to be watched") { radio.scans == 1 }
+        events.until("the new link to be waited for") { connects.state is BoardConnectState.Waiting }
         radio.advertise("AA:AA:AA:AA:AA:AA")
         assertTrue(connects.state is BoardConnectState.Waiting)
         radio.advertise("CC:CC:CC:CC:CC:CC")
@@ -401,6 +533,20 @@ class BoardConnectsTest {
         }
         radio.setLocationGranted(true)
     }
+
+    private fun failScans() = repeat(3) {
+        events.until("a scan to fail") {
+            idleFor(1_000)
+            radio.scans == 1
+        }
+        radio.failScan()
+    }
+
+    private fun idleFor(ms: Long) = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(ms))
+
+    private fun reach(): Map<*, *> = BoardSessionHost.currentLiveState(connects.context)["reach"] as Map<*, *>
+
+    private fun inReach(): List<*> = reach()["boardIds"] as List<*>
 
     private fun openApp() = BoardSessionHost.setAppVisible(connects.context, true)
 
