@@ -34,6 +34,9 @@ carry empty history arrays, including storage-failure events. The empty arrays i
 history was omitted, not cleared. JS merges the latest GPS fixes from events and replaces its
 history only from an explicit snapshot. Replay teardown still clears replay fixes.
 
+`reach` names the [Boards in reach](#boards-in-reach) in both, so a JS reload shows them without a new
+advertisement. It is separate from `scan`, which describes only the Add Board scan.
+
 ## Runtime split
 
 Native has separate live runtimes:
@@ -241,17 +244,11 @@ While waiting, the Board phase stays `idle`: there is no Board Session, foregrou
 or Live Activity for the Board. Tapping Connect starts the persistent connect as usual. A Board that is
 turned on after the app was hidden is connected only by Android Auto start, or when the app is opened again.
 
-`BoardPresenceScanner` looks for the Board. It belongs to `BoardConnects`, so a JS reload does not stop it,
-and it is separate from the Add Board scan and its scan phase. It matches ids in the scan callback, and
-Virtual Boards through `VirtualBoards.scan`. Bluetooth off pauses it and Bluetooth on resumes it.
+The nearby Board scan below tells auto-connect that its Board appeared.
 
-- **Android** limits scan starts for the whole app (5 per 30 s) and downgrades a scan after 10 minutes.
-  `ScanBudget` leaves starts free for the Add Board, Accessory and External Battery scans, and waiting gives
-  way while one of them runs. The scan renews itself after 8 minutes.
-- **Android cannot see scan results** without the scan or precise Location permission or with Location off,
-  so auto-connect then connects directly. It does the same after three failed scans in a row.
-- **iOS** scans on its own `CBCentralManager` without a restore identifier. It is created only once
-  Bluetooth is allowed, so waiting never shows the permission prompt.
+**Android cannot see scan results** without the scan or precise Location permission or with Location off, so
+auto-connect then connects directly. It does the same after three failed scans in a row. A Virtual Board
+does not need the radio, so auto-connect keeps waiting for it.
 
 Auto-connect no-ops when the `autoConnect` setting is off, no Board is selected, the Board has no
 Board Link, or the rider's manual disconnect of that Board is still stored.
@@ -259,6 +256,52 @@ Board Link, or the rider's manual disconnect of that Board is still stored.
 JS never triggers auto-connect. Its only part is writing the `autoConnect` setting and
 prompting for BLE permissions; native reads the persisted setting and connects
 on its own, with or without a JS runtime.
+
+### Nearby Board scan
+
+`BoardPresenceScanner` looks for all linked Boards while the app is visible and no Board Session exists, also
+with `autoConnect` off or after a manual disconnect. It stops when the app is hidden, a session starts or the
+Add Board or Board Link screen opens. A Board that is still loading does not stop it.
+
+There is one scan for auto-connect and for the connect button. It belongs to `BoardConnects`, so a JS reload
+does not stop it, and it is separate from the Add Board scan and its scan phase. It matches ids in the scan
+callback, and Virtual Boards through `VirtualBoards.scan`. Bluetooth off pauses it and Bluetooth on resumes
+it. It never shows a permission prompt. The list of linked Boards is read again when a Board is selected,
+saved or deleted, after a sync pull and after a database restore.
+
+- **Android** limits scan starts for the whole app (5 per 30 s) and downgrades a scan after 10 minutes.
+  `ScanBudget` leaves starts free for the Add Board, Accessory and External Battery scans, and this scan gives
+  way while one of them runs. A changed list of Boards, or auto-connect starting or stopping to wait, keeps the
+  running scan. It renews itself after 8 minutes, later if no start is free, and the old scan runs until then.
+- **iOS** scans on its own `CBCentralManager` without a restore identifier, created only once Bluetooth is
+  allowed. It asks for duplicate advertisements, because one report per Board cannot show that it left.
+
+### Boards in reach
+
+`BoardReach` in the core turns sightings into the `reach` field: `boardIds`, the linked Boards in reach, and
+`switchBoardId`, the one to offer while the selected Board is not in reach. The host only feeds it sightings
+and the list of linked Boards. It publishes when either value changes, not for each advertisement.
+
+- A Board is in reach from its first advertisement until 30 s after its last one. It leaves at once when
+  Bluetooth goes off, when it is deleted or linked again, and when the scan stops.
+- A Virtual Board announces itself once, so it stays until the Virtual Hub withdraws it.
+- `switchBoardId` is chosen 1 s after the first other Board is seen, so that the strongest signal wins and not
+  the first advertisement. The choice then stays while that Board is in reach, so two Boards never alternate.
+- When Android cannot see scan results, no BLE Board is in reach.
+
+While the phase is `idle`, the main connect button follows it (`getConnectChoice`):
+
+| in reach                               | text                      | tap                             |
+| -------------------------------------- | ------------------------- | ------------------------------- |
+| the selected Board                     | `Connect to <Board Name>` | connects                        |
+| another linked Board, not the selected | `Switch to <Board Name>`  | selects and connects that Board |
+| none                                   | `Connect to the board`    | starts the persistent connect   |
+
+The app never switches Boards by itself. While another Board is offered, auto-connect keeps waiting for the
+selected one. The switch is one native `selectBoard` call; a separate disconnect would store a manual
+disconnect for the Board the rider leaves.
+
+### Connection ownership
 
 Native owns the connection throughout. On Android the foreground service keeps BLE work
 alive while JS is backgrounded or frozen.
