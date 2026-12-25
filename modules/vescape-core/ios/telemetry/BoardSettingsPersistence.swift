@@ -194,6 +194,7 @@ final class BoardSettingsPersistence {
   }
 
   private static func observedAtMs(_ valueJson: String) -> Int64? {
+    // intentional-suppression: an unreadable stored value has no usable timestamp, so the incoming reading replaces it
     let value = try? JSONSerialization.jsonObject(with: Data(valueJson.utf8)) as? [String: Any]
     return (value?["at"] as? NSNumber)?.int64Value
   }

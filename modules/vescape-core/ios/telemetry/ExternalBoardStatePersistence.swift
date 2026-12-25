@@ -32,6 +32,7 @@ struct ExternalBoardState {
 
 private func isWarningPayload(_ payloadJson: String) -> Bool {
   payloadJson.utf16.count <= MAX_MARKER_MESSAGE_LENGTH
+    // intentional-suppression: invalid JSON returns false and the caller rejects the batch as an invalid board warning
     && (try? JSONSerialization.jsonObject(with: Data(payloadJson.utf8))) is [String: Any]
 }
 

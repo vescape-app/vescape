@@ -209,7 +209,9 @@ func handleStandaloneClockPing(
   _ data: Data,
   nowMs: () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) }
 ) -> Data? {
+  // intentional-suppression: a malformed watch ping gets no pong, the caller sends an empty reply or none
   guard let ping = try? StandaloneMessageCodec.decodeClockPing(data) else { return nil }
+  // intentional-suppression: an unencodable pong is not sent, the caller sends an empty reply or none
   return try? StandaloneMessageCodec.encodeClockPong(
     ClockPong(watchSentAtMs: ping.watchSentAtMs, phoneAtMs: nowMs())
   )
