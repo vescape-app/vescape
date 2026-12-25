@@ -1,6 +1,8 @@
 import { applicationId } from '../../src/config/appVariant.ts'
 import { listAdbDevices } from './devices.ts'
 
+const COMPANION_UNBIND_TIMEOUT_MS = 15_000
+
 export interface SmokeDevice {
   metroName(): Promise<string>
   exposePort(port: number): Promise<void>
@@ -184,6 +186,16 @@ export class AndroidSmokeDevice implements SmokeDevice {
 
   async companionDisappeared(associationId: string): Promise<void> {
     await this.shell('cmd', 'companiondevice', 'simulate-device-disappeared', associationId)
+    const deadline = Date.now() + COMPANION_UNBIND_TIMEOUT_MS
+    while (await this.companionServiceRunning()) {
+      if (Date.now() >= deadline) throw new Error('Android kept the companion service bound')
+      await Bun.sleep(500)
+    }
+  }
+
+  private async companionServiceRunning(): Promise<boolean> {
+    const services = await this.shell('dumpsys', 'activity', 'services', applicationId)
+    return /ServiceRecord\{[^}]*BoardCompanionDeviceService/.test(services)
   }
 }
 
