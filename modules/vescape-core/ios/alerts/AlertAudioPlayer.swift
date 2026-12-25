@@ -124,14 +124,11 @@ internal final class AlertAudioSessionLeasePool {
     let id = ObjectIdentifier(owner)
     lock.lock()
     defer { lock.unlock() }
-    if activeLeases.contains(id) { return }
-    if activeLeases.isEmpty {
-      if !configured {
-        try controller.configureAndActivate()
-        configured = true
-      } else {
-        try controller.activate()
-      }
+    if !configured {
+      try controller.configureAndActivate()
+      configured = true
+    } else {
+      try controller.activate()
     }
     activeLeases.insert(id)
   }

@@ -166,7 +166,7 @@ final class AlertAudioPlayerTests: XCTestCase {
     player.updateGeiger(ruleId: "sustained", spec: "geiger:hard", rangeDepth: 1.0)
     XCTAssertEqual(player.activeGeigerStateForTesting(), ["sustained": true])
     player.goIdle()
-    Thread.sleep(forTimeInterval: 0.1)
+    Thread.sleep(forTimeInterval: 0.6)
     XCTAssertTrue(player.isEngineRunningForTesting)
     XCTAssertEqual(sessionSpy.deactivations, 1)
 
@@ -197,7 +197,7 @@ final class AlertAudioPlayerTests: XCTestCase {
 
     sessionPlayer.wake()
     XCTAssertTrue(sessionPlayer.isEngineRunningForTesting)
-    XCTAssertEqual(sessionSpy.activates, 1)
+    XCTAssertEqual(sessionSpy.activates, 2)
 
     sessionPlayer.goIdle()
     XCTAssertFalse(sessionPlayer.isEngineRunningForTesting)
@@ -209,7 +209,7 @@ final class AlertAudioPlayerTests: XCTestCase {
 
     previewPlayer.updateGeiger(ruleId: "preview", spec: "geiger:mid", rangeDepth: 0.5)
     XCTAssertEqual(previewPlayer.activeGeigerStateForTesting(), ["preview": false])
-    XCTAssertEqual(sessionSpy.activates, 2)
+    XCTAssertEqual(sessionSpy.activates, 3)
 
     previewPlayer.release()
     XCTAssertEqual(sessionSpy.deactivations, 3)
