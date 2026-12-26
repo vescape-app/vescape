@@ -2,7 +2,6 @@ import { StyleSheet, View } from 'react-native'
 import { Text } from '@/components/base/Text'
 import { Touchable } from '@/components/base/Touchable'
 
-import { theme } from '@/constants/theme'
 import { type AlertSound, previewAlertSound } from 'vescape-core'
 import { RadioIndicator } from '@/components/controls/RadioIndicator'
 import { PillChoiceRow } from '@/components/forms/PillChoiceRow'
@@ -26,7 +25,9 @@ export function SoundPicker({ presets, mySounds = [], selected, onSelect }: Soun
 
   return (
     <View style={styles.formField}>
-      <Text style={styles.fieldLabel}>SOUND</Text>
+      <Text variant="micro" tone="muted" style={styles.fieldLabel}>
+        SOUND
+      </Text>
       <PillChoiceRow
         options={[
           ...presets.map((preset) => ({ value: preset.uri, label: preset.name })),
@@ -53,7 +54,7 @@ export function SoundPicker({ presets, mySounds = [], selected, onSelect }: Soun
                 checked={isSelected}
               >
                 <RadioIndicator selected={isSelected} />
-                <Text style={styles.rowText} numberOfLines={1}>
+                <Text variant="label" weight="500" style={styles.rowText} numberOfLines={1}>
                   {sound.name}
                 </Text>
               </Touchable>
@@ -69,12 +70,7 @@ const styles = StyleSheet.create({
   formField: {
     gap: 6,
   },
-  fieldLabel: {
-    color: theme.neutral.textMuted,
-    fontSize: 10,
-    fontWeight: '600',
-    letterSpacing: 0.5,
-  },
+  fieldLabel: { letterSpacing: 0.5 },
   list: {
     marginTop: 4,
   },
@@ -86,10 +82,5 @@ const styles = StyleSheet.create({
     paddingHorizontal: 4,
     borderRadius: 8,
   },
-  rowText: {
-    flexShrink: 1,
-    color: theme.neutral.textPrimary,
-    fontSize: 15,
-    fontWeight: '500',
-  },
+  rowText: { flexShrink: 1 },
 })

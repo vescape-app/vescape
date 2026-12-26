@@ -98,7 +98,9 @@ function DropdownShowcase() {
       controls={<OpenButton label="Open Dropdown" onPress={() => setVisible(true)} />}
     >
       <View ref={triggerRef} style={{ alignSelf: 'center' }}>
-        <Text style={styles.previewHint}>Tap &quot;Open Dropdown&quot; below</Text>
+        <Text variant="hint" tone="dim" style={styles.previewHint}>
+          Tap &quot;Open Dropdown&quot; below
+        </Text>
       </View>
       <Dropdown
         visible={visible}
@@ -107,9 +109,19 @@ function DropdownShowcase() {
         minWidth={180}
       >
         <View style={{ padding: 12, gap: 8 }}>
-          <Text style={styles.dropdownItem}>Profile</Text>
-          <Text style={styles.dropdownItem}>Settings</Text>
-          <Text style={[styles.dropdownItem, { color: theme.status.error.color }]}>Logout</Text>
+          <Text variant="detail" weight="700" style={styles.dropdownItem}>
+            Profile
+          </Text>
+          <Text variant="detail" weight="700" style={styles.dropdownItem}>
+            Settings
+          </Text>
+          <Text
+            variant="detail"
+            weight="700"
+            style={[styles.dropdownItem, { color: theme.status.error.color }]}
+          >
+            Logout
+          </Text>
         </View>
       </Dropdown>
     </ShowcaseCard>
@@ -156,7 +168,7 @@ function SliderShowcase() {
   return (
     <ShowcaseCard name="Slider & RangeSlider">
       <View style={styles.sliderShowcase}>
-        <Text style={styles.sliderLabel}>{`Single slider: ${volume}%`}</Text>
+        <Text variant="hint" tone="secondary" weight="600">{`Single slider: ${volume}%`}</Text>
         <Slider
           value={volume}
           min={10}
@@ -165,7 +177,11 @@ function SliderShowcase() {
           accent={theme.settingsIcon.sounds}
           onChange={setVolume}
         />
-        <Text style={styles.sliderLabel}>{`Range slider: ${low} – ${high} km/h`}</Text>
+        <Text
+          variant="hint"
+          tone="secondary"
+          weight="600"
+        >{`Range slider: ${low} – ${high} km/h`}</Text>
         <RangeSlider
           low={low}
           high={high}
@@ -179,7 +195,9 @@ function SliderShowcase() {
             setHigh(nextHigh)
           }}
         />
-        <Text style={styles.sliderLabel}>Disabled</Text>
+        <Text variant="hint" tone="secondary" weight="600">
+          Disabled
+        </Text>
         <Slider value={60} min={0} max={100} disabled onChange={() => {}} />
       </View>
     </ShowcaseCard>
@@ -207,12 +225,6 @@ export default function FormsPage() {
 
 const styles = StyleSheet.create({
   sliderShowcase: { gap: 8 },
-  sliderLabel: { color: theme.neutral.textSecondary, fontSize: 12, fontWeight: '600' },
-  previewHint: { color: theme.neutral.textDim, fontSize: 12, fontStyle: 'italic' },
-  dropdownItem: {
-    color: theme.neutral.textPrimary,
-    fontSize: 13,
-    fontWeight: '700',
-    paddingVertical: 4,
-  },
+  previewHint: { fontStyle: 'italic' },
+  dropdownItem: { paddingVertical: 4 },
 })

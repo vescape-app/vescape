@@ -3,7 +3,7 @@ import { BellRingingIcon } from 'phosphor-react-native'
 import { type ReactNode, useEffect, useMemo } from 'react'
 import { StyleSheet, View } from 'react-native'
 import type { SharedValue } from 'react-native-reanimated'
-import { PageScrollView } from '@/components/base/PageScrollView'
+import { Page } from '@/components/base/Page'
 import { SectionHeader } from '@/components/base/SectionHeader'
 import { Text } from '@/components/base/Text'
 
@@ -40,7 +40,7 @@ export function ControlDetailLayout({
   }, [title, navigation])
 
   return (
-    <PageScrollView style={styles.container} contentContainerStyle={styles.content}>
+    <Page padding="lg" gap="lg">
       {controlId ? (
         <ControlDetailAlerts controlId={controlId} unit={unit} liveValue={liveValue} gauge={gauge}>
           {children}
@@ -51,7 +51,7 @@ export function ControlDetailLayout({
           {children}
         </>
       )}
-    </PageScrollView>
+    </Page>
   )
 }
 
@@ -84,7 +84,9 @@ function ControlDetailAlerts({
         {children}
         <View style={styles.alertsSection}>
           <AlertsHeader />
-          <Text style={styles.stateNote}>Fault alerts are always active.</Text>
+          <Text variant="body" tone="dim">
+            Fault alerts are always active.
+          </Text>
         </View>
       </>
     )
@@ -131,32 +133,8 @@ function AlertsHeader() {
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: theme.neutral.bg,
-  },
-  content: {
-    padding: 16,
-    gap: 16,
-  },
   alertsSection: {
     gap: 10,
     paddingTop: 8,
-  },
-  sectionHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    marginBottom: 2,
-  },
-  sectionLabel: {
-    color: theme.neutral.textPrimary,
-    fontSize: 18,
-    fontWeight: '700',
-    letterSpacing: 0.2,
-  },
-  stateNote: {
-    color: theme.neutral.textDim,
-    fontSize: 14,
   },
 })

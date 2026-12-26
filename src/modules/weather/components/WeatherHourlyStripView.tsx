@@ -3,7 +3,6 @@ import type { WeatherHour } from 'vescape-core'
 import { Text } from '@/components/base/Text'
 
 import { WeatherIcon } from '@/modules/weather/components/WeatherIcon'
-import { theme } from '@/constants/theme'
 import { formatTimeOfDay } from '@/helpers/time'
 import { temperatureFromC } from '@/helpers/units'
 import { useUserPreferences } from '@/hooks/useUserPreferences'
@@ -14,16 +13,22 @@ function HourItem({ item }: { item: WeatherHour }) {
   const displayTemp = Math.round(temperatureFromC(item.temperatureC, temperatureUnit))
   return (
     <View style={styles.item}>
-      <Text style={styles.hour}>{formatTimeOfDay(item.minuteOfDay, timeFormat)}</Text>
+      <Text variant="caption" tone="secondary" weight="600">
+        {formatTimeOfDay(item.minuteOfDay, timeFormat)}
+      </Text>
       <WeatherIcon
         icon={item.icon}
         size={20}
         color={weatherIconColor(item.icon)}
         weight="duotone"
       />
-      <Text style={styles.temp}>{displayTemp}°</Text>
+      <Text variant="detail" weight="600">
+        {displayTemp}°
+      </Text>
       {item.precipitationProbability > 0 && (
-        <Text style={styles.precip}>{item.precipitationProbability}%</Text>
+        <Text variant="micro" tone="sky">
+          {item.precipitationProbability}%
+        </Text>
       )}
     </View>
   )
@@ -58,20 +63,5 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     paddingHorizontal: 12,
     borderRadius: 12,
-  },
-  hour: {
-    color: theme.neutral.textSecondary,
-    fontSize: 11,
-    fontWeight: '600',
-  },
-  temp: {
-    color: theme.neutral.textPrimary,
-    fontSize: 13,
-    fontWeight: '600',
-  },
-  precip: {
-    color: theme.palette.sky.color,
-    fontSize: 10,
-    fontWeight: '600',
   },
 })

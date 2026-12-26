@@ -1,5 +1,6 @@
 import { Children, isValidElement, useState } from 'react'
-import { Pressable, StyleSheet, View } from 'react-native'
+import { StyleSheet, View } from 'react-native'
+import { Touchable } from '@/components/base/Touchable'
 import { Text } from '@/components/base/Text'
 import { CaretDownIcon } from 'phosphor-react-native'
 
@@ -77,7 +78,7 @@ export function TuneGroupGrid({
 
   const header = (
     <View style={styles.groupHeader}>
-      <Text style={styles.groupTitle}>{title}</Text>
+      <Text variant="section">{title}</Text>
       {collapsible ? (
         <CaretDownIcon
           size={14}
@@ -86,7 +87,9 @@ export function TuneGroupGrid({
           style={{ transform: [{ rotate: collapsed ? '0deg' : '180deg' }] }}
         />
       ) : subtitle ? (
-        <Text style={styles.groupCount}>{subtitle}</Text>
+        <Text variant="caption" tone="dim" weight="700">
+          {subtitle}
+        </Text>
       ) : null}
     </View>
   )
@@ -94,9 +97,9 @@ export function TuneGroupGrid({
   if (collapsible) {
     return (
       <View style={styles.group}>
-        <Pressable style={styles.groupHeaderPress} onPress={() => setCollapsed((value) => !value)}>
+        <Touchable expanded={!collapsed} onPress={() => setCollapsed((value) => !value)}>
           {header}
-        </Pressable>
+        </Touchable>
         {!collapsed ? <GridRows rows={rows} /> : null}
       </View>
     )
@@ -114,24 +117,11 @@ const styles = StyleSheet.create({
   group: {
     gap: 8,
   },
-  groupHeaderPress: {},
   groupHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 4,
-  },
-  groupTitle: {
-    color: theme.neutral.textMuted,
-    fontSize: 12,
-    fontWeight: '700',
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
-  },
-  groupCount: {
-    color: theme.neutral.textDim,
-    fontSize: 11,
-    fontWeight: '700',
   },
   grid: {
     gap: ROW_GAP,

@@ -1,11 +1,12 @@
-import { BookmarkSimpleIcon, FunnelIcon } from 'phosphor-react-native'
-import { Pressable, StyleSheet, View } from 'react-native'
+import { BookmarkSimpleIcon, FunnelIcon, type Icon } from 'phosphor-react-native'
+import { View } from 'react-native'
 import type { MapPointCategory } from 'vescape-core'
 
 import { IconButton } from '@/components/base/IconButton'
 import { Text } from '@/components/base/Text'
-import { theme } from '@/constants/theme'
-import { mapSheetStyles } from '@/modules/map-points/components/mapSheetStyles'
+import { Touchable } from '@/components/base/Touchable'
+import { theme, type ThemeColor } from '@/constants/theme'
+import { createThemedStyles } from '@/hooks/createThemedStyles'
 import { getMapPointKindIcon } from '@/modules/map-points/constants/mapPointIcons'
 import {
   MAP_POINT_CATEGORY_OPTIONS,
@@ -30,58 +31,31 @@ export function MapPointFilterMenu({
   placesVisible: boolean
   onTogglePlaces: () => void
 }) {
+  const styles = useStyles()
   return (
-    <View style={[styles.mapFilterAction, { bottom }]}>
+    <View style={[styles.anchor, { bottom }]}>
       {open ? (
-        <View style={[styles.mapFilterMenu, styles.mapFilterMenuAttached]}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Places visibility"
-            accessibilityState={{ checked: placesVisible }}
-            style={({ pressed }) => [
-              styles.mapFilterRow,
-              !placesVisible && styles.mapFilterRowHidden,
-              pressed && mapSheetStyles.mapAddRowPressed,
-            ]}
+        <View style={styles.menu}>
+          <FilterRow
+            icon={BookmarkSimpleIcon}
+            color={theme.palette.green.color}
+            iconColor={theme.palette.green.text}
+            label="Places"
+            visible={placesVisible}
             onPress={onTogglePlaces}
-          >
-            <View style={[styles.mapAddRowIcon, { borderColor: theme.palette.green.color }]}>
-              <BookmarkSimpleIcon size={16} color={theme.palette.green.text} weight="duotone" />
-            </View>
-            <Text style={styles.mapFilterRowLabel}>Places</Text>
-            <View style={styles.mapFilterRowBorder} />
-          </Pressable>
-          {MAP_POINT_CATEGORY_OPTIONS.map((option, index) => {
-            const IconComponent = getMapPointKindIcon(option.kind)
-            const color = getMapPointKindColor(option.kind)
-            const visible = !hiddenCategories.includes(option.kind)
-            return (
-              <Pressable
-                key={option.kind}
-                accessibilityRole="button"
-                accessibilityLabel={`${option.label} visibility`}
-                accessibilityState={{ checked: visible }}
-                style={({ pressed }) => [
-                  styles.mapFilterRow,
-                  !visible && styles.mapFilterRowHidden,
-                  pressed && mapSheetStyles.mapAddRowPressed,
-                ]}
-                onPress={() => onToggleCategory(option.kind)}
-              >
-                <View style={[styles.mapAddRowIcon, { borderColor: color }]}>
-                  <IconComponent
-                    size={16}
-                    color={getMapPointKindTextColor(option.kind)}
-                    weight="duotone"
-                  />
-                </View>
-                <Text style={styles.mapFilterRowLabel}>{option.label}</Text>
-                {index < MAP_POINT_CATEGORY_OPTIONS.length - 1 ? (
-                  <View style={styles.mapFilterRowBorder} />
-                ) : null}
-              </Pressable>
-            )
-          })}
+          />
+          {MAP_POINT_CATEGORY_OPTIONS.map(({ kind, label }) => (
+            <FilterRow
+              key={kind}
+              icon={getMapPointKindIcon(kind)}
+              color={getMapPointKindColor(kind)}
+              iconColor={getMapPointKindTextColor(kind)}
+              label={label}
+              visible={!hiddenCategories.includes(kind)}
+              divided
+              onPress={() => onToggleCategory(kind)}
+            />
+          ))}
         </View>
       ) : null}
       <IconButton
@@ -89,72 +63,98 @@ export function MapPointFilterMenu({
         iconColor={open ? theme.palette.sky.text : undefined}
         size="lg"
         onPress={onToggleMenu}
-        style={open ? styles.mapFilterButtonAttached : undefined}
+        style={open ? styles.attachedButton : undefined}
       />
     </View>
   )
 }
 
-const styles = StyleSheet.create({
-  mapAddRowIcon: {
+function FilterRow({
+  icon: IconComponent,
+  color,
+  iconColor,
+  label,
+  visible,
+  divided = false,
+  onPress,
+}: {
+  icon: Icon
+  color: ThemeColor
+  iconColor: ThemeColor
+  label: string
+  visible: boolean
+  divided?: boolean
+  onPress: () => void
+}) {
+  const styles = useStyles()
+  return (
+    <Touchable
+      accessibilityLabel={`${label} visibility`}
+      checked={visible}
+      style={styles.row}
+      onPress={onPress}
+    >
+      {divided ? <View style={styles.divider} /> : null}
+      <View style={[styles.icon, { borderColor: color }, !visible && styles.hidden]}>
+        <IconComponent size={16} color={iconColor} weight="duotone" />
+      </View>
+      <Text variant="hint" weight="800" style={!visible && styles.hidden}>
+        {label}
+      </Text>
+    </Touchable>
+  )
+}
+
+const useStyles = createThemedStyles((t) => ({
+  anchor: {
+    position: 'absolute',
+    left: 12,
+    zIndex: 31,
+    alignItems: 'flex-start',
+  },
+  menu: {
+    minWidth: 178,
+    borderRadius: 21,
+    borderBottomLeftRadius: 5,
+    overflow: 'hidden',
+    backgroundColor: t.alpha(t.neutral.surfaceDeep, 0.85),
+    borderWidth: 1,
+    borderColor: t.alpha(t.neutral.textSecondary, 0.3),
+  },
+  row: {
+    height: 42,
+    paddingLeft: 5,
+    paddingRight: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  hidden: {
+    opacity: 0.38,
+  },
+  divider: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    top: 0,
+    height: 1,
+    backgroundColor: t.alpha(t.neutral.textSecondary, 0.3),
+  },
+  icon: {
     width: 32,
     height: 32,
     borderRadius: 16,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: theme.neutral.surfaceDeep,
+    backgroundColor: t.neutral.surfaceDeep,
   },
-  mapFilterAction: {
-    position: 'absolute',
-    left: 12,
-    zIndex: 31,
-    alignItems: 'flex-start',
-    gap: 0,
-  },
-  mapFilterMenu: {
-    minWidth: 178,
-    alignItems: 'stretch',
-    borderRadius: 21,
-    overflow: 'hidden',
-    backgroundColor: theme.alpha(theme.neutral.surfaceDeep, 0.85),
-    borderWidth: 1,
-    borderColor: theme.alpha(theme.neutral.textSecondary, 0.3),
-  },
-  mapFilterMenuAttached: {
-    borderBottomLeftRadius: 5,
-  },
-  mapFilterRow: {
-    height: 42,
-    paddingLeft: 5,
-    paddingRight: 16,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'flex-start',
-    gap: 12,
-  },
-  mapFilterRowBorder: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 0,
-    height: 1,
-    backgroundColor: theme.alpha(theme.neutral.textSecondary, 0.3),
-  },
-  mapFilterRowHidden: {
-    opacity: 0.38,
-  },
-  mapFilterRowLabel: {
-    color: theme.neutral.textPrimary,
-    fontSize: 12,
-    fontWeight: '800',
-  },
-  mapFilterButtonAttached: {
-    backgroundColor: theme.alpha(theme.neutral.surfaceDeep, 0.85),
-    borderColor: theme.alpha(theme.neutral.textSecondary, 0.3),
+  attachedButton: {
+    backgroundColor: t.alpha(t.neutral.surfaceDeep, 0.85),
+    borderColor: t.alpha(t.neutral.textSecondary, 0.3),
     borderTopLeftRadius: 5,
     borderTopRightRadius: 5,
     borderBottomLeftRadius: 27,
     borderBottomRightRadius: 27,
   },
-})
+}))

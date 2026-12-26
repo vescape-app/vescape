@@ -63,7 +63,7 @@ export function RawSection({ title, data, exportName, empty }: RawSectionProps) 
                 key={key}
                 style={[isObject ? styles.kvColumn : styles.kvRow, { borderColor: neutral.border }]}
               >
-                <Text style={styles.kvKey} selectable>
+                <Text variant="hint" tone="muted" style={styles.kvKey} selectable>
                   {key}
                 </Text>
                 <JsonValue value={value} block={isObject} />
@@ -114,12 +114,7 @@ const styles = StyleSheet.create({
     fontFamily: 'monospace',
     lineHeight: 17,
   },
-  kvKey: {
-    flex: 1,
-    color: theme.neutral.textMuted,
-    fontSize: 12,
-    fontFamily: 'monospace',
-  },
+  kvKey: { flex: 1, fontFamily: 'monospace' },
   kvValue: {
     flex: 1,
     fontSize: 12,

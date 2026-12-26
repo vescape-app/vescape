@@ -299,7 +299,7 @@ function StatBlock({
     <View style={styles.statBlock}>
       <View style={styles.statLabelRow}>
         {labels.map((label) => (
-          <Text key={label} style={styles.statLabel}>
+          <Text key={label} variant="micro" tone="muted" weight="700" style={styles.statLabel}>
             {label}
           </Text>
         ))}
@@ -328,9 +328,6 @@ const styles = StyleSheet.create({
   statLabel: {
     flex: 1,
     textAlign: 'center',
-    color: theme.neutral.textMuted,
-    fontSize: 9,
-    fontWeight: '700',
     letterSpacing: 0.5,
   },
 })

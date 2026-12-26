@@ -18,7 +18,6 @@ import {
 } from 'react-native-reanimated'
 import type { TuneProfileFieldValue } from 'vescape-core'
 
-import { theme } from '@/constants/theme'
 import { BoardAttitudeIndicator } from '@/modules/board/components/BoardAttitudeIndicator'
 import { TunePreviewHeader } from '@/modules/tune/components/TunePreviewHeader'
 import {
@@ -252,8 +251,12 @@ export function TunePreview({
       />
       {model.status === 'unsupported' ? (
         <View style={styles.unsupported}>
-          <Text style={styles.unsupportedTitle}>Preview unavailable</Text>
-          <Text style={styles.unsupportedText}>Missing: {model.missingFields.join(', ')}</Text>
+          <Text variant="detail" weight="800">
+            Preview unavailable
+          </Text>
+          <Text variant="caption" tone="muted">
+            Missing: {model.missingFields.join(', ')}
+          </Text>
         </View>
       ) : (
         <View style={styles.canvasWrap}>
@@ -344,6 +347,4 @@ const styles = StyleSheet.create({
   boardModel: { position: 'absolute', alignSelf: 'center', top: DECK_CENTER_Y - 77 },
   targetOverlay: { position: 'absolute', inset: 0 },
   unsupported: { height: CANVAS_HEIGHT, alignItems: 'center', justifyContent: 'center', gap: 5 },
-  unsupportedTitle: { color: theme.neutral.textPrimary, fontSize: 13, fontWeight: '800' },
-  unsupportedText: { color: theme.neutral.textMuted, fontSize: 11 },
 })

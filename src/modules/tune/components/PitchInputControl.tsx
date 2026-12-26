@@ -1,6 +1,6 @@
 /* eslint-disable react-hooks/immutability */
 import { useMemo } from 'react'
-import { StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native'
+import { Text, View, type LayoutChangeEvent } from 'react-native'
 import { Gesture, GestureDetector } from 'react-native-gesture-handler'
 import Animated, {
   useAnimatedStyle,
@@ -8,7 +8,7 @@ import Animated, {
   type SharedValue,
 } from 'react-native-reanimated'
 
-import { theme } from '@/constants/theme'
+import { createThemedStyles } from '@/hooks/createThemedStyles'
 import {
   pitchInputFromTrackPosition,
   pitchInputTrackPosition,
@@ -22,6 +22,7 @@ interface PitchInputControlProps {
 const THUMB_SIZE = 18
 
 export function PitchInputControl({ angleDegrees, active }: PitchInputControlProps) {
+  const styles = useStyles()
   const width = useSharedValue(0)
 
   const gesture = useMemo(() => {
@@ -82,25 +83,25 @@ export function PitchInputControl({ angleDegrees, active }: PitchInputControlPro
   )
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((t) => ({
   container: { gap: 5 },
   labels: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  edgeLabel: { color: theme.neutral.textMuted, fontSize: 10, fontWeight: '700' },
+  edgeLabel: { color: t.neutral.textMuted, fontSize: 10, fontWeight: '700' },
   hint: {
     flex: 1,
-    color: theme.neutral.textMuted,
+    color: t.neutral.textMuted,
     fontSize: 9,
     fontWeight: '600',
     textAlign: 'center',
   },
   trackTouch: { height: 30, justifyContent: 'center' },
-  track: { height: 3, borderRadius: 2, backgroundColor: theme.neutral.border },
+  track: { height: 3, borderRadius: 2, backgroundColor: t.neutral.border },
   centerMark: {
     position: 'absolute',
     left: '50%',
     width: 1,
     height: 10,
-    backgroundColor: theme.neutral.textMuted,
+    backgroundColor: t.neutral.textMuted,
   },
   thumb: {
     position: 'absolute',
@@ -108,8 +109,8 @@ const styles = StyleSheet.create({
     width: THUMB_SIZE,
     height: THUMB_SIZE,
     borderRadius: THUMB_SIZE / 2,
-    backgroundColor: theme.palette.sky.color,
+    backgroundColor: t.palette.sky.color,
     borderWidth: 2,
-    borderColor: theme.neutral.textPrimary,
+    borderColor: t.neutral.textPrimary,
   },
-})
+}))

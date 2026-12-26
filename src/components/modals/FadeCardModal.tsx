@@ -12,9 +12,11 @@ import {
 import { XIcon, type Icon } from 'phosphor-react-native'
 
 import { Text } from '@/components/base/Text'
+import { Touchable } from '@/components/base/Touchable'
 import { SurfaceProvider } from '@/components/controls/surface'
 import { useModalClosed } from '@/components/overlays/useModalClosed'
 import { theme, type ThemeColor } from '@/constants/theme'
+import { createThemedStyles } from '@/hooks/createThemedStyles'
 
 const FADE_DURATION = 120
 
@@ -55,6 +57,7 @@ export function FadeCardModal({
   cardStyle,
   children,
 }: FadeCardModalProps) {
+  const styles = useStyles()
   const [opacity] = useState(() => new Animated.Value(0))
   const [scale] = useState(() => new Animated.Value(0.92))
   const [mounted, setMounted] = useState(false)
@@ -91,6 +94,8 @@ export function FadeCardModal({
             <TitleIcon size={16} color={titleIconColor} weight={titleIconWeight} />
           ) : null}
           <Text
+            variant="heading"
+            weight="800"
             style={[styles.title, titleColor ? { color: titleColor } : null]}
             textBreakStrategy="balanced"
             lineBreakStrategyIOS="standard"
@@ -99,15 +104,14 @@ export function FadeCardModal({
           </Text>
         </View>
         {onRequestClose && showClose ? (
-          <Pressable
+          <Touchable
             style={styles.closeButton}
             onPress={dismiss}
             disabled={dismissDisabled}
-            accessibilityRole="button"
             accessibilityLabel="Close"
           >
             <XIcon size={15} color={theme.neutral.textSecondary} weight="bold" />
-          </Pressable>
+          </Touchable>
         ) : null}
       </View>
     ) : null
@@ -149,10 +153,10 @@ export function FadeCardModal({
   )
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((t) => ({
   overlay: {
     flex: 1,
-    backgroundColor: theme.alpha(theme.palette.mono.black, 0.6),
+    backgroundColor: t.alpha(theme.palette.mono.black, 0.6),
     alignItems: 'center',
     justifyContent: 'center',
     padding: 32,
@@ -164,10 +168,10 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 340,
     maxHeight: '78%',
-    backgroundColor: theme.neutral.surfaceDeep,
+    backgroundColor: t.neutral.surfaceDeep,
     borderRadius: 16,
     borderWidth: 1,
-    borderColor: theme.neutral.border,
+    borderColor: t.neutral.border,
     padding: 18,
     gap: 14,
   },
@@ -185,9 +189,6 @@ const styles = StyleSheet.create({
   },
   title: {
     flex: 1,
-    color: theme.neutral.textPrimary,
-    fontSize: 16,
-    fontWeight: '800',
   },
   closeButton: {
     width: 30,
@@ -195,9 +196,9 @@ const styles = StyleSheet.create({
     borderRadius: 15,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: theme.neutral.surface,
+    backgroundColor: t.neutral.surface,
   },
   body: {
     paddingRight: 2,
   },
-})
+}))

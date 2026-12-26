@@ -7,11 +7,10 @@ import { IconButton } from '@/components/base/IconButton'
 import { InlineError } from '@/components/base/InlineError'
 import { Text } from '@/components/base/Text'
 import { FadeCardModal } from '@/components/modals/FadeCardModal'
-import { theme } from '@/constants/theme'
 import { temperatureFromC, temperatureSymbol, type TemperatureUnit } from '@/helpers/units'
+import { createThemedStyles } from '@/hooks/createThemedStyles'
 import { useAsyncAction } from '@/hooks/useAsyncAction'
 import { useUserPreferences } from '@/hooks/useUserPreferences'
-import { useResolvedNeutralColors } from '@/hooks/useTheme'
 import { useBoardStore } from '@/modules/board/store/boardStore'
 import { useBoardConfigChangeNoticeStore } from '@/modules/board/store/boardConfigChangeNoticeStore'
 
@@ -47,7 +46,7 @@ export function BoardConfigChangeNoticeModalView({
   onDismiss,
   onToggleIgnoreField,
 }: BoardConfigChangeNoticeModalViewProps) {
-  const neutral = useResolvedNeutralColors()
+  const styles = useStyles()
   const { temperatureUnit } = useUserPreferences()
   return (
     <FadeCardModal
@@ -57,18 +56,26 @@ export function BoardConfigChangeNoticeModalView({
       onRequestClose={onDismiss}
       footer={<Button label="Dismiss" onPress={onDismiss} />}
     >
-      <Text style={styles.intro}>{boardName} was changed outside Vescape.</Text>
+      <Text variant="body" tone="secondary" style={styles.intro}>
+        {boardName} was changed outside Vescape.
+      </Text>
       {diffs.map((diff) => {
         const ignored = ignoredFields.includes(diff.fieldId)
         return (
-          <View key={diff.fieldId} style={[styles.row, { borderBottomColor: neutral.border }]}>
+          <View key={diff.fieldId} style={styles.row}>
             <View style={[styles.rowText, ignored && styles.rowTextIgnored]}>
-              <Text style={styles.label}>{diff.label}</Text>
-              <Text style={styles.change}>
+              <Text variant="body" weight="700">
+                {diff.label}
+              </Text>
+              <Text variant="body" tone="secondary">
                 {value(diff.oldValue, diff.unit, temperatureUnit)} →{' '}
                 {value(diff.newValue, diff.unit, temperatureUnit)}
               </Text>
-              {ignored ? <Text style={styles.ignoredNote}>Will be ignored next time</Text> : null}
+              {ignored ? (
+                <Text variant="hint" tone="muted">
+                  Will be ignored next time
+                </Text>
+              ) : null}
             </View>
             {onToggleIgnoreField ? (
               <IconButton
@@ -125,19 +132,17 @@ export function BoardConfigChangeNoticeModal() {
 
 const EMPTY_DIFFS: BoardConfigChangeDiff[] = []
 const EMPTY_FIELDS: string[] = []
-const styles = StyleSheet.create({
-  intro: { color: theme.neutral.textSecondary, marginBottom: 12 },
+const useStyles = createThemedStyles((t) => ({
+  intro: { marginBottom: 12 },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
     paddingVertical: 9,
     borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: t.neutral.border,
   },
-  rowText: { flex: 1 },
+  rowText: { flex: 1, gap: 3 },
   rowTextIgnored: { opacity: 0.55 },
-  label: { color: theme.neutral.textPrimary, fontWeight: '700' },
-  change: { color: theme.neutral.textSecondary, marginTop: 3 },
-  ignoredNote: { color: theme.neutral.textMuted, fontSize: 12, marginTop: 3 },
   error: { marginTop: 8 },
-})
+}))

@@ -10,7 +10,6 @@ import {
   deriveGpsStatusBadge,
   GPS_STALE_FIX_TIMEOUT_MS,
 } from '@/modules/location/lib/gpsStatusBadge'
-import { theme } from '@/constants/theme'
 
 const NOW = 1_700_000_000_000
 const PHASES: GpsPhase[] = ['idle', 'starting', 'active', 'error']
@@ -63,7 +62,9 @@ export function GpsStatusPillShowcase() {
         {badge ? (
           <GpsStatusPill badge={badge} onPress={() => {}} />
         ) : (
-          <Text style={styles.healthy}>Healthy GPS, no badge</Text>
+          <Text variant="caption" tone="muted">
+            Healthy GPS, no badge
+          </Text>
         )}
       </View>
     </ShowcaseCard>
@@ -75,10 +76,5 @@ const styles = StyleSheet.create({
     height: 60,
     justifyContent: 'center',
     alignItems: 'center',
-  },
-  healthy: {
-    fontFamily: theme.font('500'),
-    fontSize: 11,
-    color: theme.neutral.textMuted,
   },
 })

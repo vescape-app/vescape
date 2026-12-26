@@ -231,7 +231,13 @@ export function SingleGauge({
     <View style={[styles.singleWrap, containerStyle]}>
       {label || headerRight ? (
         <View style={styles.singleHeader}>
-          {label ? <Text style={styles.singleLabel}>{label}</Text> : <View />}
+          {label ? (
+            <Text variant="caption" weight="600" tone="secondary" style={styles.singleLabel}>
+              {label}
+            </Text>
+          ) : (
+            <View />
+          )}
           {headerRight}
         </View>
       ) : null}
@@ -277,9 +283,6 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   singleLabel: {
-    color: theme.neutral.textSecondary,
-    fontSize: 11,
-    fontWeight: '600',
     letterSpacing: 0.5,
     textTransform: 'uppercase',
   },

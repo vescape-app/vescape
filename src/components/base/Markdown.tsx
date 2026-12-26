@@ -1,13 +1,6 @@
 import { Image, type ImageLoadEventData } from 'expo-image'
 import { Fragment, useMemo, useState } from 'react'
-import {
-  ScrollView,
-  StyleSheet,
-  View,
-  type StyleProp,
-  type TextStyle,
-  type ViewStyle,
-} from 'react-native'
+import { ScrollView, View, type StyleProp, type TextStyle, type ViewStyle } from 'react-native'
 
 import { Text } from '@/components/base/Text'
 import {
@@ -17,8 +10,8 @@ import {
   type MarkdownBlock,
   type MarkdownInline,
 } from '@/components/base/markdownTree'
-import { theme } from '@/constants/theme'
 import { openExternalUrl } from '@/components/base/openExternalUrl'
+import { createThemedStyles } from '@/hooks/createThemedStyles'
 
 interface MarkdownProps {
   children: string
@@ -36,6 +29,7 @@ const openLink = (href: string) => {
 }
 
 export function Markdown({ children, style, align, onLinkPress = openLink }: MarkdownProps) {
+  const styles = useStyles()
   const blocks = useMemo(() => parseMarkdown(children), [children])
 
   return (
@@ -54,6 +48,7 @@ interface BlockProps {
 }
 
 function Block({ block, align, onLinkPress }: BlockProps) {
+  const styles = useStyles()
   switch (block.type) {
     case 'paragraph':
       return (
@@ -62,8 +57,13 @@ function Block({ block, align, onLinkPress }: BlockProps) {
             run.kind === 'image' ? (
               <MarkdownImage key={`${run.src}:${index}`} src={run.src} alt={run.alt} />
             ) : (
-              <Text key={index} style={[styles.paragraph, alignStyle(align ?? null)]}>
-                {inlineNodes(run.nodes, onLinkPress)}
+              <Text
+                key={index}
+                variant="body"
+                tone="secondary"
+                style={[styles.paragraph, alignStyle(align ?? null)]}
+              >
+                <InlineNodes nodes={run.nodes} onLinkPress={onLinkPress} />
               </Text>
             ),
           )}
@@ -72,8 +72,8 @@ function Block({ block, align, onLinkPress }: BlockProps) {
 
     case 'heading':
       return (
-        <Text style={[styles.heading, headingStyles[block.level], alignStyle(align ?? null)]}>
-          {inlineNodes(block.children, onLinkPress)}
+        <Text weight="700" style={[headingStyles[block.level], alignStyle(align ?? null)]}>
+          <InlineNodes nodes={block.children} onLinkPress={onLinkPress} />
         </Text>
       )
 
@@ -82,7 +82,7 @@ function Block({ block, align, onLinkPress }: BlockProps) {
         <View style={styles.list}>
           {block.items.map((item, index) => (
             <View key={index} style={styles.listItem}>
-              <Text style={styles.listMarker}>
+              <Text variant="body" tone="muted" style={styles.listMarker}>
                 {block.ordered ? `${block.start + index}.` : '•'}
               </Text>
               <View style={styles.listBody}>
@@ -107,9 +107,15 @@ function Block({ block, align, onLinkPress }: BlockProps) {
     case 'code':
       return (
         <View style={styles.codeBlock}>
-          {block.language ? <Text style={styles.codeLanguage}>{block.language}</Text> : null}
+          {block.language ? (
+            <Text variant="micro" tone="muted" style={styles.codeLanguage}>
+              {block.language}
+            </Text>
+          ) : null}
           <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-            <Text style={styles.codeBlockText}>{block.value}</Text>
+            <Text variant="note" style={styles.codeBlockText}>
+              {block.value}
+            </Text>
           </ScrollView>
         </View>
       )
@@ -129,6 +135,7 @@ function Table({
   block: Extract<MarkdownBlock, { type: 'table' }>
   onLinkPress: (href: string) => void
 }) {
+  const styles = useStyles()
   return (
     <ScrollView horizontal showsHorizontalScrollIndicator={false}>
       <View style={styles.table}>
@@ -136,8 +143,8 @@ function Table({
           <View style={[styles.tableRow, styles.tableHeaderRow]}>
             {block.header.map((cell, index) => (
               <View key={index} style={styles.tableCell}>
-                <Text style={[styles.tableHeaderText, alignStyle(block.align[index])]}>
-                  {inlineNodes(cell, onLinkPress)}
+                <Text variant="hint" weight="700" style={alignStyle(block.align[index])}>
+                  <InlineNodes nodes={cell} onLinkPress={onLinkPress} />
                 </Text>
               </View>
             ))}
@@ -147,8 +154,8 @@ function Table({
           <View key={rowIndex} style={styles.tableRow}>
             {row.map((cell, index) => (
               <View key={index} style={styles.tableCell}>
-                <Text style={[styles.tableCellText, alignStyle(block.align[index])]}>
-                  {inlineNodes(cell, onLinkPress)}
+                <Text variant="detail" tone="secondary" style={alignStyle(block.align[index])}>
+                  <InlineNodes nodes={cell} onLinkPress={onLinkPress} />
                 </Text>
               </View>
             ))}
@@ -160,10 +167,16 @@ function Table({
 }
 
 function MarkdownImage({ src, alt }: { src: string; alt: string }) {
+  const styles = useStyles()
   const [ratio, setRatio] = useState<number | null>(null)
   const [failed, setFailed] = useState(false)
 
-  if (failed) return <Text style={styles.imageFallback}>{alt || 'Image unavailable'}</Text>
+  if (failed)
+    return (
+      <Text variant="detail" tone="muted" style={styles.imageFallback}>
+        {alt || 'Image unavailable'}
+      </Text>
+    )
 
   const onLoad = ({ source }: ImageLoadEventData) => {
     if (source.width > 0 && source.height > 0) setRatio(source.width / source.height)
@@ -182,32 +195,39 @@ function MarkdownImage({ src, alt }: { src: string; alt: string }) {
   )
 }
 
-function inlineNodes(nodes: MarkdownInline[], onLinkPress: (href: string) => void) {
+function InlineNodes({
+  nodes,
+  onLinkPress,
+}: {
+  nodes: MarkdownInline[]
+  onLinkPress: (href: string) => void
+}) {
+  const styles = useStyles()
   return nodes.map((node, index) => {
     switch (node.type) {
       case 'text':
         return <Fragment key={index}>{node.value}</Fragment>
       case 'strong':
         return (
-          <Text key={index} style={styles.strong}>
-            {inlineNodes(node.children, onLinkPress)}
+          <Text key={index} weight="700">
+            <InlineNodes nodes={node.children} onLinkPress={onLinkPress} />
           </Text>
         )
       case 'em':
         return (
           <Text key={index} style={styles.em}>
-            {inlineNodes(node.children, onLinkPress)}
+            <InlineNodes nodes={node.children} onLinkPress={onLinkPress} />
           </Text>
         )
       case 'strike':
         return (
-          <Text key={index} style={styles.strike}>
-            {inlineNodes(node.children, onLinkPress)}
+          <Text key={index} tone="muted" style={styles.strike}>
+            <InlineNodes nodes={node.children} onLinkPress={onLinkPress} />
           </Text>
         )
       case 'code':
         return (
-          <Text key={index} style={styles.codeInline}>
+          <Text key={index} variant="detail" tone="cyan" style={styles.codeInline}>
             {node.value}
           </Text>
         )
@@ -215,11 +235,12 @@ function inlineNodes(nodes: MarkdownInline[], onLinkPress: (href: string) => voi
         return (
           <Text
             key={index}
+            tone="sky"
             style={styles.link}
             accessibilityRole="link"
             onPress={() => onLinkPress(node.href)}
           >
-            {inlineNodes(node.children, onLinkPress)}
+            <InlineNodes nodes={node.children} onLinkPress={onLinkPress} />
           </Text>
         )
       case 'image':
@@ -241,65 +262,31 @@ const headingStyles: Record<number, TextStyle> = {
   6: { fontSize: 12, lineHeight: 18 },
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((t) => ({
   root: {
     gap: 12,
   },
   paragraphGroup: {
     gap: 8,
   },
-  paragraph: {
-    fontSize: 14,
-    fontWeight: '500',
-    lineHeight: 21,
-    color: theme.neutral.textSecondary,
-  },
-  heading: {
-    fontWeight: '700',
-    color: theme.neutral.textPrimary,
-  },
-  strong: {
-    fontWeight: '700',
-    color: theme.neutral.textPrimary,
-  },
+  paragraph: { lineHeight: 21 },
   em: {
     fontStyle: 'italic',
   },
-  strike: {
-    textDecorationLine: 'line-through',
-    color: theme.neutral.textMuted,
-  },
-  link: {
-    color: theme.palette.sky.color,
-    textDecorationLine: 'underline',
-  },
-  codeInline: {
-    fontFamily: 'monospace',
-    fontSize: 13,
-    color: theme.palette.cyan.text,
-    backgroundColor: theme.neutral.surfaceDeep,
-  },
+  strike: { textDecorationLine: 'line-through' },
+  link: { textDecorationLine: 'underline' },
+  codeInline: { fontFamily: 'monospace', backgroundColor: t.neutral.surfaceDeep },
   codeBlock: {
-    backgroundColor: theme.neutral.surfaceDeep,
+    backgroundColor: t.neutral.surfaceDeep,
     borderWidth: 1,
-    borderColor: theme.neutral.border,
+    borderColor: t.neutral.border,
     borderRadius: 8,
     paddingHorizontal: 12,
     paddingVertical: 10,
     gap: 6,
   },
-  codeLanguage: {
-    fontFamily: 'monospace',
-    fontSize: 10,
-    color: theme.neutral.textMuted,
-    textTransform: 'uppercase',
-  },
-  codeBlockText: {
-    fontFamily: 'monospace',
-    fontSize: 12,
-    lineHeight: 18,
-    color: theme.neutral.textPrimary,
-  },
+  codeLanguage: { fontFamily: 'monospace', textTransform: 'uppercase' },
+  codeBlockText: { fontFamily: 'monospace' },
   list: {
     gap: 6,
   },
@@ -307,13 +294,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: 8,
   },
-  listMarker: {
-    minWidth: 18,
-    textAlign: 'right',
-    fontSize: 14,
-    lineHeight: 21,
-    color: theme.neutral.textMuted,
-  },
+  listMarker: { minWidth: 18, textAlign: 'right', lineHeight: 21 },
   listBody: {
     flex: 1,
     gap: 6,
@@ -321,27 +302,27 @@ const styles = StyleSheet.create({
   quote: {
     paddingLeft: 12,
     borderLeftWidth: 2,
-    borderLeftColor: theme.palette.sky.border,
+    borderLeftColor: t.palette.sky.border,
     gap: 8,
   },
   rule: {
     height: 1,
-    backgroundColor: theme.neutral.border,
+    backgroundColor: t.neutral.border,
   },
   table: {
     borderWidth: 1,
-    borderColor: theme.neutral.border,
+    borderColor: t.neutral.border,
     borderRadius: 8,
     overflow: 'hidden',
   },
   tableRow: {
     flexDirection: 'row',
     borderTopWidth: 1,
-    borderTopColor: theme.neutral.border,
+    borderTopColor: t.neutral.border,
   },
   tableHeaderRow: {
     borderTopWidth: 0,
-    backgroundColor: theme.neutral.surfaceDeep,
+    backgroundColor: t.neutral.surfaceDeep,
   },
   tableCell: {
     width: CELL_WIDTH,
@@ -349,24 +330,10 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 8,
   },
-  tableHeaderText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: theme.neutral.textPrimary,
-  },
-  tableCellText: {
-    fontSize: 13,
-    fontWeight: '500',
-    color: theme.neutral.textSecondary,
-  },
   image: {
     width: '100%',
     borderRadius: 8,
-    backgroundColor: theme.neutral.surfaceDeep,
+    backgroundColor: t.neutral.surfaceDeep,
   },
-  imageFallback: {
-    fontSize: 13,
-    fontStyle: 'italic',
-    color: theme.neutral.textMuted,
-  },
-})
+  imageFallback: { fontStyle: 'italic' },
+}))

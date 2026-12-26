@@ -6,6 +6,7 @@ import { StyleSheet } from 'react-native'
 import type { MapPointCategory } from 'vescape-core'
 
 import { IconButton } from '@/components/base/IconButton'
+import { theme } from '@/constants/theme'
 import { useResolvedAccentColors } from '@/hooks/useTheme'
 import { useSelectedBoardRailColor } from '@/modules/ride-together/lib/selectedBoardRailColor'
 import { savedPlaceSelection, type MapSelection } from '@/modules/map/lib/mapSelection'
@@ -21,7 +22,6 @@ import { placeEditorHref, routes } from '@/navigation/routes'
 import { CenterPlacementPointer } from '@/screens/main/map/CenterPlacementPointer'
 import type { AccountGateReason } from '@/screens/main/map/accountGate'
 import { MapSearch } from '@/screens/main/map/MapSearch'
-import { navigationActionColors } from '@/screens/main/map/navigationActionColors'
 import type { MapModeOverlayProps } from '@/screens/main/map/mapModeOverlayTypes'
 
 export interface FullMapControlsProps extends Pick<
@@ -278,11 +278,7 @@ export function FullMapControls({
           bottom={bottom}
           sheetBottom={sheetBottom}
           open={addMenuOpen}
-          navigationAction={navigationActionColors(
-            riderColor,
-            accents.green.solid,
-            accents.green.onSolid,
-          )}
+          navigationColor={riderColor ?? theme.palette.green.light}
           onToggle={toggleAddMenu}
           onSelectCategory={(category) => void handleSelectMapPoint(category)}
           onSavePlace={() => void handleSavePlace()}

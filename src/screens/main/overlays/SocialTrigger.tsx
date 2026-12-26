@@ -1,16 +1,17 @@
 import { useEffect, useState } from 'react'
 import { router } from 'expo-router'
-import { Pressable, StyleSheet, View } from 'react-native'
+import { StyleSheet, View } from 'react-native'
 import { BroadcastIcon, MegaphoneIcon, UsersThreeIcon } from 'phosphor-react-native'
 
 import { IconButton } from '@/components/base/IconButton'
+import { Touchable } from '@/components/base/Touchable'
 import {
   IconButtonExtension,
   IconButtonExtensionStat,
 } from '@/components/controls/IconButtonExtension'
 import { EdgeDrawer } from '@/components/overlays/EdgeDrawer'
 import { useOverlay } from '@/components/overlays/useOverlay'
-import { interaction, theme } from '@/constants/theme'
+import { theme } from '@/constants/theme'
 import { useResolvedNeutralColors } from '@/hooks/useTheme'
 import {
   RiderSignalPicker,
@@ -65,33 +66,31 @@ export function SocialTrigger() {
             showRequests || signalsSupported ? (
               <>
                 {signalsSupported ? (
-                  <Pressable
+                  <Touchable
                     testID="rider-signal-trigger"
                     accessibilityLabel="Rider signal"
                     onPress={() => signalDrawer.open()}
                     hitSlop={8}
-                    style={({ pressed }) => pressed && styles.pressed}
                   >
                     <OwnSignalIcon
                       size={20}
                       color={ownSignal?.accent ?? neutral.textPrimary}
                       weight="bold"
                     />
-                  </Pressable>
+                  </Touchable>
                 ) : null}
                 {showRequests ? (
-                  <Pressable
+                  <Touchable
                     testID="social-friend-requests"
                     accessibilityLabel={requestLabel}
                     onPress={openSocial}
                     hitSlop={8}
-                    style={({ pressed }) => pressed && styles.pressed}
                   >
                     <IconButtonExtensionStat
                       value={String(incomingRequests)}
                       color={requestColor}
                     />
-                  </Pressable>
+                  </Touchable>
                 ) : null}
               </>
             ) : null
@@ -139,7 +138,6 @@ export function SocialTrigger() {
 }
 
 const styles = StyleSheet.create({
-  pressed: { opacity: interaction.pressedOpacity },
   trigger: {
     position: 'absolute',
     top: 0,

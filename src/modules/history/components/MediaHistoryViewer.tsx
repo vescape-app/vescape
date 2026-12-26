@@ -14,7 +14,8 @@ import { telemetry } from '@/modules/board/constants/telemetry'
 import { telemetryIcons } from '@/modules/board/constants/telemetryIcons'
 import { dutyPercent } from '@/helpers/format'
 import { findVideoTelemetrySample, type MediaAssetInput } from '@/modules/history/lib/mediaHistory'
-import { theme, type ThemeColor } from '@/constants/theme'
+import type { ThemeColor } from '@/constants/theme'
+import { createThemedStyles } from '@/hooks/createThemedStyles'
 
 function VideoAsset({
   asset,
@@ -27,6 +28,7 @@ function VideoAsset({
   markers: HistoryMarker[]
   top: number
 }) {
+  const styles = useStyles()
   const { formatSpeedWithUnit } = useFormat()
   const [playbackSeconds, setPlaybackSeconds] = useState(0)
   const [unavailable, setUnavailable] = useState(false)
@@ -49,7 +51,11 @@ function VideoAsset({
         surfaceType="textureView"
         style={styles.media}
       />
-      {unavailable ? <Text style={styles.mediaUnavailable}>Video unavailable</Text> : null}
+      {unavailable ? (
+        <Text variant="detail" tone="error" weight="800" style={styles.mediaUnavailable}>
+          Video unavailable
+        </Text>
+      ) : null}
       {sample ? (
         <View style={[styles.telemetryRow, { top }]}>
           <VideoTelemetryStat
@@ -87,18 +93,24 @@ function VideoTelemetryStat({
   icon: Icon
   accent: ThemeColor
 }) {
+  const styles = useStyles()
   return (
     <View style={styles.telemetryStat}>
-      <Text style={styles.telemetryLabel}>{label}</Text>
+      <Text variant="micro" tone="muted" weight="700">
+        {label}
+      </Text>
       <View style={styles.telemetryValueRow}>
         <IconComponent size={18} color={accent} weight="duotone" />
-        <Text style={styles.telemetryValue}>{value}</Text>
+        <Text variant="body" weight="800" style={styles.telemetryValue}>
+          {value}
+        </Text>
       </View>
     </View>
   )
 }
 
 function PhotoAsset({ asset }: { asset: MediaAssetInput }) {
+  const styles = useStyles()
   const [unavailable, setUnavailable] = useState(false)
   return (
     <>
@@ -108,7 +120,11 @@ function PhotoAsset({ asset }: { asset: MediaAssetInput }) {
         style={styles.media}
         onError={() => setUnavailable(true)}
       />
-      {unavailable ? <Text style={styles.mediaUnavailable}>Photo unavailable</Text> : null}
+      {unavailable ? (
+        <Text variant="detail" tone="error" weight="800" style={styles.mediaUnavailable}>
+          Photo unavailable
+        </Text>
+      ) : null}
     </>
   )
 }
@@ -126,6 +142,7 @@ export function MediaHistoryViewer({
   markers: HistoryMarker[]
   onClose: () => void
 }) {
+  const styles = useStyles()
   const insets = useSafeAreaInsets()
   const orderedAssets = useMemo(() => {
     const time = (asset: MediaAssetInput) =>
@@ -171,7 +188,11 @@ export function MediaHistoryViewer({
               disabled={index === orderedAssets.length - 1}
               style={styles.next}
             />
-            <Text style={[styles.position, { bottom: Math.max(insets.bottom, 12) }]}>
+            <Text
+              variant="hint"
+              weight="800"
+              style={[styles.position, { bottom: Math.max(insets.bottom, 12) }]}
+            >
               {index + 1} / {orderedAssets.length}
             </Text>
           </>
@@ -181,12 +202,12 @@ export function MediaHistoryViewer({
   )
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((t) => ({
   container: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: theme.neutral.surfaceDeep,
+    backgroundColor: t.neutral.surfaceDeep,
   },
   media: {
     ...StyleSheet.absoluteFill,
@@ -205,13 +226,7 @@ const styles = StyleSheet.create({
     right: 10,
     top: '50%',
   },
-  position: {
-    position: 'absolute',
-    color: theme.neutral.textPrimary,
-    fontSize: 12,
-    fontWeight: '800',
-    fontVariant: ['tabular-nums'],
-  },
+  position: { position: 'absolute', fontVariant: ['tabular-nums'] },
   telemetryRow: {
     position: 'absolute',
     left: 10,
@@ -230,32 +245,19 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     borderRadius: 14,
     borderWidth: 1,
-    borderColor: theme.alpha(theme.neutral.textSecondary, 0.3),
-    backgroundColor: theme.alpha(theme.neutral.surfaceDeep, 0.6),
-  },
-  telemetryLabel: {
-    color: theme.neutral.textMuted,
-    fontSize: 9,
-    fontWeight: '700',
+    borderColor: t.alpha(t.neutral.textSecondary, 0.3),
+    backgroundColor: t.alpha(t.neutral.surfaceDeep, 0.6),
   },
   telemetryValueRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
   },
-  telemetryValue: {
-    color: theme.neutral.textPrimary,
-    fontSize: 14,
-    fontWeight: '800',
-    fontVariant: ['tabular-nums'],
-  },
+  telemetryValue: { fontVariant: ['tabular-nums'] },
   mediaUnavailable: {
-    color: theme.status.error.text,
-    fontSize: 13,
-    fontWeight: '800',
-    backgroundColor: theme.alpha(theme.neutral.surfaceDeep, 0.85),
+    backgroundColor: t.alpha(t.neutral.surfaceDeep, 0.85),
     borderRadius: 12,
     paddingHorizontal: 12,
     paddingVertical: 8,
   },
-})
+}))

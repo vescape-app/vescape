@@ -86,7 +86,11 @@ export function MapModeTabs({
           inactiveWidth={58}
           hint={
             weather ? (
-              <Text style={[styles.mapModeBadgeText, { color: weatherColor }]}>
+              <Text
+                variant="caption"
+                weight="800"
+                style={[styles.mapModeBadgeText, { color: weatherColor }]}
+              >
                 {Math.round(temperatureFromC(weather.temperatureC, temperatureUnit))}°
               </Text>
             ) : null
@@ -125,8 +129,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   mapModeBadgeText: {
-    fontSize: 11,
-    fontWeight: '800',
     fontVariant: ['tabular-nums'],
   },
 })

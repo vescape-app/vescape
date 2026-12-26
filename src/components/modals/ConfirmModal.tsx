@@ -4,7 +4,6 @@ import { InlineError } from '@/components/base/InlineError'
 import { Text } from '@/components/base/Text'
 import { DialogActions } from '@/components/modals/DialogActions'
 import { FadeCardModal } from '@/components/modals/FadeCardModal'
-import { theme } from '@/constants/theme'
 
 interface ConfirmModalProps {
   visible: boolean
@@ -54,7 +53,9 @@ export function ConfirmModal({
         />
       }
     >
-      <Text style={styles.message}>{message}</Text>
+      <Text variant="paragraph" tone="secondary">
+        {message}
+      </Text>
       <InlineError message={error} />
     </FadeCardModal>
   )
@@ -65,11 +66,5 @@ const styles = StyleSheet.create({
     maxWidth: 320,
     padding: 20,
     gap: 12,
-  },
-  message: {
-    color: theme.neutral.textSecondary,
-    fontSize: 13,
-    fontWeight: '500',
-    lineHeight: 18,
   },
 })

@@ -1,10 +1,10 @@
-import { Pressable, StyleSheet, View } from 'react-native'
+import { StyleSheet, View } from 'react-native'
 
 import { Text } from '@/components/base/Text'
 import { theme } from '@/constants/theme'
-import { useResolvedColor, useResolvedNeutralColors } from '@/hooks/useTheme'
 import { BoardModelPreview } from '@/modules/board/components/BoardModelPreview'
 import { BrandPills } from '@/modules/board/components/BrandPills'
+import { SelectTile } from '@/modules/board/components/SelectTile'
 import { BOARD_HUE } from '@/modules/board/constants/boardHue'
 import {
   CUSTOM_RAIL_BRANDS,
@@ -68,21 +68,13 @@ function RailTile({
   selected: boolean
   onPress: () => void
 }) {
-  const neutral = useResolvedNeutralColors()
-  const accent = useResolvedColor(BOARD_HUE.color)
   return (
-    <Pressable
+    <SelectTile
+      accent={BOARD_HUE.color}
+      selected={selected}
       onPress={onPress}
-      accessibilityRole="radio"
       accessibilityLabel={option.name}
-      accessibilityState={{ selected }}
-      style={({ pressed }) => [
-        styles.tile,
-        {
-          borderColor: selected ? accent : neutral.border,
-          backgroundColor: pressed ? neutral.surface : neutral.surfaceDeep,
-        },
-      ]}
+      style={styles.tile}
     >
       <View style={styles.drawing}>
         <BoardModelPreview
@@ -92,10 +84,15 @@ function RailTile({
           simple
         />
       </View>
-      <Text style={[styles.name, selected && { color: accent }]} numberOfLines={1}>
+      <Text
+        variant="body"
+        weight="700"
+        style={selected && { color: BOARD_HUE.color }}
+        numberOfLines={1}
+      >
         {option.name}
       </Text>
-    </Pressable>
+    </SelectTile>
   )
 }
 
@@ -115,9 +112,6 @@ const styles = StyleSheet.create({
     gap: 2,
     paddingHorizontal: 8,
     paddingVertical: 12,
-    borderWidth: 1,
-    borderRadius: 12,
   },
   drawing: { height: 54, justifyContent: 'center', overflow: 'hidden' },
-  name: { color: theme.neutral.textPrimary, fontSize: 14, fontWeight: '700' },
 })

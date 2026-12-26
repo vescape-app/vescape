@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { StyleSheet, View } from 'react-native'
+import { View } from 'react-native'
 
 import { Page } from '@/components/base/Page'
 import { Text } from '@/components/base/Text'
@@ -7,7 +7,7 @@ import { ShowcaseCard } from '@/components/dev/ShowcaseCard'
 import { ChipRow } from '@/components/dev/ShowcaseControls'
 import { IconHero } from '@/components/settings/IconHero'
 import { SettingsSectionTitle } from '@/components/settings/SettingsSectionTitle'
-import { theme } from '@/constants/theme'
+import { createThemedStyles } from '@/hooks/createThemedStyles'
 import { SyncDeleteForm } from '@/modules/profile/components/SyncDeleteForm'
 import { SyncStatusPanel } from '@/modules/profile/components/SyncStatusPanel'
 import { syncStatusSamples } from '@/modules/profile/lib/syncStatusSamples'
@@ -15,6 +15,7 @@ import type { SyncProblemAction } from '@/modules/profile/lib/syncRoute'
 import { SHOWCASE_ICONS } from '@/screens/showcase/showcaseIcons'
 
 export default function SyncShowcase() {
+  const styles = useStyles()
   const [nowMs] = useState(Date.now)
   const samples = syncStatusSamples(nowMs)
   const [selected, setSelected] = useState(samples[0]?.name ?? '')
@@ -61,7 +62,7 @@ export default function SyncShowcase() {
       <SettingsSectionTitle>{`All ${samples.length} states`}</SettingsSectionTitle>
       {samples.map((sample) => (
         <View key={sample.name} style={styles.sample}>
-          <Text style={styles.caption}>{sample.name}</Text>
+          <Text variant="section">{sample.name}</Text>
           <SyncStatusPanel
             signedIn={sample.signedIn}
             status={sample.status}
@@ -74,18 +75,11 @@ export default function SyncShowcase() {
   )
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((t) => ({
   sample: {
     gap: 8,
     paddingVertical: 12,
     borderTopWidth: 1,
-    borderTopColor: theme.neutral.border,
+    borderTopColor: t.neutral.border,
   },
-  caption: {
-    color: theme.neutral.textMuted,
-    fontSize: 12,
-    fontWeight: '700',
-    letterSpacing: 0.6,
-    textTransform: 'uppercase',
-  },
-})
+}))

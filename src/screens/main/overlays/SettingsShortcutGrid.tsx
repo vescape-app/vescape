@@ -1,10 +1,9 @@
 import { Fragment } from 'react'
-import { Pressable, StyleSheet, View } from 'react-native'
+import { StyleSheet, View } from 'react-native'
 import type { Href } from 'expo-router'
 import {
   BluetoothConnectedIcon,
   BookmarkSimpleIcon,
-  CaretRightIcon,
   EngineIcon,
   SpeakerHighIcon,
   SquaresFourIcon,
@@ -12,13 +11,12 @@ import {
   type Icon,
 } from 'phosphor-react-native'
 
+import { ListRow } from '@/components/base/ListRow'
 import { Text } from '@/components/base/Text'
-import {
-  useResolvedSecondaryWidgetPressed,
-  useResolvedSecondaryWidgetSurface,
-} from '@/components/widgets/widgetSurface'
+import { Touchable } from '@/components/base/Touchable'
+import { useResolvedSecondaryWidgetSurface } from '@/components/widgets/widgetSurface'
 import { theme, type ThemeColor } from '@/constants/theme'
-import { useResolvedNeutralColors } from '@/hooks/useTheme'
+import { createThemedStyles } from '@/hooks/createThemedStyles'
 import { AccessoryIcon } from '@/modules/accessories/constants/accessoryIcon'
 import { routes } from '@/navigation/routes'
 
@@ -77,64 +75,56 @@ interface SettingsShortcutGridProps {
 }
 
 export function SettingsShortcutGrid({ onSelect }: SettingsShortcutGridProps) {
-  const neutral = useResolvedNeutralColors()
+  const styles = useStyles()
   const secondarySurface = useResolvedSecondaryWidgetSurface()
-  const pressedSurface = useResolvedSecondaryWidgetPressed()
 
   return (
     <View style={[styles.card, secondarySurface]}>
       {SHORTCUT_ROWS.map((row, rowIndex) => (
         <Fragment key={rowIndex}>
-          {rowIndex > 0 ? (
-            <View style={[styles.rowDivider, { backgroundColor: neutral.border }]} />
-          ) : null}
+          {rowIndex > 0 ? <View style={styles.rowDivider} /> : null}
           <View style={styles.row}>
             {row.map((shortcut, colIndex) => {
               const ShortcutIcon = shortcut.icon
               return (
                 <Fragment key={shortcut.label}>
-                  {colIndex > 0 ? (
-                    <View style={[styles.colDivider, { backgroundColor: neutral.border }]} />
-                  ) : null}
-                  <Pressable
-                    style={({ pressed }) => [styles.cell, pressed && pressedSurface]}
+                  {colIndex > 0 ? <View style={styles.colDivider} /> : null}
+                  <Touchable
+                    feedback="row"
+                    style={styles.cell}
                     onPress={() => onSelect(shortcut.route)}
-                    accessibilityRole="button"
                     accessibilityLabel={shortcut.label}
                   >
                     <ShortcutIcon size={22} color={shortcut.accent} weight="duotone" />
                     <Text
-                      style={styles.cellLabel}
+                      variant="hint"
+                      weight="700"
                       numberOfLines={1}
                       adjustsFontSizeToFit
                       minimumFontScale={0.85}
                     >
                       {shortcut.label}
                     </Text>
-                  </Pressable>
+                  </Touchable>
                 </Fragment>
               )
             })}
           </View>
         </Fragment>
       ))}
-      <View style={[styles.rowDivider, { backgroundColor: neutral.border }]} />
-      <Pressable
+      <View style={styles.rowDivider} />
+      <ListRow
+        density="compact"
         testID="settings-all"
-        style={({ pressed }) => [styles.footer, pressed && pressedSurface]}
+        icon={SquaresFourIcon}
+        label="All settings"
         onPress={() => onSelect(routes.settings)}
-        accessibilityRole="button"
-        accessibilityLabel="All settings"
-      >
-        <SquaresFourIcon size={20} color={neutral.textSecondary} weight="duotone" />
-        <Text style={styles.footerLabel}>All settings</Text>
-        <CaretRightIcon size={16} color={neutral.textMuted} weight="bold" />
-      </Pressable>
+      />
     </View>
   )
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((t) => ({
   card: {
     overflow: 'hidden',
   },
@@ -151,29 +141,12 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     paddingHorizontal: 2,
   },
-  cellLabel: {
-    color: theme.neutral.textPrimary,
-    fontSize: 11.5,
-    fontWeight: '700',
-  },
   colDivider: {
     width: StyleSheet.hairlineWidth,
+    backgroundColor: t.neutral.border,
   },
   rowDivider: {
     height: StyleSheet.hairlineWidth,
+    backgroundColor: t.neutral.border,
   },
-  footer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    minHeight: 48,
-    paddingLeft: 16,
-    paddingRight: 12,
-  },
-  footerLabel: {
-    flex: 1,
-    color: theme.neutral.textPrimary,
-    fontSize: 14,
-    fontWeight: '700',
-  },
-})
+}))

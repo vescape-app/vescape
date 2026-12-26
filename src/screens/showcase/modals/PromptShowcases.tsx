@@ -7,7 +7,6 @@ import { CommunityMessageModal } from '@/modules/release/components/CommunityMes
 import type { CommunityMessage, CommunityMessageType } from 'vescape-core'
 import { ShowcaseCard } from '@/components/dev/ShowcaseCard'
 import { ChipRow, OpenButton, ToggleRow } from '@/components/dev/ShowcaseControls'
-import { theme } from '@/constants/theme'
 
 const COMMUNITY_MESSAGE_BODY = [
   '## Weekend ride with friends',
@@ -63,7 +62,7 @@ export function CommunityMessageModalShowcase() {
         </>
       }
     >
-      <Text style={styles.previewHint}>
+      <Text variant="hint" tone="dim" style={styles.previewHint}>
         Info / warning / critical styling, with an optional server title and primary/secondary
         action
       </Text>
@@ -84,7 +83,9 @@ export function TextPromptModalShowcase() {
 
   return (
     <ShowcaseCard name="TextPromptModal" controls={<OpenButton onPress={() => setVisible(true)} />}>
-      <Text style={styles.previewHint}>Tap &quot;Open Modal&quot; below</Text>
+      <Text variant="hint" tone="dim" style={styles.previewHint}>
+        Tap &quot;Open Modal&quot; below
+      </Text>
       <TextPromptModal
         visible={visible}
         title="Rename board"
@@ -111,7 +112,9 @@ export function TextPromptModalClearableShowcase() {
       name="TextPromptModal (clearable)"
       controls={<OpenButton onPress={() => setVisible(true)} />}
     >
-      <Text style={styles.previewHint}>Tap &quot;Open Modal&quot; below</Text>
+      <Text variant="hint" tone="dim" style={styles.previewHint}>
+        Tap &quot;Open Modal&quot; below
+      </Text>
       <TextPromptModal
         visible={visible}
         title="Rename Favorite"
@@ -130,5 +133,5 @@ export function TextPromptModalClearableShowcase() {
 }
 
 const styles = StyleSheet.create({
-  previewHint: { color: theme.neutral.textDim, fontSize: 12, fontStyle: 'italic' },
+  previewHint: { fontStyle: 'italic' },
 })

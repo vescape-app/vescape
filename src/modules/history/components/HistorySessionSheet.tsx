@@ -177,10 +177,16 @@ export function HistorySessionSheet({
               onLongPress={() => (selectActive ? toggleSelect(ids) : startSelect(ids))}
             >
               <View style={styles.dateHeaderText}>
-                <Text accessibilityRole="header" style={styles.dateHeader}>
+                <Text accessibilityRole="header" variant="heading" style={styles.dateHeader}>
                   {dateHeader}
                 </Text>
-                <Text style={styles.dateHeaderDetails} numberOfLines={1}>
+                <Text
+                  variant="note"
+                  tone="secondary"
+                  weight="600"
+                  style={styles.dateHeaderDetails}
+                  numberOfLines={1}
+                >
                   {`${day.rides} ${day.rides === 1 ? 'ride' : 'rides'} · ${formatRideDetails(day.durationMs, day.distanceM)}`}
                 </Text>
               </View>
@@ -428,20 +434,8 @@ const styles = StyleSheet.create({
   dateHeaderText: {
     flex: 1,
   },
-  dateHeader: {
-    color: theme.neutral.textPrimary,
-    fontSize: 16,
-    lineHeight: 22,
-    includeFontPadding: false,
-    fontWeight: '700',
-  },
-  dateHeaderDetails: {
-    color: theme.neutral.textSecondary,
-    fontSize: 12,
-    lineHeight: 16,
-    includeFontPadding: false,
-    fontWeight: '600',
-  },
+  dateHeader: { lineHeight: 22, includeFontPadding: false },
+  dateHeaderDetails: { includeFontPadding: false, lineHeight: 16 },
   empty: {
     paddingVertical: 28,
   },

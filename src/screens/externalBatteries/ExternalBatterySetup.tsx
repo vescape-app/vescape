@@ -11,7 +11,6 @@ import { InlineError } from '@/components/base/InlineError'
 import { Text } from '@/components/base/Text'
 import { Input } from '@/components/forms/Input'
 import { SettingsSectionTitle } from '@/components/settings/SettingsSectionTitle'
-import { theme } from '@/constants/theme'
 import { ExternalBatteryLinkPrompt } from '@/modules/battery/components/ExternalBatteryLinkPrompt'
 import { ExternalBatteryReadings } from '@/modules/battery/components/ExternalBatteryReadings'
 import { externalBatteryErrorCopy } from '@/modules/battery/lib/externalBattery'
@@ -81,7 +80,7 @@ export function ExternalBatterySetup({
           />
           <SettingsSectionTitle>Board</SettingsSectionTitle>
           <BoardChoice boardId={boardId} disabled={busy} onChange={setBoardId} />
-          <Text style={styles.hint}>
+          <Text variant="note" tone="muted">
             A battery on a board connects whenever that board is connected. You can change this
             later.
           </Text>
@@ -102,5 +101,4 @@ export function ExternalBatterySetup({
 
 const styles = StyleSheet.create({
   container: { gap: 12 },
-  hint: { color: theme.neutral.textMuted, fontSize: 12, lineHeight: 17 },
 })

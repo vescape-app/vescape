@@ -1,17 +1,29 @@
-import { MapPinIcon, ThumbsDownIcon, ThumbsUpIcon, XIcon, type Icon } from 'phosphor-react-native'
-import { createElement, type ReactNode } from 'react'
-import { Pressable, StyleSheet, TextInput, View } from 'react-native'
-import { Keyframe } from 'react-native-reanimated'
+import {
+  MapPinIcon,
+  PathIcon,
+  ThumbsDownIcon,
+  ThumbsUpIcon,
+  TimerIcon,
+  type Icon,
+} from 'phosphor-react-native'
+import type { ReactNode } from 'react'
+import { StyleSheet, View } from 'react-native'
 import type { MapPoint } from 'vescape-core'
 
+import { Button } from '@/components/base/Button'
 import { Text } from '@/components/base/Text'
-import { GlassSurface } from '@/components/overlays/GlassSurface'
 import { theme, type ThemeColor } from '@/constants/theme'
+import { textVariants } from '@/constants/typography'
+import { fmtRideDuration } from '@/helpers/format'
 import { formatDate } from '@/helpers/time'
-import { useResolvedNeutralColors } from '@/hooks/useTheme'
 import { useUserPreferences } from '@/hooks/useUserPreferences'
 import { MapPointMediaPreview } from '@/modules/map-points/components/MapPointMediaPreview'
-import { mapSheetStyles } from '@/modules/map-points/components/mapSheetStyles'
+import {
+  MapSheet,
+  MapSheetIcon,
+  MapSheetInput,
+  MapSheetTitle,
+} from '@/modules/map-points/components/MapSheet'
 import {
   getMapPointKindIcon,
   getPlaceCategoryIcon,
@@ -26,121 +38,78 @@ import type { MapPointMediaAsset } from '@/modules/map-points/store/mapPointPhot
 import type { MapSelection } from '@/modules/map/lib/mapSelection'
 import { getPlaceIconMeta } from '@/modules/map/lib/placeIcons'
 
-export interface MapTargetSheetAction {
-  label: string
+export interface MapTargetSideAction {
   accessibilityLabel: string
-  color: ThemeColor
-  textColor: ThemeColor
-  borderColor: ThemeColor
-  bgColor: ThemeColor
-  Icon: Icon
+  accent?: ThemeColor
+  icon: Icon
   onPress: () => void
 }
 
-const MAP_TARGET_ENTERING = new Keyframe({
-  0: { opacity: 0, transform: [{ translateY: 16 }] },
-  100: { opacity: 1, transform: [{ translateY: 0 }] },
-}).duration(140)
+export interface MapTargetSheetAction extends MapTargetSideAction {
+  label: string
+  accent: ThemeColor
+}
 
 export function MapTargetSheetFrame({
   target,
   bottom,
   header,
-  fallbackColor = theme.map.target,
-  fallbackTextColor = theme.neutral.textPrimary,
+  fallbackColor,
   onDismiss,
   onFocusTarget,
-  animateEntrance = false,
+  animateEntrance,
   children,
 }: {
   target: MapSelection
   bottom: number
   header: ReactNode
   fallbackColor?: ThemeColor
-  fallbackTextColor?: ThemeColor
   onDismiss?: () => void
   onFocusTarget?: () => void
   animateEntrance?: boolean
   children: ReactNode
 }) {
-  const headerContent = (
-    <>
-      <MapTargetIdentityIcon
-        target={target}
-        fallbackColor={fallbackColor}
-        fallbackTextColor={fallbackTextColor}
-      />
-      <View style={mapSheetStyles.mapTargetTitleBlock}>{header}</View>
-    </>
-  )
-
   return (
-    <GlassSurface
-      entering={animateEntrance ? MAP_TARGET_ENTERING : undefined}
-      style={[styles.sheet, { bottom }]}
+    <MapSheet
+      bottom={bottom}
+      icon={<MapTargetIdentityIcon target={target} fallbackColor={fallbackColor} />}
+      header={header}
+      closeLabel="Close target"
+      onClose={onDismiss}
+      onFocusTarget={onFocusTarget}
+      animateEntrance={animateEntrance}
     >
-      <View style={styles.header}>
-        {onFocusTarget ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Center map on target"
-            onPress={onFocusTarget}
-            style={({ pressed }) => [styles.focusArea, pressed && styles.focusAreaPressed]}
-          >
-            {headerContent}
-          </Pressable>
-        ) : (
-          <View style={styles.focusArea}>{headerContent}</View>
-        )}
-        {onDismiss ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Close target"
-            onPress={onDismiss}
-            style={({ pressed }) => [styles.close, pressed && mapSheetStyles.mapTargetClosePressed]}
-          >
-            <XIcon size={20} color={theme.neutral.textSecondary} weight="bold" />
-          </Pressable>
-        ) : null}
-      </View>
       {children}
-    </GlassSurface>
+    </MapSheet>
   )
 }
 
 export function MapTargetIdentityIcon({
   target,
   fallbackColor = theme.map.target,
-  fallbackTextColor = theme.neutral.textPrimary,
 }: {
   target: MapSelection
   fallbackColor?: ThemeColor
-  fallbackTextColor?: ThemeColor
 }) {
-  const neutral = useResolvedNeutralColors()
-  const isMapPoint = target.type === 'mapPoint'
-  const savedPlaceMeta = target.type === 'savedPlace' ? getPlaceIconMeta(target.icon) : null
-  const color = isMapPoint
-    ? getMapPointKindColor(target.point.category)
-    : (savedPlaceMeta?.color ?? fallbackColor)
-  const textColor = isMapPoint
-    ? getMapPointKindTextColor(target.point.category)
-    : (savedPlaceMeta?.color ?? fallbackTextColor)
-  const IconComponent = isMapPoint
-    ? getMapPointKindIcon(target.point.category)
-    : target.type === 'place'
-      ? getPlaceCategoryIcon(target.category)
-      : (savedPlaceMeta?.icon ?? MapPinIcon)
-
+  if (target.type === 'mapPoint') {
+    const { category } = target.point
+    return (
+      <MapSheetIcon
+        icon={getMapPointKindIcon(category)}
+        color={getMapPointKindColor(category)}
+        iconColor={getMapPointKindTextColor(category)}
+      />
+    )
+  }
+  if (target.type === 'savedPlace') {
+    const { icon, color } = getPlaceIconMeta(target.icon)
+    return <MapSheetIcon icon={icon} color={color} />
+  }
   return (
-    <View
-      style={[
-        mapSheetStyles.mapTargetIcon,
-        { backgroundColor: neutral.surfaceDeep, borderColor: color },
-      ]}
-    >
-      {createElement(IconComponent, { size: 18, color: textColor, weight: 'duotone' })}
-    </View>
+    <MapSheetIcon
+      icon={target.type === 'place' ? getPlaceCategoryIcon(target.category) : MapPinIcon}
+      color={fallbackColor}
+    />
   )
 }
 
@@ -158,16 +127,13 @@ export function MapTargetReadHeader({
   onSignInForDetails?: () => void
 }) {
   const { dateFormat } = useUserPreferences()
+  const title = <MapSheetTitle>{getMapTargetDisplayTitle(target)}</MapSheetTitle>
   if (target.type === 'mapPoint') {
-    const title = getMapTargetDisplayTitle(target)
-    const created = formatDate(target.point.createdAt, dateFormat)
     return (
       <>
-        <Text style={mapSheetStyles.mapTargetTitle} numberOfLines={1}>
-          {title}
-        </Text>
-        <Text style={styles.metaText} numberOfLines={1}>
-          Vescape rider · {created}
+        {title}
+        <Text variant="caption" tone="secondary" weight="700" numberOfLines={1}>
+          Vescape rider · {formatDate(target.point.createdAt, dateFormat)}
         </Text>
       </>
     )
@@ -180,16 +146,17 @@ export function MapTargetReadHeader({
 
   return (
     <>
-      <Text style={mapSheetStyles.mapTargetTitle} numberOfLines={1}>
-        {target.title}
-      </Text>
-      <Text style={mapSheetStyles.mapTargetSubtitle} numberOfLines={2}>
+      {title}
+      <Text variant="note" tone="secondary" weight="700" numberOfLines={2}>
         {detail}
       </Text>
       {!target.subtitle && onSignInForDetails && (
-        <Pressable accessibilityRole="button" onPress={onSignInForDetails}>
-          <Text style={mapSheetStyles.mapTargetSubtitle}>Sign in to see more details</Text>
-        </Pressable>
+        <Button
+          variant="link"
+          label="Sign in to see more details"
+          onPress={onSignInForDetails}
+          style={styles.signIn}
+        />
       )}
     </>
   )
@@ -204,24 +171,12 @@ export function MapTargetEditHeader({
   name: string
   onChangeName: (name: string) => void
 }) {
-  const neutral = useResolvedNeutralColors()
-
   return (
-    <TextInput
-      allowFontScaling={false}
+    <MapSheetInput
       value={name}
       onChangeText={onChangeName}
       placeholder={getMapPointKindLabel(point.category)}
-      placeholderTextColor={neutral.textMuted}
-      style={[
-        styles.input,
-        styles.nameInput,
-        {
-          backgroundColor: theme.alpha(neutral.bg, 0.75),
-          borderColor: theme.alpha(neutral.textSecondary, 0.3),
-          color: neutral.textPrimary,
-        },
-      ]}
+      style={styles.nameInput}
       accessibilityLabel="Map feature name"
     />
   )
@@ -238,24 +193,49 @@ export function MapPointDetails({
   return (
     <>
       {description ? (
-        <View style={styles.descriptionBlock}>
-          <Text style={mapSheetStyles.mapTargetSubtitle}>{description}</Text>
-        </View>
+        <Text variant="note" tone="secondary" weight="700" style={styles.description}>
+          {description}
+        </Text>
       ) : null}
-      {MAP_POINT_MEDIA_ENABLED && media.length > 0 ? (
-        <View style={styles.mediaBox}>
-          <MapPointMediaPreview assets={media} />
-        </View>
-      ) : null}
+      {MAP_POINT_MEDIA_ENABLED && media.length > 0 ? <MapPointMediaPreview assets={media} /> : null}
       <View style={styles.voteCount}>
         {point.score < 0 ? (
           <ThumbsDownIcon size={14} color={theme.status.error.text} weight="fill" />
         ) : (
           <ThumbsUpIcon size={14} color={theme.palette.cyan.text} weight="fill" />
         )}
-        <Text style={styles.metaText}>{point.score}</Text>
+        <Text variant="caption" tone="secondary" weight="700">
+          {point.score}
+        </Text>
       </View>
     </>
+  )
+}
+
+export function MapPathFacts({
+  distance,
+  durationSeconds,
+  color = theme.neutral.textSecondary,
+}: {
+  distance: string
+  durationSeconds: number
+  color?: ThemeColor
+}) {
+  return (
+    <View style={styles.pathFacts}>
+      <PathIcon size={16} color={color} weight="bold" />
+      <Text variant="detail" weight="800" style={[styles.pathFact, { color }]}>
+        {distance}
+      </Text>
+      {durationSeconds > 0 ? (
+        <>
+          <TimerIcon size={16} color={color} weight="bold" />
+          <Text variant="detail" weight="800" style={[styles.pathFact, { color }]}>
+            {fmtRideDuration(durationSeconds)}
+          </Text>
+        </>
+      ) : null}
+    </View>
   )
 }
 
@@ -263,137 +243,40 @@ export function MapTargetActionRow({ children }: { children: ReactNode }) {
   return <View style={styles.actionRow}>{children}</View>
 }
 
-export function MapTargetPrimaryAction({
-  action,
-  compact = false,
-  iconOnly = false,
-}: {
-  action: MapTargetSheetAction
-  compact?: boolean
-  iconOnly?: boolean
-}) {
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={action.accessibilityLabel}
-      onPress={action.onPress}
-      style={({ pressed }) => [
-        styles.actionButton,
-        compact ? styles.actionButtonCompact : styles.actionButtonLead,
-        iconOnly && styles.actionButtonIconOnly,
-        { backgroundColor: action.bgColor, borderColor: action.borderColor },
-        pressed && mapSheetStyles.mapTargetNavigatePressed,
-      ]}
-    >
-      <action.Icon size={compact ? 18 : 18} color={action.color} weight="bold" />
-      {iconOnly ? null : (
-        <Text
-          style={[
-            mapSheetStyles.mapTargetNavigateText,
-            compact && styles.actionLabelCompact,
-            { color: action.textColor },
-          ]}
-        >
-          {action.label}
-        </Text>
-      )}
-    </Pressable>
-  )
+export function MapTargetPrimaryAction({ action }: { action: MapTargetSheetAction }) {
+  return <Button {...action} size="lg" style={styles.primaryAction} />
 }
 
 const styles = StyleSheet.create({
-  actionButton: {
-    minWidth: 0,
-    height: 46,
-    borderRadius: 23,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    backgroundColor: theme.palette.green.bg,
-    borderWidth: 1,
-    borderColor: theme.palette.green.border,
-  },
-  actionButtonLead: {
-    flex: 2,
-  },
-  actionButtonCompact: {
+  primaryAction: {
     flex: 1,
-    height: 42,
-    gap: 6,
-  },
-  actionButtonIconOnly: {
-    flex: 0,
-    width: 42,
-    height: 42,
-    borderRadius: 21,
-    gap: 0,
-  },
-  actionLabelCompact: {
-    fontSize: 12,
+    minWidth: 0,
+    paddingHorizontal: theme.space.sm,
   },
   actionRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
   },
-  close: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  descriptionBlock: {
+  description: {
     paddingRight: 36,
   },
-  focusArea: {
-    flex: 1,
-    minWidth: 0,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    borderRadius: 18,
-  },
-  focusAreaPressed: {
-    opacity: 0.65,
-  },
-  header: {
-    minHeight: 46,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-  },
-  input: {
-    minHeight: 42,
-    borderRadius: 12,
-    borderWidth: 1,
-    paddingHorizontal: 12,
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  mediaBox: {
-    gap: 12,
-  },
-  metaText: {
-    color: theme.neutral.textSecondary,
-    fontSize: 11,
-    fontWeight: '700',
-  },
   nameInput: {
+    ...textVariants.label,
+    fontWeight: '900',
     minHeight: 38,
     paddingHorizontal: 10,
-    fontSize: 15,
-    fontWeight: '900',
   },
-  sheet: {
-    position: 'absolute',
-    left: 12,
-    right: 12,
-    zIndex: 45,
-    gap: 12,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
+  pathFact: {
+    fontVariant: ['tabular-nums'],
+  },
+  pathFacts: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  signIn: {
+    alignSelf: 'flex-start',
   },
   voteCount: {
     flexDirection: 'row',
@@ -401,5 +284,3 @@ const styles = StyleSheet.create({
     gap: 5,
   },
 })
-
-export const mapTargetSheetChromeStyles = styles

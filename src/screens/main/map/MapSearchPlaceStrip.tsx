@@ -1,10 +1,11 @@
 import { GearSixIcon, ShieldCheckIcon, type Icon } from 'phosphor-react-native'
 import { useEffect, useMemo, useRef } from 'react'
-import { Pressable, ScrollView, StyleSheet } from 'react-native'
+import { ScrollView } from 'react-native'
 
 import { Text } from '@/components/base/Text'
+import { Touchable } from '@/components/base/Touchable'
 import { theme, type ThemeColor } from '@/constants/theme'
-import { useResolvedNeutralColors } from '@/hooks/useTheme'
+import { createThemedStyles } from '@/hooks/createThemedStyles'
 import { buildPlaceChipStrip } from '@/modules/map/lib/placeChips'
 import { getPlaceIconMeta } from '@/modules/map/lib/placeIcons'
 import { usePlaceStore, type Place } from '@/modules/map/store/placeStore'
@@ -24,29 +25,21 @@ function PlaceChipButton({
   privacyActive?: boolean
   onPress: () => void
 }) {
-  const neutral = useResolvedNeutralColors()
+  const styles = useStyles()
   return (
-    <Pressable
-      accessibilityRole="button"
+    <Touchable
       accessibilityLabel={accessibilityLabel ?? label}
       onPress={onPress}
-      style={({ pressed }) => [
-        styles.chip,
-        {
-          backgroundColor: theme.alpha(neutral.surfaceDeep, 0.85),
-          borderColor: theme.alpha(neutral.textSecondary, 0.3),
-        },
-        pressed && styles.pressed,
-      ]}
+      style={styles.chip}
     >
       <IconComponent size={14} color={iconColor} weight="duotone" />
-      <Text style={[styles.label, { color: neutral.textPrimary }]} numberOfLines={1}>
+      <Text variant="detail" weight="700" numberOfLines={1}>
         {label}
       </Text>
       {privacyActive ? (
         <ShieldCheckIcon size={13} color={theme.palette.green.color} weight="duotone" />
       ) : null}
-    </Pressable>
+    </Touchable>
   )
 }
 
@@ -59,7 +52,7 @@ export function MapSearchPlaceStrip({
   onSelectPlace: (place: Place) => void
   onManagePlaces: () => void
 }) {
-  const neutral = useResolvedNeutralColors()
+  const styles = useStyles()
   const scrollRef = useRef<ScrollView>(null)
   const places = usePlaceStore((s) => s.places)
   const loaded = usePlaceStore((s) => s.loaded)
@@ -103,7 +96,7 @@ export function MapSearchPlaceStrip({
       {strip.showManage ? (
         <PlaceChipButton
           icon={GearSixIcon}
-          iconColor={neutral.textSecondary}
+          iconColor={theme.neutral.textSecondary}
           label="Manage"
           accessibilityLabel="Manage places"
           onPress={onManagePlaces}
@@ -113,7 +106,7 @@ export function MapSearchPlaceStrip({
   )
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((t) => ({
   row: {
     gap: 8,
     paddingHorizontal: 2,
@@ -122,17 +115,12 @@ const styles = StyleSheet.create({
     height: 36,
     borderRadius: 18,
     borderWidth: 1,
+    borderColor: t.alpha(t.neutral.textSecondary, 0.3),
+    backgroundColor: t.alpha(t.neutral.surfaceDeep, 0.85),
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
     paddingLeft: 10,
     paddingRight: 12,
   },
-  label: {
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  pressed: {
-    opacity: 0.55,
-  },
-})
+}))

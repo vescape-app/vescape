@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Pressable, StyleSheet, View } from 'react-native'
+import { StyleSheet, View } from 'react-native'
 import Constants from 'expo-constants'
 import { router, type Href } from 'expo-router'
 import {
@@ -17,6 +17,7 @@ import { openAppUpdate, setSyncPlacesEnabled, setSyncRidesEnabled } from 'vescap
 
 import { Button } from '@/components/base/Button'
 import { Text } from '@/components/base/Text'
+import { Touchable } from '@/components/base/Touchable'
 import { VescapeWordmark } from '@/components/base/VescapeWordmark'
 import { useResolvedSecondaryWidgetSurface } from '@/components/widgets/widgetSurface'
 import { AccountPill } from '@/modules/profile/components/AccountPill'
@@ -39,7 +40,7 @@ import { ThemePicker } from '@/modules/settings/components/ThemePicker'
 import { SettingsShortcutGrid } from '@/screens/main/overlays/SettingsShortcutGrid'
 import { routes } from '@/navigation/routes'
 import { theme, type ThemeColor } from '@/constants/theme'
-import { useResolvedNeutralColors } from '@/hooks/useTheme'
+import { createThemedStyles } from '@/hooks/createThemedStyles'
 
 const appVersion = Constants.expoConfig?.version ?? DASH
 
@@ -49,7 +50,7 @@ interface SettingsSheetProps {
 }
 
 export function SettingsSheet({ backup, onNavigate }: SettingsSheetProps) {
-  const neutral = useResolvedNeutralColors()
+  const styles = useStyles()
   const secondarySurface = useResolvedSecondaryWidgetSurface()
   const dbSize = useDatabaseSize().bytes
   const maintenanceState = useMaintenanceStore((s) => s.state)
@@ -106,7 +107,7 @@ export function SettingsSheet({ backup, onNavigate }: SettingsSheetProps) {
           onSignIn={() => go(routes.signIn)}
           onOpenSync={() => go(routes.settingsSync)}
         />
-        <View style={[styles.stripDivider, { backgroundColor: neutral.border }]} />
+        <View style={styles.stripDivider} />
         <StripCell
           icon={availableUpdate ? ArrowFatLinesUpIcon : CheckCircleIcon}
           accent={availableUpdate ? theme.settingsIcon.update : theme.status.success.color}
@@ -115,7 +116,7 @@ export function SettingsSheet({ backup, onNavigate }: SettingsSheetProps) {
           onPress={() => go(routes.settingsReleaseNotes)}
           accessibilityLabel="Release notes"
         />
-        <View style={[styles.stripDivider, { backgroundColor: neutral.border }]} />
+        <View style={styles.stripDivider} />
         <StorageCell
           bytes={dbSize}
           progress={maintenance}
@@ -138,7 +139,7 @@ export function SettingsSheet({ backup, onNavigate }: SettingsSheetProps) {
           label={`Update to v${availableUpdate.latestVersion}`}
           icon={ArrowFatLinesUpIcon}
           onPress={openAppUpdate}
-          style={styles.updateButton}
+          accent={theme.status.upgrade.color}
           accessibilityLabel={`Update Vescape to version ${availableUpdate.latestVersion}`}
         />
       ) : null}
@@ -412,13 +413,10 @@ function StripCell({
   onPress,
   accessibilityLabel,
 }: StripCellProps) {
+  const styles = useStyles()
   return (
-    <Pressable
-      style={({ pressed }) => [
-        styles.stripCell,
-        dim && styles.dim,
-        pressed && onPress ? { opacity: theme.interaction.pressedOpacity } : null,
-      ]}
+    <Touchable
+      style={[styles.stripCell, dim && styles.dim]}
       onPress={onPress}
       disabled={!onPress}
       accessibilityLabel={accessibilityLabel}
@@ -428,22 +426,34 @@ function StripCell({
         {dot ? <View style={[styles.dot, { backgroundColor: dot }]} /> : null}
       </View>
       <Text
-        style={[styles.stripValue, valueColor ? { color: valueColor } : null]}
+        variant="body"
+        weight="800"
+        style={valueColor ? { color: valueColor } : undefined}
         numberOfLines={1}
       >
         {value}
       </Text>
       {progress != null ? (
         <View style={styles.progressTrack}>
-          <View style={[styles.progressFill, { width: `${Math.round(progress * 100)}%` }]} />
+          <View
+            style={{
+              height: '100%',
+              width: `${Math.round(progress * 100)}%`,
+              backgroundColor: accent,
+            }}
+          />
         </View>
       ) : null}
-      {label ? <Text style={styles.stripLabel}>{label}</Text> : null}
-    </Pressable>
+      {label ? (
+        <Text variant="caption" tone="muted" weight="600">
+          {label}
+        </Text>
+      ) : null}
+    </Touchable>
   )
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((t) => ({
   list: {
     gap: 12,
   },
@@ -478,16 +488,7 @@ const styles = StyleSheet.create({
   },
   stripDivider: {
     width: StyleSheet.hairlineWidth,
-  },
-  stripValue: {
-    color: theme.neutral.textPrimary,
-    fontSize: 14,
-    fontWeight: '800',
-  },
-  stripLabel: {
-    color: theme.neutral.textMuted,
-    fontSize: 11,
-    fontWeight: '600',
+    backgroundColor: t.neutral.border,
   },
   progressTrack: {
     height: 4,
@@ -496,16 +497,9 @@ const styles = StyleSheet.create({
     marginBottom: 2,
     borderRadius: 999,
     overflow: 'hidden',
-    backgroundColor: theme.palette.cyan.bg,
+    backgroundColor: t.palette.cyan.bg,
     borderWidth: 1,
-    borderColor: theme.palette.cyan.border,
-  },
-  progressFill: {
-    height: '100%',
-    backgroundColor: theme.settingsIcon.sync,
-  },
-  updateButton: {
-    backgroundColor: theme.status.upgrade.color,
+    borderColor: t.palette.cyan.border,
   },
   communityActions: {
     flexDirection: 'row',
@@ -513,4 +507,4 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 12,
   },
-})
+}))

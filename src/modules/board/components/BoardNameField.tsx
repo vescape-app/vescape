@@ -1,9 +1,11 @@
 import { useState } from 'react'
-import { Pressable, StyleSheet, TextInput, View } from 'react-native'
+import { TextInput, View } from 'react-native'
 import { PencilSimpleIcon } from 'phosphor-react-native'
 
 import { Text } from '@/components/base/Text'
+import { Touchable } from '@/components/base/Touchable'
 import { theme, type ThemeColor } from '@/constants/theme'
+import { createThemedStyles } from '@/hooks/createThemedStyles'
 
 interface BoardNameFieldProps {
   name: string
@@ -13,6 +15,7 @@ interface BoardNameFieldProps {
 }
 
 export function BoardNameField({ name, saving = false, statusColor, onSave }: BoardNameFieldProps) {
+  const styles = useStyles()
   const [draft, setDraft] = useState<string | null>(null)
 
   const commit = () => {
@@ -25,7 +28,7 @@ export function BoardNameField({ name, saving = false, statusColor, onSave }: Bo
     return (
       <TextInput
         allowFontScaling={false}
-        style={[styles.title, styles.input]}
+        style={styles.input}
         value={draft}
         onChangeText={setDraft}
         onSubmitEditing={commit}
@@ -43,7 +46,7 @@ export function BoardNameField({ name, saving = false, statusColor, onSave }: Bo
   }
 
   return (
-    <Pressable
+    <Touchable
       style={styles.row}
       hitSlop={8}
       onPress={() => setDraft(name)}
@@ -55,31 +58,33 @@ export function BoardNameField({ name, saving = false, statusColor, onSave }: Bo
           <View style={[styles.statusDot, { backgroundColor: statusColor }]} />
         </View>
       ) : null}
-      <Text style={styles.title}>{name.trim() || 'Unnamed board'}</Text>
+      <Text variant="hero" style={styles.title}>
+        {name.trim() || 'Unnamed board'}
+      </Text>
       <View style={styles.editIcon}>
         <PencilSimpleIcon size={18} color={theme.neutral.textPrimary} weight="duotone" />
       </View>
-    </Pressable>
+    </Touchable>
   )
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((t) => ({
   row: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
   },
   title: {
-    color: theme.neutral.textPrimary,
-    fontSize: 28,
-    fontWeight: '700',
     textAlign: 'center',
   },
   input: {
     alignSelf: 'stretch',
+    color: t.neutral.textPrimary,
     fontFamily: theme.font('700'),
+    fontSize: 28,
+    textAlign: 'center',
     borderBottomWidth: 1,
-    borderBottomColor: theme.neutral.border,
+    borderBottomColor: t.neutral.border,
     paddingVertical: 4,
   },
   statusSlot: {
@@ -94,4 +99,4 @@ const styles = StyleSheet.create({
     borderRadius: 4.5,
   },
   editIcon: { transform: [{ translateY: 3 }] },
-})
+}))

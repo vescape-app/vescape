@@ -1,13 +1,14 @@
 import { useState } from 'react'
-import { Pressable, StyleSheet, View } from 'react-native'
+import { View } from 'react-native'
 import { CaretRightIcon, PencilSimpleIcon } from 'phosphor-react-native'
 
 import { InlineError } from '@/components/base/InlineError'
 import { Text } from '@/components/base/Text'
+import { Touchable } from '@/components/base/Touchable'
+import { SurfaceProvider, useSurfaceColors } from '@/components/controls/surface'
 import { EdgeDrawer } from '@/components/overlays/EdgeDrawer'
-import { theme } from '@/constants/theme'
+import { createThemedStyles } from '@/hooks/createThemedStyles'
 import { useAsyncAction } from '@/hooks/useAsyncAction'
-import { useResolvedNeutralColors } from '@/hooks/useTheme'
 import { AnimatedBoardPreview } from '@/modules/board/components/add-board-wizard/AnimatedBoardPreview'
 import { BoardColorPicker } from '@/modules/board/components/add-board-wizard/BoardColorPicker'
 import { RailBrandPills, RailGrid } from '@/modules/board/components/RailPicker'
@@ -31,7 +32,8 @@ export function BoardAppearanceEditorSheet({
   onClosed: () => void
   onSave: (railId: RailId, railColorId: RailColorId) => Promise<void>
 }) {
-  const neutral = useResolvedNeutralColors()
+  const styles = useStyles()
+  const controlColors = useSurfaceColors('control')
   const selectedRail = railPreset(railId).id
   const selectedColor = validColorId(railColorId)
   const [railPage, setRailPage] = useState(false)
@@ -81,20 +83,24 @@ export function BoardAppearanceEditorSheet({
             onRailColorChange={(color) => select(selectedRail, color)}
           />
           <InlineError message={error} align="center" />
-          <Pressable
-            style={[styles.railButton, { borderColor: neutral.border }]}
+          <Touchable
+            feedback="control"
+            style={styles.railButton}
             onPress={() => {
               setBrand(null)
               setRailPage(true)
             }}
-            accessibilityRole="button"
           >
-            <View style={styles.railText}>
-              <Text style={styles.railLabel}>Change rail model</Text>
-              <Text style={styles.railValue}>{railPreset(selectedRail).label}</Text>
-            </View>
-            <CaretRightIcon size={18} color={theme.neutral.textMuted} />
-          </Pressable>
+            <SurfaceProvider surface="control">
+              <View style={styles.railText}>
+                <Text variant="hint" tone="muted" weight="600">
+                  Change rail model
+                </Text>
+                <Text variant="heading">{railPreset(selectedRail).label}</Text>
+              </View>
+              <CaretRightIcon size={18} color={controlColors.textMuted} />
+            </SurfaceProvider>
+          </Touchable>
         </View>
       )}
     </EdgeDrawer>
@@ -105,7 +111,7 @@ function validColorId(value?: string): RailColorId {
   return railColorOption(value).id
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((t) => ({
   content: { gap: 24, paddingHorizontal: 16, paddingBottom: 24 },
   preview: { height: 155, alignItems: 'center', justifyContent: 'center' },
   railButton: {
@@ -115,9 +121,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     borderWidth: 1,
     borderRadius: 12,
-    backgroundColor: theme.control.background,
+    borderColor: t.neutral.border,
+    backgroundColor: t.control.background,
   },
   railText: { flex: 1, gap: 4 },
-  railLabel: { color: theme.control.textMuted, fontSize: 12, fontWeight: '600' },
-  railValue: { color: theme.control.text, fontSize: 16, fontWeight: '700' },
-})
+}))

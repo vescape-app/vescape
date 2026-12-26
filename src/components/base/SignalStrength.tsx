@@ -40,7 +40,9 @@ export function SignalStrength({ rssi }: { rssi: number }) {
   return (
     <View style={styles.signal}>
       <SignalIcon size={16} color={color} weight="duotone" />
-      <Text style={[styles.label, { color: text }]}>{label}</Text>
+      <Text variant="hint" weight="600" style={{ color: text }}>
+        {label}
+      </Text>
     </View>
   )
 }
@@ -50,9 +52,5 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-  },
-  label: {
-    fontSize: 12,
-    fontWeight: '600',
   },
 })

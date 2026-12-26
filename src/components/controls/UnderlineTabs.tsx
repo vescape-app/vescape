@@ -147,7 +147,7 @@ function UnderlineTabItem<T extends string>({
         <TabIcon size={16} color={selected ? accent : theme.neutral.textMuted} weight="duotone" />
       ) : null}
       {tab.dot ? <View style={[styles.dot, { backgroundColor: tab.dot }]} /> : null}
-      <Text style={[styles.label, selected && styles.labelSelected]} numberOfLines={1}>
+      <Text variant="body" tone={selected ? 'primary' : 'secondary'} weight="700" numberOfLines={1}>
         {tab.label}
       </Text>
       {tab.badge}
@@ -190,14 +190,6 @@ const styles = StyleSheet.create({
     width: 6,
     height: 6,
     borderRadius: 3,
-  },
-  label: {
-    color: theme.neutral.textSecondary,
-    fontSize: 14,
-    fontWeight: '700',
-  },
-  labelSelected: {
-    color: theme.neutral.textPrimary,
   },
   indicator: {
     position: 'absolute',

@@ -1,12 +1,14 @@
 import { LineLayer, ShapeSource } from '@rnmapbox/maps'
 import { useMemo } from 'react'
-import { Pressable, StyleSheet, View } from 'react-native'
+import { View } from 'react-native'
 import type { RideTogetherPin } from 'vescape-core'
 
 import { Text } from '@/components/base/Text'
+import { Touchable } from '@/components/base/Touchable'
 import { InMapMarker } from '@/components/map/InMapMarker'
 import { PinKindBadge } from '@/modules/ride-together/components/PinKindBadge'
 import { theme } from '@/constants/theme'
+import { createThemedStyles } from '@/hooks/createThemedStyles'
 import { useResolvedAccentColors, useResolvedNeutralColors } from '@/hooks/useTheme'
 import { makeTrailLineString } from '@/helpers/mapGeometry'
 import { riderMapColor } from '@/modules/ride-together/lib/riderColor'
@@ -74,6 +76,7 @@ export function RiderTrail({
 }
 
 export function RiderPresencePin({ rider, onPress }: { rider: RosterRider; onPress?: () => void }) {
+  const styles = useStyles()
   const accents = useResolvedAccentColors()
   const color = riderMapColor(rider, accents)
   const heading = rider.presence?.heading ?? null
@@ -81,11 +84,12 @@ export function RiderPresencePin({ rider, onPress }: { rider: RosterRider; onPre
 
   return (
     <InMapMarker coordinate={[rider.presence.lng, rider.presence.lat]}>
-      <Pressable
+      <Touchable
         style={styles.riderMarker}
         onPress={onPress}
         disabled={!onPress}
-        accessibilityRole={onPress ? 'button' : undefined}
+        accessibilityRole={onPress ? 'button' : 'none'}
+        feedback="none"
         accessibilityLabel={onPress ? `Open ${rider.name || 'rider'}` : undefined}
       >
         <View style={[styles.riderDot, { backgroundColor: color }]}>
@@ -95,10 +99,16 @@ export function RiderPresencePin({ rider, onPress }: { rider: RosterRider; onPre
             </View>
           )}
         </View>
-        <Text style={[styles.riderLabel, rider.stale && styles.riderLabelStale]} numberOfLines={1}>
+        <Text
+          variant="caption"
+          tone={rider.stale ? 'muted' : 'primary'}
+          weight="800"
+          style={styles.riderLabel}
+          numberOfLines={1}
+        >
           {rider.name || 'Rider'}
         </Text>
-      </Pressable>
+      </Touchable>
     </InMapMarker>
   )
 }
@@ -174,6 +184,7 @@ function RiderPinMarker({
   clock: RelayClock | null
   info: PinKindInfo | null
 }) {
+  const styles = useStyles()
   const accents = useResolvedAccentColors()
   const neutral = useResolvedNeutralColors()
   const pin = useActivePin(rawPin, clock)
@@ -209,7 +220,7 @@ const SIGNAL_FOOT_SIZE = 8
 const RIDER_LABEL_GAP = 4
 const RIDER_LABEL_HEIGHT = 20
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((t) => ({
   signalMarker: {
     alignItems: 'center',
     paddingBottom: SIGNAL_PIN_SIZE + SIGNAL_STEM_HEIGHT,
@@ -259,12 +270,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 7,
     borderRadius: 6,
     overflow: 'hidden',
-    backgroundColor: theme.alpha(theme.neutral.surfaceDeep, 0.85),
-    color: theme.neutral.textPrimary,
-    fontSize: 11,
-    fontWeight: '800',
+    backgroundColor: t.alpha(t.neutral.surfaceDeep, 0.85),
   },
-  riderLabelStale: {
-    color: theme.neutral.textMuted,
-  },
-})
+}))

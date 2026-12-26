@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native'
+import { ScrollView, View } from 'react-native'
 import {
   CheckIcon,
   BatteryChargingIcon,
@@ -30,6 +30,7 @@ import {
 
 import { InlineError } from '@/components/base/InlineError'
 import { Text } from '@/components/base/Text'
+import { Touchable } from '@/components/base/Touchable'
 import { Input } from '@/components/forms/Input'
 import { DialogActions } from '@/components/modals/DialogActions'
 import { FadeCardModal } from '@/components/modals/FadeCardModal'
@@ -44,6 +45,7 @@ import {
   type TuneProfileIconId,
 } from '@/modules/tune/lib/profileMetadata'
 import { theme, type ThemeColor } from '@/constants/theme'
+import { createThemedStyles } from '@/hooks/createThemedStyles'
 
 export interface TuneProfileMetadataValue {
   name: string
@@ -181,6 +183,7 @@ export function TuneProfileMetadataModal({
   loading = false,
   error,
 }: TuneProfileMetadataModalProps) {
+  const styles = useStyles()
   const [draft, setDraft] = useState(() => initialDraft(initialValue))
   const [prevVisible, setPrevVisible] = useState(visible)
   if (visible !== prevVisible) {
@@ -229,7 +232,7 @@ export function TuneProfileMetadataModal({
         <InlineError message={error} />
 
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Icon</Text>
+          <Text variant="section">Icon</Text>
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
@@ -238,15 +241,14 @@ export function TuneProfileMetadataModal({
             {TUNE_PROFILE_ICON_IDS.map((iconId) => {
               const selected = iconId === draft.icon
               return (
-                <Pressable
+                <Touchable
                   key={iconId}
                   style={[
                     styles.iconChoice,
                     selected && { borderColor: accent.border, backgroundColor: accent.bg },
                   ]}
-                  accessibilityRole="button"
                   accessibilityLabel={ICON_LABELS[iconId]}
-                  accessibilityState={{ selected }}
+                  selected={selected}
                   disabled={loading}
                   onPress={() => setDraft((current) => ({ ...current, icon: iconId }))}
                 >
@@ -255,28 +257,27 @@ export function TuneProfileMetadataModal({
                     size={22}
                     color={selected ? accent.color : theme.neutral.textSecondary}
                   />
-                </Pressable>
+                </Touchable>
               )
             })}
           </ScrollView>
         </View>
 
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Color</Text>
+          <Text variant="section">Color</Text>
           <View style={styles.colorGrid}>
             {TUNE_PROFILE_COLOR_IDS.map((colorId) => {
               const swatch = COLORS[colorId]
               const selected = colorId === draft.color
               return (
-                <Pressable
+                <Touchable
                   key={colorId}
                   style={[
                     styles.colorChoice,
                     { borderColor: selected ? swatch.color : theme.neutral.border },
                   ]}
-                  accessibilityRole="button"
                   accessibilityLabel={`${colorId} color`}
-                  accessibilityState={{ selected }}
+                  selected={selected}
                   disabled={loading}
                   onPress={() => setDraft((current) => ({ ...current, color: colorId }))}
                 >
@@ -284,7 +285,7 @@ export function TuneProfileMetadataModal({
                     <View style={[styles.swatchLine, { backgroundColor: swatch.color }]} />
                     {selected ? <CheckIcon size={14} color={swatch.color} weight="bold" /> : null}
                   </View>
-                </Pressable>
+                </Touchable>
               )
             })}
           </View>
@@ -294,7 +295,7 @@ export function TuneProfileMetadataModal({
   )
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((t) => ({
   card: {
     maxWidth: 420,
   },
@@ -308,13 +309,6 @@ const styles = StyleSheet.create({
   section: {
     gap: 10,
   },
-  sectionTitle: {
-    color: theme.neutral.textMuted,
-    fontSize: 12,
-    fontWeight: '800',
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
-  },
   iconRow: {
     gap: 8,
     paddingRight: 8,
@@ -324,8 +318,8 @@ const styles = StyleSheet.create({
     height: 42,
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: theme.neutral.border,
-    backgroundColor: theme.neutral.surface,
+    borderColor: t.neutral.border,
+    backgroundColor: t.neutral.surface,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -357,4 +351,4 @@ const styles = StyleSheet.create({
     width: 4,
     left: 0,
   },
-})
+}))

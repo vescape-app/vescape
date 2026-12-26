@@ -62,11 +62,13 @@ export function Stepper({
           <MinusIcon size={14} color={iconColor} weight="bold" />
         </Touchable>
         <View style={[styles.valueWrap, fullWidth && styles.fullWidthValueWrap]}>
-          <Text style={[styles.stepperValue, { color: surface.text }]}>
+          <Text variant="label" weight="700" style={styles.stepperValue}>
             {formatValue ? formatValue(value) : value}
           </Text>
           {unit ? (
-            <Text style={[styles.stepperUnit, { color: surface.textMuted }]}>{unit}</Text>
+            <Text variant="caption" tone="secondary" weight="600" style={styles.stepperUnit}>
+              {unit}
+            </Text>
           ) : null}
         </View>
         <Touchable
@@ -108,16 +110,6 @@ const styles = StyleSheet.create({
   fullWidthValueWrap: {
     flex: 1,
   },
-  stepperValue: {
-    fontSize: 15,
-    fontWeight: '700',
-    textAlign: 'center',
-  },
-  stepperUnit: {
-    fontSize: 11,
-    fontWeight: '600',
-    marginTop: 0,
-    lineHeight: 12,
-    textAlign: 'center',
-  },
+  stepperValue: { textAlign: 'center' },
+  stepperUnit: { marginTop: 0, lineHeight: 12, textAlign: 'center' },
 })

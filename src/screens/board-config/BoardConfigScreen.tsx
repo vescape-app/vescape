@@ -6,10 +6,10 @@ import { CaretDownIcon, CaretUpIcon, GearSixIcon, type Icon } from 'phosphor-rea
 import { getBoardConfigRevisions, type BoardConfigRevision } from 'vescape-core'
 
 import { Button } from '@/components/base/Button'
+import { Page } from '@/components/base/Page'
 import { PageScrollView } from '@/components/base/PageScrollView'
 import { SearchInput } from '@/components/forms/SearchInput'
 import { EdgeDrawer } from '@/components/overlays/EdgeDrawer'
-import { theme } from '@/constants/theme'
 import { fmtTimeAgo } from '@/helpers/format'
 import { useUserPreferences } from '@/hooks/useUserPreferences'
 import { BoardConfigOptionsSheet } from '@/modules/board/components/BoardConfigOptionsSheet'
@@ -445,7 +445,7 @@ export default function BoardConfigScreen() {
   const emptySearchMessage = resolveEmptySearchMessage(Boolean(refloat || motor), query)
 
   return (
-    <View style={styles.container}>
+    <Page scroll={false}>
       <PageScrollView
         contentContainerStyle={[styles.content, pendingCount > 0 && styles.contentWithBar]}
         keyboardShouldPersistTaps="handled"
@@ -566,12 +566,11 @@ export default function BoardConfigScreen() {
           onImportXml={() => void xmlTransfer.handleImportXml()}
         />
       </EdgeDrawer>
-    </View>
+    </Page>
   )
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: theme.neutral.bg },
   content: { flexGrow: 1, paddingHorizontal: 16, paddingTop: 8, paddingBottom: 24, gap: 12 },
   contentWithBar: { paddingBottom: FLOATING_ACTION_CLEARANCE },
   groups: { gap: 18 },

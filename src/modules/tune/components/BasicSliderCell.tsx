@@ -1,4 +1,5 @@
-import { Pressable, StyleSheet, View } from 'react-native'
+import { View } from 'react-native'
+import { Touchable } from '@/components/base/Touchable'
 import { Text } from '@/components/base/Text'
 import { WarningIcon, type Icon } from 'phosphor-react-native'
 
@@ -6,7 +7,7 @@ import type { BasicSliderItem } from '@/modules/tune/lib/sliderDefinitions'
 import { clamp, formatSliderValue } from '@/modules/tune/lib/sliderDefinitions'
 import { TuneTileFill } from '@/modules/tune/components/TuneTileFill'
 import { theme, type ThemeColor } from '@/constants/theme'
-import { useResolvedNeutralColors } from '@/hooks/useTheme'
+import { createThemedStyles } from '@/hooks/createThemedStyles'
 
 interface BasicSliderCellProps {
   item: BasicSliderItem
@@ -25,31 +26,27 @@ export function BasicSliderCell({
   onPress,
   onResetFormula,
 }: BasicSliderCellProps) {
-  const neutral = useResolvedNeutralColors()
+  const styles = useStyles()
   const progress =
     item.value == null ? 0 : clamp(((item.value - item.min) / (item.max - item.min)) * 100, 0, 100)
 
   return (
     <View style={styles.wrapper}>
-      <Pressable
-        style={[
-          styles.cell,
-          { borderColor: neutral.border, backgroundColor: neutral.surfaceDeep },
-          item.value == null && styles.cellMissing,
-          !editable && styles.cellReadOnly,
-        ]}
-        onPress={editable ? onPress : undefined}
+      <Touchable
+        style={[styles.cell, item.value == null && styles.cellMissing]}
+        disabled={!editable}
+        onPress={onPress}
       >
         <TuneTileFill fraction={progress / 100} color={color} />
         {item.modifiedManually ? (
-          <Pressable style={styles.alertButton} onPress={onResetFormula} hitSlop={8}>
+          <Touchable style={styles.alertButton} onPress={onResetFormula} hitSlop={8}>
             <WarningIcon size={16} color={theme.palette.yellow.color} weight="duotone" />
-          </Pressable>
+          </Touchable>
         ) : null}
         <View style={styles.headerRow}>
           <View style={[styles.labelRow, item.modifiedManually && styles.labelRowWithAlert]}>
             <IconComponent size={15} color={color} weight="duotone" />
-            <Text style={[styles.label, { color: neutral.textPrimary }]} numberOfLines={1}>
+            <Text variant="detail" weight="800" style={styles.label} numberOfLines={1}>
               {item.label}
             </Text>
           </View>
@@ -62,12 +59,12 @@ export function BasicSliderCell({
         >
           {formatSliderValue(item)}
         </Text>
-      </Pressable>
+      </Touchable>
     </View>
   )
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((t) => ({
   wrapper: {
     flex: 1,
   },
@@ -78,15 +75,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     borderRadius: 10,
     borderWidth: 1,
-    borderColor: theme.neutral.border,
-    backgroundColor: theme.neutral.surfaceDeep,
+    borderColor: t.neutral.border,
+    backgroundColor: t.neutral.surfaceDeep,
     overflow: 'hidden',
   },
   cellMissing: {
     opacity: 0.58,
-  },
-  cellReadOnly: {
-    borderColor: theme.neutral.border,
   },
   alertButton: {
     position: 'absolute',
@@ -124,10 +118,5 @@ const styles = StyleSheet.create({
   labelRowWithAlert: {
     paddingRight: 26,
   },
-  label: {
-    color: theme.neutral.textPrimary,
-    fontSize: 13,
-    fontWeight: '800',
-    flex: 1,
-  },
-})
+  label: { flex: 1 },
+}))

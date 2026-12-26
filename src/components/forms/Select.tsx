@@ -5,7 +5,7 @@ import { Text } from '@/components/base/Text'
 import { Touchable } from '@/components/base/Touchable'
 import { CaretDownIcon } from 'phosphor-react-native'
 
-import { interaction, theme } from '@/constants/theme'
+import { interaction } from '@/constants/theme'
 import { Dropdown } from '@/components/forms/Dropdown'
 import { DropdownOptionList } from '@/components/forms/DropdownOptionList'
 import { inputBase } from '@/components/forms/Input'
@@ -83,6 +83,7 @@ export function Select<T extends string = string>({
         }}
       >
         <Text
+          variant="label"
           style={[styles.triggerText, { color: selectedOption ? colors.text : colors.textMuted }]}
         >
           {selectedOption?.label ?? placeholder}
@@ -122,10 +123,5 @@ const styles = StyleSheet.create({
   triggerDisabled: {
     opacity: interaction.disabledOpacity,
   },
-  triggerText: {
-    color: theme.neutral.textPrimary,
-    fontSize: 15,
-    fontWeight: '600',
-    flex: 1,
-  },
+  triggerText: { flex: 1 },
 })

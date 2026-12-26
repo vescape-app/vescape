@@ -1,11 +1,13 @@
 import { Image } from 'expo-image'
 import { ImagesSquareIcon, PlayIcon, PlusIcon } from 'phosphor-react-native'
-import { Pressable, StyleSheet, View, useWindowDimensions } from 'react-native'
+import { View, useWindowDimensions } from 'react-native'
 
 import { Button } from '@/components/base/Button'
 import { InlineError } from '@/components/base/InlineError'
 import { Text } from '@/components/base/Text'
+import { Touchable } from '@/components/base/Touchable'
 import { theme } from '@/constants/theme'
+import { createThemedStyles } from '@/hooks/createThemedStyles'
 import type { MediaAssetInput, MediaHistoryAsset } from '@/modules/history/lib/mediaHistory'
 
 const GRID_COLUMNS = 4
@@ -21,19 +23,15 @@ function MediaGrid({
   tileSize: number
   onOpenAsset: (asset: MediaAssetInput) => void
 }) {
+  const styles = useStyles()
   return (
     <View style={styles.grid}>
       {assets.map((asset) => (
-        <Pressable
+        <Touchable
           key={asset.id}
-          accessibilityRole="button"
           accessibilityLabel={`Open ${asset.mediaType}`}
           onPress={() => onOpenAsset(asset)}
-          style={({ pressed }) => [
-            styles.tile,
-            { width: tileSize, height: tileSize },
-            pressed && styles.tilePressed,
-          ]}
+          style={[styles.tile, { width: tileSize, height: tileSize }]}
         >
           <Image source={asset.uri} contentFit="cover" style={styles.thumbnail} />
           {asset.mediaType === 'video' ? (
@@ -41,7 +39,7 @@ function MediaGrid({
               <PlayIcon size={10} color={theme.palette.purple.text} weight="fill" />
             </View>
           ) : null}
-        </Pressable>
+        </Touchable>
       ))}
     </View>
   )
@@ -62,6 +60,7 @@ export function MediaHistoryGallery({
   onAdd: () => void
   onOpenAsset: (asset: MediaAssetInput) => void
 }) {
+  const styles = useStyles()
   const { width } = useWindowDimensions()
 
   const tileSize =
@@ -71,7 +70,7 @@ export function MediaHistoryGallery({
       {assets.length === 0 && unmatched.length === 0 ? (
         <View style={styles.empty}>
           <ImagesSquareIcon size={28} color={theme.neutral.textMuted} weight="duotone" />
-          <Text style={styles.emptyText}>
+          <Text variant="hint" tone="secondary" weight="600" style={styles.emptyText}>
             Add photos and videos captured during this Favorite to see them on the map.
           </Text>
         </View>
@@ -80,8 +79,10 @@ export function MediaHistoryGallery({
       )}
       {unmatched.length > 0 ? (
         <>
-          <Text style={styles.sectionTitle}>Outside this Favorite</Text>
-          <Text style={styles.note}>
+          <Text variant="hint" tone="secondary" weight="800" style={styles.sectionTitle}>
+            Outside this Favorite
+          </Text>
+          <Text variant="caption" tone="muted" weight="600" style={styles.note}>
             No capture time inside the Favorite. Shown here, but not on the map.
           </Text>
           <MediaGrid assets={unmatched} tileSize={tileSize} onOpenAsset={onOpenAsset} />
@@ -99,7 +100,7 @@ export function MediaHistoryGallery({
   )
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((t) => ({
   container: {
     gap: 12,
     paddingBottom: 4,
@@ -110,12 +111,7 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     paddingHorizontal: 16,
   },
-  emptyText: {
-    color: theme.neutral.textSecondary,
-    fontSize: 12,
-    fontWeight: '600',
-    textAlign: 'center',
-  },
+  emptyText: { textAlign: 'center' },
   grid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -124,10 +120,7 @@ const styles = StyleSheet.create({
   tile: {
     borderRadius: 8,
     overflow: 'hidden',
-    backgroundColor: theme.neutral.surfaceDeep,
-  },
-  tilePressed: {
-    opacity: 0.55,
+    backgroundColor: t.neutral.surfaceDeep,
   },
   thumbnail: {
     width: '100%',
@@ -142,18 +135,8 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: theme.alpha(theme.neutral.surfaceDeep, 0.6),
+    backgroundColor: t.alpha(t.neutral.surfaceDeep, 0.6),
   },
-  sectionTitle: {
-    color: theme.neutral.textSecondary,
-    fontSize: 12,
-    fontWeight: '800',
-    marginTop: 4,
-  },
-  note: {
-    color: theme.neutral.textMuted,
-    fontSize: 11,
-    fontWeight: '600',
-    textAlign: 'center',
-  },
-})
+  sectionTitle: { marginTop: 4 },
+  note: { textAlign: 'center' },
+}))

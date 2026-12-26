@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { StyleSheet, View } from 'react-native'
 import { PageFlatList } from '@/components/base/PageFlatList'
-import { SafeAreaView } from 'react-native-safe-area-context'
 import { useLocalSearchParams } from 'expo-router'
 import {
   ArrowCounterClockwiseIcon,
@@ -18,9 +17,7 @@ import {
 import { Banner } from '@/components/base/Banner'
 import { Placeholder } from '@/components/base/Placeholder'
 import { IconHero } from '@/components/settings/IconHero'
-import { theme } from '@/constants/theme'
 import { formatDateTime } from '@/helpers/time'
-import { useResolvedNeutralColors } from '@/hooks/useTheme'
 import { useUserPreferences } from '@/hooks/useUserPreferences'
 import {
   RevisionRow,
@@ -51,6 +48,7 @@ import {
 import { useBoardStore } from '@/modules/board/store/boardStore'
 import { useTuneProfileStore } from '@/modules/tune/store/tuneProfileStore'
 import type { TrioIcons } from '@/components/base/IconTrio'
+import { Page } from '@/components/base/Page'
 
 const CONFIG_HISTORY_ICONS: TrioIcons = [
   { icon: WrenchIcon, accent: 'sky' },
@@ -159,7 +157,6 @@ function HistoryList({
   expandedSessions,
   canRevert,
   planningRevisionId,
-  borderColor,
   timeFormat,
   dateFormat,
   temperatureUnit,
@@ -176,7 +173,6 @@ function HistoryList({
   expandedSessions: Set<string>
   canRevert: boolean
   planningRevisionId: number | null
-  borderColor: string
   timeFormat: ReturnType<typeof useUserPreferences>['timeFormat']
   dateFormat: ReturnType<typeof useUserPreferences>['dateFormat']
   temperatureUnit: ReturnType<typeof useUserPreferences>['temperatureUnit']
@@ -209,7 +205,6 @@ function HistoryList({
             expanded={expandedSessions.has(item.id)}
             canRevert={canRevert}
             planningRevisionId={planningRevisionId}
-            borderColor={borderColor}
             timeFormat={timeFormat}
             dateFormat={dateFormat}
             temperatureUnit={temperatureUnit}
@@ -225,7 +220,6 @@ function HistoryList({
             isOldest={item.revision.id === oldestRevisionId}
             canRevert={canRevert}
             planningRevisionId={planningRevisionId}
-            borderColor={borderColor}
             timeFormat={timeFormat}
             dateFormat={dateFormat}
             temperatureUnit={temperatureUnit}
@@ -309,7 +303,6 @@ function computeHistoryBoardState(params: {
 
 export default function BoardConfigHistoryScreen() {
   const { boardId: paramBoardId } = useLocalSearchParams<{ boardId?: string }>()
-  const neutral = useResolvedNeutralColors()
   const { timeFormat, dateFormat, temperatureUnit } = useUserPreferences()
   const activeBoardId = useBoardStore((s) => s.activeBoardId)
   const selectedBoardId = paramBoardId || activeBoardId
@@ -485,7 +478,7 @@ export default function BoardConfigHistoryScreen() {
   )
 
   return (
-    <SafeAreaView style={styles.container} edges={[]}>
+    <Page scroll={false}>
       <HistoryList
         entries={entries}
         header={listHeader}
@@ -495,7 +488,6 @@ export default function BoardConfigHistoryScreen() {
         expandedSessions={expandedSessions}
         canRevert={canRevert}
         planningRevisionId={planningRevisionId}
-        borderColor={neutral.border}
         timeFormat={timeFormat}
         dateFormat={dateFormat}
         temperatureUnit={temperatureUnit}
@@ -525,15 +517,11 @@ export default function BoardConfigHistoryScreen() {
           }
         }}
       />
-    </SafeAreaView>
+    </Page>
   )
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: theme.neutral.bg,
-  },
   header: {
     marginBottom: 8,
   },

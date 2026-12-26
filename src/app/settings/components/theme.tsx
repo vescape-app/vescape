@@ -7,7 +7,8 @@ import { Page } from '@/components/base/Page'
 import { Button } from '@/components/base/Button'
 import { IconButton } from '@/components/base/IconButton'
 import { Text } from '@/components/base/Text'
-import { theme } from '@/constants/theme'
+import { SurfaceProvider } from '@/components/controls/surface'
+import { createThemedStyles } from '@/hooks/createThemedStyles'
 import {
   useResolvedControlColors,
   useResolvedNeutralColors,
@@ -18,25 +19,34 @@ import { IconHero } from '@/components/settings/IconHero'
 import { SHOWCASE_ICONS } from '@/screens/showcase/showcaseIcons'
 
 function Swatch({ name, color }: { name: string; color: string }) {
+  const styles = useStyles()
   return (
     <View style={styles.swatchRow}>
       <View style={[styles.swatch, { backgroundColor: color }]} />
-      <Text style={styles.swatchName}>{name}</Text>
-      <Text style={styles.swatchValue}>{color.toUpperCase()}</Text>
+      <Text variant="hint" weight="600" style={styles.swatchName}>
+        {name}
+      </Text>
+      <Text variant="micro" tone="muted" weight="400" style={styles.mono}>
+        {color.toUpperCase()}
+      </Text>
     </View>
   )
 }
 
 function ThemeSection({ name, children }: { name: string; children: ReactNode }) {
+  const styles = useStyles()
   return (
     <View style={styles.section}>
-      <Text style={styles.sectionName}>{name}</Text>
+      <Text variant="hint" tone="sky" weight="800" style={styles.mono}>
+        {name}
+      </Text>
       {children}
     </View>
   )
 }
 
 export default function ThemeShowcase() {
+  const styles = useStyles()
   const appearance = useThemeStore((state) => state.resolvedTheme)
   const neutral = useResolvedNeutralColors()
   const control = useResolvedControlColors()
@@ -53,24 +63,34 @@ export default function ThemeShowcase() {
 
       <ThemeSection name="Canvas and copy">
         <View style={styles.flatPreview}>
-          <Text style={styles.primary}>Primary content lives directly on the canvas.</Text>
-          <Text style={styles.secondary}>Secondary information stays readable without a card.</Text>
+          <Text variant="heading">Primary content lives directly on the canvas.</Text>
+          <Text variant="detail" tone="secondary">
+            Secondary information stays readable without a card.
+          </Text>
           <View style={styles.separator} />
-          <Text style={styles.muted}>Spacing and thin separators provide hierarchy.</Text>
+          <Text variant="hint" tone="muted">
+            Spacing and thin separators provide hierarchy.
+          </Text>
         </View>
       </ThemeSection>
 
       <ThemeSection name="Interactive navy">
         <View style={[styles.controlPreview, { backgroundColor: control.background }]}>
-          <GearSixIcon size={22} color={control.icon} weight="bold" />
-          <View style={styles.controlCopy}>
-            <Text style={[styles.controlTitle, { color: control.text }]}>Interactive surface</Text>
-            <Text style={[styles.controlHint, { color: control.textMuted }]}>
-              Tap, select or edit
+          <SurfaceProvider surface="control">
+            <GearSixIcon size={22} color={control.icon} weight="bold" />
+            <View style={styles.controlCopy}>
+              <Text variant="detail" weight="800">
+                Interactive surface
+              </Text>
+              <Text variant="caption" tone="secondary">
+                Tap, select or edit
+              </Text>
+            </View>
+            <View style={[styles.controlDivider, { backgroundColor: control.divider }]} />
+            <Text variant="detail" weight="800">
+              Open
             </Text>
-          </View>
-          <View style={[styles.controlDivider, { backgroundColor: control.divider }]} />
-          <Text style={[styles.controlTitle, { color: control.text }]}>Open</Text>
+          </SurfaceProvider>
         </View>
       </ThemeSection>
 
@@ -99,13 +119,17 @@ export default function ThemeShowcase() {
       <ThemeSection name="Resolved tokens">
         <View style={styles.tokenColumns}>
           <View style={styles.tokenColumn}>
-            <Text style={styles.columnTitle}>Neutral</Text>
+            <Text variant="detail" weight="800">
+              Neutral
+            </Text>
             {Object.entries(neutral).map(([name, color]) => (
               <Swatch key={name} name={name} color={color} />
             ))}
           </View>
           <View style={styles.tokenColumn}>
-            <Text style={styles.columnTitle}>Control</Text>
+            <Text variant="detail" weight="800">
+              Control
+            </Text>
             {Object.entries(control).map(([name, color]) => (
               <Swatch key={name} name={name} color={color} />
             ))}
@@ -116,38 +140,28 @@ export default function ThemeShowcase() {
   )
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((t) => ({
   section: {
     gap: 10,
     paddingHorizontal: 2,
     paddingBottom: 16,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: theme.neutral.border,
+    borderBottomColor: t.neutral.border,
   },
-  sectionName: {
-    color: theme.palette.sky.color,
-    fontSize: 12,
-    fontWeight: '800',
-    fontFamily: 'monospace',
-  },
+  mono: { fontFamily: 'monospace' },
   flatPreview: { gap: 8, paddingVertical: 6 },
-  primary: { color: theme.neutral.textPrimary, fontSize: 16, fontWeight: '700' },
-  secondary: { color: theme.neutral.textSecondary, fontSize: 13 },
-  muted: { color: theme.neutral.textMuted, fontSize: 12 },
-  separator: { height: 1, backgroundColor: theme.neutral.border },
+  separator: { height: 1, backgroundColor: t.neutral.border },
   controlPreview: {
     minHeight: 58,
     borderRadius: 29,
     borderWidth: 1,
-    borderColor: theme.control.border,
+    borderColor: t.control.border,
     paddingHorizontal: 18,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
   },
   controlCopy: { flex: 1, gap: 2 },
-  controlTitle: { fontSize: 13, fontWeight: '800' },
-  controlHint: { fontSize: 11, fontWeight: '500' },
   controlDivider: { width: 1, height: 26 },
   actionRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 10 },
   telemetryGrid: { gap: 6 },
@@ -157,11 +171,9 @@ const styles = StyleSheet.create({
     height: 24,
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: theme.neutral.border,
+    borderColor: t.neutral.border,
   },
-  swatchName: { flex: 1, color: theme.neutral.textPrimary, fontSize: 12, fontWeight: '600' },
-  swatchValue: { color: theme.neutral.textMuted, fontFamily: 'monospace', fontSize: 10 },
+  swatchName: { flex: 1 },
   tokenColumns: { gap: 16 },
   tokenColumn: { gap: 5 },
-  columnTitle: { color: theme.neutral.textPrimary, fontSize: 13, fontWeight: '800' },
-})
+}))

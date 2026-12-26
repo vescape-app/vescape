@@ -89,7 +89,7 @@ export function PillChoiceRow<T extends string | number | null>({
             {option.icon ? (
               <option.icon size={14} color={tone} weight={active ? 'fill' : 'regular'} />
             ) : null}
-            <Text style={[styles.label, { color: tone }]} numberOfLines={1}>
+            <Text variant="detail" weight="800" style={{ color: tone }} numberOfLines={1}>
               {option.label}
             </Text>
           </Touchable>
@@ -129,9 +129,5 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: 5,
     paddingHorizontal: 4,
-  },
-  label: {
-    fontSize: 13,
-    fontWeight: '800',
   },
 })

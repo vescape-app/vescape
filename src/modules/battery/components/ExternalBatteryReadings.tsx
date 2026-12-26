@@ -7,7 +7,6 @@ import { Banner } from '@/components/base/Banner'
 import { Placeholder } from '@/components/base/Placeholder'
 import { SignalStrength } from '@/components/base/SignalStrength'
 import { Text } from '@/components/base/Text'
-import { theme } from '@/constants/theme'
 import { fmtTimeAgo } from '@/helpers/format'
 import { useMinuteNow } from '@/hooks/useMinuteNow'
 import { BmsCellVoltagesView } from '@/modules/battery/components/BmsCellVoltages'
@@ -49,7 +48,9 @@ export function ExternalBatteryReadings({ connection, empty }: ExternalBatteryRe
         />
       ) : rssi !== null ? (
         <View style={styles.signal}>
-          <Text style={styles.signalLabel}>Signal</Text>
+          <Text variant="hint" tone="muted">
+            Signal
+          </Text>
           <SignalStrength rssi={rssi} />
         </View>
       ) : null}
@@ -63,6 +64,5 @@ export function ExternalBatteryReadings({ connection, empty }: ExternalBatteryRe
 const styles = StyleSheet.create({
   container: { gap: 10 },
   signal: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
-  signalLabel: { color: theme.neutral.textMuted, fontSize: 12 },
   staleCells: { opacity: 0.45 },
 })

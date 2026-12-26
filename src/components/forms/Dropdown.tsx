@@ -10,7 +10,7 @@ import {
   measureTrigger,
   type TriggerLayout,
 } from '@/components/overlays/measureTrigger'
-import { theme } from '@/constants/theme'
+import { createThemedStyles } from '@/hooks/createThemedStyles'
 
 export { useTriggerRef } from '@/components/overlays/measureTrigger'
 
@@ -36,6 +36,7 @@ export function Dropdown({
   minWidth,
   children,
 }: DropdownProps) {
+  const styles = useStyles()
   const insets = useSafeAreaInsets()
   const [layout, setLayout] = useState<TriggerLayout | null>(null)
   const [dropAbove, setDropAbove] = useState(false)
@@ -188,15 +189,15 @@ export function Dropdown({
   )
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((t) => ({
   backdrop: {
     ...StyleSheet.absoluteFill,
   },
   panel: {
-    backgroundColor: theme.control.background,
+    backgroundColor: t.control.background,
     borderRadius: 16,
     borderWidth: 1,
-    borderColor: theme.control.border,
+    borderColor: t.control.border,
     overflow: 'hidden',
   },
-})
+}))

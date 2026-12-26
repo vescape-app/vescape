@@ -14,7 +14,9 @@ export function RadioIndicatorShowcase() {
 
   return (
     <ShowcaseCard name="RadioIndicator">
-      <Text style={styles.group}>sm: list rows</Text>
+      <Text variant="section" style={styles.group}>
+        sm: list rows
+      </Text>
       {OPTIONS.map((option) => (
         <Touchable
           key={option}
@@ -24,11 +26,13 @@ export function RadioIndicatorShowcase() {
           checked={option === selected}
         >
           <RadioIndicator selected={option === selected} />
-          <Text style={styles.label}>{option}</Text>
+          <Text variant="body">{option}</Text>
         </Touchable>
       ))}
 
-      <Text style={styles.group}>lg: card trailing edge, accents</Text>
+      <Text variant="section" style={styles.group}>
+        lg: card trailing edge, accents
+      </Text>
       <View style={styles.cells}>
         <RadioIndicator selected={false} size="lg" />
         <RadioIndicator selected size="lg" />
@@ -41,22 +45,12 @@ export function RadioIndicatorShowcase() {
 }
 
 const styles = StyleSheet.create({
-  group: {
-    color: theme.neutral.textMuted,
-    fontSize: 11,
-    fontWeight: '800',
-    textTransform: 'uppercase',
-    marginTop: 8,
-  },
+  group: { marginTop: 8 },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
     paddingVertical: 6,
-  },
-  label: {
-    color: theme.neutral.textPrimary,
-    fontSize: 14,
   },
   cells: {
     flexDirection: 'row',

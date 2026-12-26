@@ -140,7 +140,9 @@ export function PublicRideReadout({
     >
       {showNotice ? (
         <Animated.View style={[styles.noticeWrap, noticeStyle]}>
-          <Text style={[styles.noticeText, { color: muted }]}>{notice}</Text>
+          <Text variant="heading" weight="600" style={[styles.noticeText, { color: muted }]}>
+            {notice}
+          </Text>
         </Animated.View>
       ) : null}
       <Animated.View
@@ -180,6 +182,6 @@ const styles = StyleSheet.create({
   label: { width: 70 },
   description: { marginTop: -12, marginBottom: 2, justifyContent: 'center' },
   noticeWrap: { paddingHorizontal: 8, minHeight: 22, justifyContent: 'center' },
-  noticeText: { fontSize: 16, lineHeight: 21, fontWeight: '600', textAlign: 'center' },
+  noticeText: { lineHeight: 21, textAlign: 'center' },
   noticeCanvas: { position: 'absolute', left: 0, right: 0 },
 })

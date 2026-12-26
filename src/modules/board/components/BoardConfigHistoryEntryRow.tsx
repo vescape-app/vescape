@@ -1,4 +1,4 @@
-import { Pressable, StyleSheet, View } from 'react-native'
+import { View } from 'react-native'
 import { ArrowCounterClockwiseIcon, CaretDownIcon, CaretUpIcon } from 'phosphor-react-native'
 import type {
   BoardConfigChangeDiff,
@@ -6,11 +6,15 @@ import type {
   BoardConfigRevisionSource,
 } from 'vescape-core'
 
+import { Button } from '@/components/base/Button'
 import { Text } from '@/components/base/Text'
+import { Touchable } from '@/components/base/Touchable'
 import { theme } from '@/constants/theme'
 import { DASH } from '@/helpers/format'
 import { formatDateTime, type DateFormat, type TimeFormat } from '@/helpers/time'
 import { temperatureFromC, temperatureSymbol, type TemperatureUnit } from '@/helpers/units'
+import { createThemedStyles } from '@/hooks/createThemedStyles'
+import { ConfigBadge } from '@/modules/board/components/ConfigBadge'
 import {
   formatBoardConfigFieldValue,
   formatNumericDisplay,
@@ -29,7 +33,7 @@ const SOURCE_LABELS: Record<BoardConfigRevisionSource, string> = {
   import: 'Import',
 }
 
-function sourceBadgeColors(source: BoardConfigRevisionSource) {
+function sourceHue(source: BoardConfigRevisionSource) {
   switch (source) {
     case 'app':
       return theme.palette.blue
@@ -71,13 +75,13 @@ function RevisionDiffRow({
 }) {
   const label = resolvedField?.label ?? getFieldLabel(diff.fieldId, { label: diff.label })
   return (
-    <Text style={styles.diffLine} numberOfLines={2}>
+    <Text variant="hint" weight="600" tone="secondary" numberOfLines={2}>
       {label}{' '}
-      <Text style={styles.diffOld}>
+      <Text tone="error" weight="700">
         {formatDiffValue(diff.oldValue, diff.unit, temperatureUnit, resolvedField)}
       </Text>
       {' → '}
-      <Text style={styles.diffNew}>
+      <Text tone="green" weight="700">
         {formatDiffValue(diff.newValue, diff.unit, temperatureUnit, resolvedField)}
       </Text>
     </Text>
@@ -98,19 +102,16 @@ function RevertActionButton({
   testID?: string
 }) {
   return (
-    <Pressable
+    <Button
+      size="sm"
+      variant="accent"
+      icon={ArrowCounterClockwiseIcon}
+      label={loading ? 'Planning…' : label}
+      disabled={disabled}
+      loading={loading}
       onPress={onPress}
-      disabled={disabled || loading}
-      style={({ pressed }) => [
-        styles.revertButton,
-        (disabled || loading) && styles.revertButtonDisabled,
-        pressed && !disabled && !loading && styles.revertButtonPressed,
-      ]}
       testID={testID}
-    >
-      <ArrowCounterClockwiseIcon size={13} color={theme.palette.cyan.text} weight="bold" />
-      <Text style={styles.revertButtonText}>{loading ? 'Planning…' : label}</Text>
-    </Pressable>
+    />
   )
 }
 
@@ -120,7 +121,6 @@ export function RevisionRow({
   isOldest = false,
   canRevert,
   planningRevisionId,
-  borderColor,
   timeFormat,
   dateFormat,
   temperatureUnit,
@@ -134,7 +134,6 @@ export function RevisionRow({
   isOldest?: boolean
   canRevert: boolean
   planningRevisionId: number | null
-  borderColor: string
   timeFormat: TimeFormat
   dateFormat: DateFormat
   temperatureUnit: TemperatureUnit
@@ -143,38 +142,34 @@ export function RevisionRow({
   nested?: boolean
   onRevert: (revisionId: number) => void
 }) {
+  const styles = useStyles()
   const visibleChanges = revision.changes.filter(
     (diff) => !isInternalBoardConfigField(diff.fieldId),
   )
   const isBaseline = isOldest && visibleChanges.length === 0 && revision.source === 'external'
-  const badge = isBaseline ? null : sourceBadgeColors(revision.source)
   const profileName = revision.tuneProfileId ? profileNamesById?.[revision.tuneProfileId] : null
   const emptyDetail = isOldest ? 'Initial snapshot' : 'Config changed (no field-level diff)'
   return (
-    <View style={[styles.entry, nested && styles.nestedEntry, { borderBottomColor: borderColor }]}>
+    <View style={[styles.entry, nested && styles.nestedEntry]}>
       <View style={styles.entryHeader}>
-        <Text style={styles.entryDate}>
+        <Text variant="detail" weight="700">
           {formatDateTime(revision.createdAtMs, timeFormat, dateFormat)}
         </Text>
-        {badge ? (
-          <View
-            style={[styles.sourceBadge, { backgroundColor: badge.bg, borderColor: badge.border }]}
-          >
-            <Text style={[styles.sourceText, { color: badge.text }]}>
-              {SOURCE_LABELS[revision.source]}
-            </Text>
-          </View>
+        {isBaseline ? (
+          <ConfigBadge label="Baseline" />
         ) : (
-          <View style={[styles.sourceBadge, { borderColor }]}>
-            <Text style={styles.baselineText}>Baseline</Text>
-          </View>
+          <ConfigBadge label={SOURCE_LABELS[revision.source]} hue={sourceHue(revision.source)} />
         )}
         {revision.refloatVersion ? (
-          <Text style={styles.version}>v{revision.refloatVersion}</Text>
+          <Text variant="caption" weight="600" tone="muted">
+            v{revision.refloatVersion}
+          </Text>
         ) : null}
         <View style={styles.headerSpacer} />
         {isCurrent ? (
-          <Text style={styles.currentLabel}>Current</Text>
+          <Text variant="caption" weight="700" tone="muted">
+            Current
+          </Text>
         ) : (
           <RevertActionButton
             label="Restore"
@@ -186,7 +181,7 @@ export function RevisionRow({
         )}
       </View>
       {revision.tuneProfileId ? (
-        <Text style={styles.profileNote}>
+        <Text variant="caption" weight="600" tone="muted">
           {profileName ? `Synced from profile ${profileName}` : 'Synced from a Tune profile'}
         </Text>
       ) : null}
@@ -202,7 +197,9 @@ export function RevisionRow({
           ))}
         </View>
       ) : (
-        <Text style={styles.entryDetail}>{emptyDetail}</Text>
+        <Text variant="hint" weight="600" tone="muted">
+          {emptyDetail}
+        </Text>
       )}
     </View>
   )
@@ -215,7 +212,6 @@ export function TuningSessionCard({
   expanded,
   canRevert,
   planningRevisionId,
-  borderColor,
   timeFormat,
   dateFormat,
   temperatureUnit,
@@ -230,7 +226,6 @@ export function TuningSessionCard({
   expanded: boolean
   canRevert: boolean
   planningRevisionId: number | null
-  borderColor: string
   timeFormat: TimeFormat
   dateFormat: DateFormat
   temperatureUnit: TemperatureUnit
@@ -239,16 +234,17 @@ export function TuningSessionCard({
   onToggleExpand: () => void
   onRevert: (revisionId: number) => void
 }) {
-  const badge = sourceBadgeColors('app')
+  const styles = useStyles()
   const preSessionId = session.preSessionRevisionId
   const visibleNetChanges = session.netChanges.filter(
     (diff) => !isInternalBoardConfigField(diff.fieldId),
   )
   return (
-    <View style={[styles.entry, { borderBottomColor: borderColor }]}>
+    <View style={styles.entry}>
       <View style={styles.entryHeader}>
-        <Pressable
+        <Touchable
           onPress={onToggleExpand}
+          expanded={expanded}
           style={styles.sessionToggle}
           testID={`config-session-toggle-${session.id}`}
         >
@@ -257,17 +253,14 @@ export function TuningSessionCard({
           ) : (
             <CaretDownIcon size={14} color={theme.neutral.textSecondary} weight="bold" />
           )}
-          <Text style={styles.entryDate}>
+          <Text variant="detail" weight="700">
             {formatDateTime(session.endedAtMs, timeFormat, dateFormat)}
           </Text>
-        </Pressable>
-        <View
-          style={[styles.sourceBadge, { backgroundColor: badge.bg, borderColor: badge.border }]}
-        >
-          <Text style={[styles.sourceText, { color: badge.text }]}>
-            {`Tuning session · ${session.revisions.length}`}
-          </Text>
-        </View>
+        </Touchable>
+        <ConfigBadge
+          label={`Tuning session · ${session.revisions.length}`}
+          hue={sourceHue('app')}
+        />
         <View style={styles.headerSpacer} />
         {preSessionId !== null ? (
           <RevertActionButton
@@ -292,11 +285,13 @@ export function TuningSessionCard({
           ))}
         </View>
       ) : (
-        <Text style={styles.entryDetail}>No net change across session</Text>
+        <Text variant="hint" weight="600" tone="muted">
+          No net change across session
+        </Text>
       )}
 
       {expanded ? (
-        <View style={[styles.sessionRevisions, { borderLeftColor: borderColor }]}>
+        <View style={styles.sessionRevisions}>
           {session.revisions.map((revision) => (
             <RevisionRow
               key={revision.id}
@@ -305,7 +300,6 @@ export function TuningSessionCard({
               isOldest={revision.id === oldestRevisionId}
               canRevert={canRevert}
               planningRevisionId={planningRevisionId}
-              borderColor={borderColor}
               timeFormat={timeFormat}
               dateFormat={dateFormat}
               temperatureUnit={temperatureUnit}
@@ -321,10 +315,11 @@ export function TuningSessionCard({
   )
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((t) => ({
   entry: {
     paddingVertical: 12,
     borderBottomWidth: 1,
+    borderBottomColor: t.neutral.border,
     gap: 6,
   },
   nestedEntry: {
@@ -344,88 +339,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
   },
-  entryDate: {
-    color: theme.neutral.textPrimary,
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  sourceBadge: {
-    borderWidth: 1,
-    borderRadius: 6,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-  },
-  sourceText: {
-    fontSize: 11,
-    fontWeight: '700',
-  },
-  baselineText: {
-    color: theme.neutral.textMuted,
-    fontSize: 11,
-    fontWeight: '700',
-  },
-  profileNote: {
-    color: theme.neutral.textMuted,
-    fontSize: 11,
-    fontWeight: '600',
-  },
-  version: {
-    color: theme.neutral.textMuted,
-    fontSize: 11,
-    fontWeight: '600',
-  },
-  currentLabel: {
-    color: theme.neutral.textMuted,
-    fontSize: 11,
-    fontWeight: '700',
-  },
-  revertButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 6,
-    borderWidth: 1,
-    backgroundColor: theme.palette.cyan.bg,
-    borderColor: theme.palette.cyan.border,
-  },
-  revertButtonDisabled: {
-    opacity: 0.45,
-  },
-  revertButtonPressed: {
-    opacity: 0.75,
-  },
-  revertButtonText: {
-    color: theme.palette.cyan.text,
-    fontSize: 11,
-    fontWeight: '700',
-  },
   sessionRevisions: {
     marginTop: 6,
     marginLeft: 6,
     paddingLeft: 10,
     borderLeftWidth: 2,
-  },
-  entryDetail: {
-    color: theme.neutral.textMuted,
-    fontSize: 12,
-    fontWeight: '600',
+    borderLeftColor: t.neutral.border,
   },
   diffs: {
     gap: 2,
   },
-  diffLine: {
-    color: theme.neutral.textSecondary,
-    fontSize: 12,
-    fontWeight: '600',
-  },
-  diffOld: {
-    color: theme.status.error.text,
-    fontWeight: '700',
-  },
-  diffNew: {
-    color: theme.palette.green.text,
-    fontWeight: '700',
-  },
-})
+}))

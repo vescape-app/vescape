@@ -76,7 +76,11 @@ export default function ComponentsIndex() {
             })}
           </SettingsCard>
         ) : (
-          <Text style={styles.noResults}>{`No components match “${query.trim()}”.`}</Text>
+          <Text
+            variant="body"
+            tone="secondary"
+            style={styles.noResults}
+          >{`No components match “${query.trim()}”.`}</Text>
         )
       ) : (
         SHOWCASE_GROUPS.map((group) => (
@@ -110,10 +114,5 @@ const styles = StyleSheet.create({
     width: '70%',
     marginBottom: 8,
   },
-  noResults: {
-    color: theme.neutral.textSecondary,
-    fontSize: 14,
-    textAlign: 'center',
-    paddingVertical: 16,
-  },
+  noResults: { textAlign: 'center', paddingVertical: 16 },
 })

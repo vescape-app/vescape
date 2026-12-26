@@ -1,4 +1,4 @@
-import { Pressable, StyleSheet, View, type TextStyle } from 'react-native'
+import { StyleSheet, View } from 'react-native'
 import {
   ClockIcon,
   EngineIcon,
@@ -18,6 +18,7 @@ import { EdgeDrawer } from '@/components/overlays/EdgeDrawer'
 import type { Overlay } from '@/components/overlays/useOverlay'
 import { Placeholder } from '@/components/base/Placeholder'
 import { TickText } from '@/components/base/TickText'
+import { Touchable } from '@/components/base/Touchable'
 import type { Board } from '@/modules/board/store/boardStore'
 import { severityStatus } from '@/modules/board/constants/boardWarnings'
 import { liveTelemetryRuntime } from '@/modules/board/lib/liveTelemetryRuntime'
@@ -28,7 +29,8 @@ import { useUserPreferences } from '@/hooks/useUserPreferences'
 import { batteryVisual } from '@/modules/board/lib/batteryVisual'
 import { railColorOption } from '@/modules/board/lib/railColor'
 import { interaction, theme, type ThemeColor } from '@/constants/theme'
-import { useResolvedColor, useResolvedNeutralColors } from '@/hooks/useTheme'
+import { createThemedStyles } from '@/hooks/createThemedStyles'
+import { useResolvedColor } from '@/hooks/useTheme'
 import { BoardModelPreview } from '@/modules/board/components/BoardModelPreview'
 import { OdometerCounter, SavedOdometerCounter } from '@/modules/board/components/OdometerCounter'
 
@@ -61,17 +63,25 @@ function MetaItem({
   icon: ItemIcon,
   color,
   text,
-  textStyle = styles.metaText,
+  mono = false,
 }: {
   icon: Icon
   color: ThemeColor
   text: string
-  textStyle?: TextStyle
+  mono?: boolean
 }) {
+  const styles = useStyles()
   return (
     <View style={styles.metaItem}>
       <ItemIcon size={12} color={color} weight="duotone" />
-      <Text style={textStyle}>{text}</Text>
+      <Text
+        variant="caption"
+        mono={mono}
+        weight={mono ? '600' : '500'}
+        tone={mono ? 'muted' : 'dim'}
+      >
+        {text}
+      </Text>
     </View>
   )
 }
@@ -81,6 +91,7 @@ function boardAccent(board: Board): ThemeColor {
 }
 
 function StaleMeta({ board, counter = false }: { board: Board; counter?: boolean }) {
+  const styles = useStyles()
   const { distanceUnit } = useUserPreferences()
   if (!board.link) {
     return <MetaItem icon={LinkBreakIcon} color={theme.neutral.textDim} text="Not linked" />
@@ -97,7 +108,7 @@ function StaleMeta({ board, counter = false }: { board: Board; counter?: boolean
           icon={GaugeIcon}
           color={boardAccent(board)}
           text={formatDistanceMeters(odometer.meters, distanceUnit)}
-          textStyle={styles.metaValue}
+          mono
         />
       )}
       {battery && battVisual && (
@@ -105,7 +116,7 @@ function StaleMeta({ board, counter = false }: { board: Board; counter?: boolean
           icon={battVisual.icon}
           color={battVisual.iconColor}
           text={`${Math.round(battery.percent)}%`}
-          textStyle={styles.metaValue}
+          mono
         />
       )}
       <MetaItem
@@ -118,6 +129,7 @@ function StaleMeta({ board, counter = false }: { board: Board; counter?: boolean
 }
 
 function ActiveMeta({ board, live }: { board: Board; live: boolean }) {
+  const styles = useStyles()
   const liveColor = useResolvedColor(theme.status.success.color)
   if (!live) return <StaleMeta board={board} counter />
   return (
@@ -149,20 +161,20 @@ interface StripLink {
 }
 
 function LinksStrip({ links }: { links: StripLink[] }) {
-  const neutral = useResolvedNeutralColors()
+  const styles = useStyles()
   return (
-    <View style={[styles.strip, { borderTopColor: neutral.border }]}>
+    <View style={styles.strip}>
       {links.map(
         ({ key, icon: LinkIcon, label, color: activeColor, count, testID, onPress }, i) => {
           const color = count === 0 ? theme.neutral.textMuted : activeColor
           return (
             <View key={key} style={styles.stripCell}>
-              {i > 0 && <View style={[styles.stripDivider, { backgroundColor: neutral.border }]} />}
-              <Pressable
+              {i > 0 && <View style={styles.stripDivider} />}
+              <Touchable
+                feedback="row"
                 onPress={onPress}
-                style={({ pressed }) => [styles.segment, pressed && styles.rowPressed]}
+                style={styles.segment}
                 testID={testID}
-                accessibilityRole="button"
                 accessibilityLabel={count ? `${label}, ${count}` : label}
               >
                 <View style={styles.segmentGlyph}>
@@ -173,8 +185,10 @@ function LinksStrip({ links }: { links: StripLink[] }) {
                     </View>
                   )}
                 </View>
-                <Text style={styles.segmentLabel}>{label}</Text>
-              </Pressable>
+                <Text variant="caption" weight="600" tone="muted">
+                  {label}
+                </Text>
+              </Touchable>
             </View>
           )
         },
@@ -184,6 +198,7 @@ function LinksStrip({ links }: { links: StripLink[] }) {
 }
 
 function BoardIcon({ board }: { board: Board }) {
+  const styles = useStyles()
   return (
     <View style={styles.boardIcon}>
       <BoardModelPreview
@@ -208,7 +223,7 @@ export function BoardSelectorContent({
   onEditBoard,
   onBoardConfig,
 }: BoardSelectorContentProps) {
-  const neutral = useResolvedNeutralColors()
+  const styles = useStyles()
   const cardSurface = useResolvedSecondaryWidgetSurface()
   const active = boards.find((b) => b.id === activeBoardId)
   const others = boards.filter((b) => b.id !== active?.id)
@@ -217,23 +232,23 @@ export function BoardSelectorContent({
     <>
       {active && (
         <View style={[styles.activeBlock, cardSurface]}>
-          <Pressable
-            style={({ pressed }) => [styles.row, styles.activeRow, pressed && styles.rowPressed]}
+          <Touchable
+            feedback="row"
+            style={[styles.row, styles.activeRow]}
             onPress={() => onEditBoard(active.id)}
             android_ripple={interaction.ripple}
-            accessibilityRole="button"
             accessibilityLabel={`Edit ${active.name}`}
             testID="board-edit-button"
           >
             <BoardIcon board={active} />
             <View style={styles.rowInfo}>
-              <Text style={styles.boardNameActive} numberOfLines={1}>
+              <Text variant="label" weight="700" numberOfLines={1}>
                 {active.name}
               </Text>
               <ActiveMeta board={active} live={activeBoardLive} />
             </View>
             <PencilSimpleIcon size={18} color={theme.neutral.textMuted} weight="duotone" />
-          </Pressable>
+          </Touchable>
           <LinksStrip
             links={[
               ...(warnings
@@ -282,52 +297,51 @@ export function BoardSelectorContent({
           />
         ) : null}
         {others.map((board) => (
-          <Pressable
+          <Touchable
             key={board.id}
-            style={({ pressed }) => [cardSurface, styles.row, pressed && styles.rowPressed]}
+            feedback="row"
+            style={[cardSurface, styles.row]}
             onPress={() => onSelectBoard(board.id)}
-            accessibilityRole="button"
             accessibilityLabel={`Select ${board.name}`}
           >
             <BoardIcon board={board} />
             <View style={styles.rowInfo}>
-              <Text style={styles.boardName} numberOfLines={1}>
+              <Text variant="body" weight="600" tone="secondary" numberOfLines={1}>
                 {board.name}
               </Text>
               <View style={styles.metaLine}>
                 <StaleMeta board={board} />
               </View>
             </View>
-            <Pressable
+            <Touchable
               onPress={() => onEditBoard(board.id)}
               hitSlop={8}
-              accessibilityRole="button"
               accessibilityLabel={`Edit ${board.name}`}
             >
               <PencilSimpleIcon size={15} color={theme.neutral.textDim} weight="bold" />
-            </Pressable>
-          </Pressable>
+            </Touchable>
+          </Touchable>
         ))}
 
-        <Pressable
-          style={({ pressed }) => [styles.row, styles.addRow, pressed && styles.rowPressed]}
+        <Touchable
+          feedback="row"
+          style={[styles.row, styles.addRow]}
           onPress={onAddBoard}
           testID="board-selector-add-board"
-          accessibilityRole="button"
           accessibilityLabel="Add new board"
         >
-          <View style={[styles.addIcon, { borderColor: theme.alpha(neutral.border, 0.6) }]}>
+          <View style={styles.addIcon}>
             <PlusIcon size={16} color={theme.palette.sky.color} weight="bold" />
           </View>
-          <Text style={styles.addText}>Add new board</Text>
-        </Pressable>
+          <Text variant="detail" weight="600" tone="sky">
+            Add new board
+          </Text>
+        </Touchable>
       </View>
 
       {accessories ? (
         <>
-          <View
-            style={[styles.sectionDivider, { backgroundColor: theme.alpha(neutral.border, 0.6) }]}
-          />
+          <View style={styles.sectionDivider} />
           {accessories}
         </>
       ) : null}
@@ -350,7 +364,7 @@ export function BoardSelectorSheet({ overlay, ...content }: BoardSelectorSheetPr
   )
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((t) => ({
   frame: {
     width: '100%',
     gap: 6,
@@ -358,6 +372,7 @@ const styles = StyleSheet.create({
   sectionDivider: {
     height: StyleSheet.hairlineWidth * 2,
     alignSelf: 'stretch',
+    backgroundColor: t.alpha(t.neutral.border, 0.6),
     marginTop: 8,
     marginBottom: 10,
   },
@@ -377,9 +392,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     gap: 12,
   },
-  rowPressed: {
-    backgroundColor: interaction.pressedBg,
-  },
   rowInfo: {
     flex: 1,
     gap: 3,
@@ -390,16 +402,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',
-  },
-  boardName: {
-    color: theme.neutral.textSecondary,
-    fontSize: 14,
-    fontWeight: '600',
-  },
-  boardNameActive: {
-    color: theme.neutral.textPrimary,
-    fontSize: 15,
-    fontWeight: '700',
   },
 
   metaLine: {
@@ -425,20 +427,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 3,
   },
-  metaValue: {
-    fontFamily: theme.mono('600'),
-    color: theme.neutral.textMuted,
-    fontSize: 11,
-    lineHeight: 14,
-  },
-  metaText: {
-    color: theme.neutral.textDim,
-    fontSize: 11,
-    lineHeight: 14,
-  },
   strip: {
     flexDirection: 'row',
     borderTopWidth: 1,
+    borderTopColor: t.neutral.border,
   },
   stripCell: {
     flex: 1,
@@ -446,6 +438,7 @@ const styles = StyleSheet.create({
   },
   stripDivider: {
     width: StyleSheet.hairlineWidth * 2,
+    backgroundColor: t.neutral.border,
   },
   segment: {
     flex: 1,
@@ -475,27 +468,18 @@ const styles = StyleSheet.create({
     fontSize: 8,
     lineHeight: 9,
   },
-  segmentLabel: {
-    color: theme.neutral.textMuted,
-    fontSize: 11,
-    fontWeight: '600',
-  },
 
   addRow: {
     paddingVertical: 8,
-    borderRadius: 10,
+    borderRadius: 8,
   },
   addIcon: {
     width: 32,
     height: 32,
     borderRadius: 8,
     borderWidth: 1,
+    borderColor: t.alpha(t.neutral.border, 0.6),
     alignItems: 'center',
     justifyContent: 'center',
   },
-  addText: {
-    color: theme.palette.sky.color,
-    fontSize: 13,
-    fontWeight: '600',
-  },
-})
+}))

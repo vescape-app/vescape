@@ -2,14 +2,13 @@ import { useRideFormat } from '@/modules/history/hooks/useRideFormat'
 import { useRouter } from 'expo-router'
 import { ArrowLeftIcon } from 'phosphor-react-native'
 import { useCallback, useMemo, useState } from 'react'
-import { StyleSheet, View } from 'react-native'
+import { View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import { IconButton } from '@/components/base/IconButton'
 import { Text } from '@/components/base/Text'
 import { ChartStack } from '@/components/charts/line/ChartStack'
 import { stackChromeHeight } from '@/components/charts/line/chartLayout'
-import { theme } from '@/constants/theme'
 import { HistoryMetricTabs } from '@/modules/history/components/HistoryMetricTabs'
 import {
   ALL_CHART_METRICS,
@@ -33,11 +32,13 @@ import { zoomWindowMs } from '@/modules/history/lib/chartFocus'
 import { useFavoriteStore } from '@/modules/history/store/favoriteStore'
 import { useHistoryStore } from '@/modules/history/store/historyStore'
 import { useRenderRateWarning } from '@/hooks/useRenderRateWarning'
+import { createThemedStyles } from '@/hooks/createThemedStyles'
 
 const TAB_COLUMNS = 7
 const MIN_METRIC_HEIGHT = 24
 
 export function HistoryChartsScreen() {
+  const styles = useStyles()
   useRenderRateWarning('HistoryChartsScreen')
   const { formatRideMeta, formatRideTime } = useRideFormat()
   const router = useRouter()
@@ -106,10 +107,10 @@ export function HistoryChartsScreen() {
         <View style={styles.headerText}>
           {session ? (
             <>
-              <Text style={styles.title} numberOfLines={1}>
+              <Text variant="body" weight="700" numberOfLines={1}>
                 {formatRideTime(session.startAtMs, session.endAtMs)}
               </Text>
-              <Text style={styles.subtitle} numberOfLines={1}>
+              <Text variant="caption" tone="secondary" numberOfLines={1}>
                 {formatRideMeta(session.startAtMs, session.endAtMs, session.boardName)}
               </Text>
             </>
@@ -135,7 +136,9 @@ export function HistoryChartsScreen() {
           />
         ) : (
           <View style={styles.empty}>
-            <Text style={styles.subtitle}>No telemetry for this ride.</Text>
+            <Text variant="caption" tone="secondary">
+              No telemetry for this ride.
+            </Text>
           </View>
         )}
       </View>
@@ -150,10 +153,10 @@ export function HistoryChartsScreen() {
   )
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((t) => ({
   screen: {
     flex: 1,
-    backgroundColor: theme.neutral.bg,
+    backgroundColor: t.neutral.bg,
     paddingHorizontal: 8,
     gap: 8,
   },
@@ -170,15 +173,6 @@ const styles = StyleSheet.create({
   headerSpacer: {
     width: 38,
   },
-  title: {
-    color: theme.neutral.textPrimary,
-    fontSize: 14,
-    fontWeight: '700',
-  },
-  subtitle: {
-    color: theme.neutral.textSecondary,
-    fontSize: 11,
-  },
   stack: {
     flex: 1,
   },
@@ -187,4 +181,4 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-})
+}))

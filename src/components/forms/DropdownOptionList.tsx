@@ -6,7 +6,7 @@ import { Touchable } from '@/components/base/Touchable'
 import { useAccent } from '@/components/controls/accent'
 import { useColoredControlSurface } from '@/components/controls/coloredControlSurface'
 import type { SelectOption } from '@/components/forms/Select'
-import { theme } from '@/constants/theme'
+import { createThemedStyles } from '@/hooks/createThemedStyles'
 
 interface DropdownOptionListProps<T extends string> {
   options: SelectOption<T>[]
@@ -21,6 +21,7 @@ export function DropdownOptionList<T extends string>({
   onSelect,
   testID,
 }: DropdownOptionListProps<T>) {
+  const styles = useStyles()
   const surface = useColoredControlSurface(useAccent())
 
   return (
@@ -42,6 +43,7 @@ export function DropdownOptionList<T extends string>({
             selected={selected}
           >
             <Text
+              variant="body"
               style={[styles.optionText, selected && { color: surface.tint, fontWeight: '600' }]}
             >
               {option.label}
@@ -54,7 +56,7 @@ export function DropdownOptionList<T extends string>({
   )
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((t) => ({
   option: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -64,11 +66,7 @@ const styles = StyleSheet.create({
   },
   optionBorder: {
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: theme.control.divider,
+    borderBottomColor: t.control.divider,
   },
-  optionText: {
-    color: theme.control.text,
-    fontSize: 14,
-    fontWeight: '500',
-  },
-})
+  optionText: { color: t.control.text },
+}))

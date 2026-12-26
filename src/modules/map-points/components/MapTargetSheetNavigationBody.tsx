@@ -1,18 +1,20 @@
-import { PathIcon, TimerIcon, WarningIcon } from 'phosphor-react-native'
+import { WarningIcon } from 'phosphor-react-native'
 import type { ReactNode } from 'react'
 import { ActivityIndicator, StyleSheet, View } from 'react-native'
 
 import { useFormat } from '@/hooks/useFormat'
+import { IconButton } from '@/components/base/IconButton'
 import { Text } from '@/components/base/Text'
-import { theme, type ThemeColor } from '@/constants/theme'
-import { fmtRideDuration } from '@/helpers/format'
-import type { MapTargetSheetAction } from '@/modules/map-points/components/mapTargetSheetChrome'
+import { theme } from '@/constants/theme'
 import {
+  MapPathFacts,
   MapPointDetails,
   MapTargetActionRow,
   MapTargetPrimaryAction,
   MapTargetReadHeader,
   MapTargetSheetFrame,
+  type MapTargetSheetAction,
+  type MapTargetSideAction,
 } from '@/modules/map-points/components/mapTargetSheetChrome'
 import type { MapPointMediaAsset } from '@/modules/map-points/store/mapPointPhotoFiles'
 import type { MapSelection } from '@/modules/map/lib/mapSelection'
@@ -27,22 +29,18 @@ export function MapTargetNavigationBody({
   computing = false,
   profileSelector,
   media,
-  targetColor,
-  targetTextColor,
   onDismiss,
   onFocusTarget,
 }: {
   target: MapSelection
   bottom: number
   action: MapTargetSheetAction
-  sideActions?: readonly MapTargetSheetAction[]
+  sideActions?: readonly MapTargetSideAction[]
   notice?: string | null
   path?: { distanceMeters: number; durationSeconds: number } | null
   computing?: boolean
   profileSelector?: ReactNode
   media: readonly MapPointMediaAsset[]
-  targetColor: ThemeColor
-  targetTextColor: ThemeColor
   onDismiss?: () => void
   onFocusTarget?: () => void
 }) {
@@ -51,22 +49,21 @@ export function MapTargetNavigationBody({
       target={target}
       bottom={bottom}
       header={<MapTargetReadHeader target={target} />}
-      fallbackColor={targetColor}
-      fallbackTextColor={targetTextColor}
+      fallbackColor={action.accent}
       onDismiss={onDismiss}
       onFocusTarget={onFocusTarget}
       animateEntrance
     >
       {target.type === 'mapPoint' ? <MapPointDetails point={target.point} media={media} /> : null}
       <PathFacts computing={computing} notice={notice} path={path} />
-      {profileSelector ? <View style={styles.profileRow}>{profileSelector}</View> : null}
+      {profileSelector ? <View style={styles.centered}>{profileSelector}</View> : null}
       <MapTargetActionRow>
         {sideActions?.slice(0, 1).map((sideAction) => (
-          <MapTargetPrimaryAction key={sideAction.label} action={sideAction} compact iconOnly />
+          <IconButton key={sideAction.accessibilityLabel} size="md" {...sideAction} />
         ))}
         <MapTargetPrimaryAction action={action} />
         {sideActions?.slice(1).map((sideAction) => (
-          <MapTargetPrimaryAction key={sideAction.label} action={sideAction} compact iconOnly />
+          <IconButton key={sideAction.accessibilityLabel} size="md" {...sideAction} />
         ))}
       </MapTargetActionRow>
     </MapTargetSheetFrame>
@@ -85,9 +82,11 @@ function PathFacts({
   const { formatDistance } = useFormat()
   if (computing) {
     return (
-      <View style={styles.pathFacts}>
+      <View style={styles.computing}>
         <ActivityIndicator size="small" color={theme.neutral.textSecondary} />
-        <Text style={styles.pathFactText}>Finding a path…</Text>
+        <Text variant="detail" tone="secondary" weight="700">
+          Finding a path…
+        </Text>
       </View>
     )
   }
@@ -96,7 +95,9 @@ function PathFacts({
     return (
       <View style={styles.notice}>
         <WarningIcon size={16} color={theme.status.warning.text} weight="bold" />
-        <Text style={styles.noticeText}>{notice}</Text>
+        <Text variant="hint" tone="warning" weight="700" style={styles.noticeText}>
+          {notice}
+        </Text>
       </View>
     )
   }
@@ -104,35 +105,24 @@ function PathFacts({
   if (!path || path.distanceMeters <= 0) return null
 
   return (
-    <View style={styles.pathFacts}>
-      <PathIcon size={16} color={theme.neutral.textSecondary} weight="bold" />
-      <Text style={styles.pathFactText}>{formatDistance(path.distanceMeters)}</Text>
-      {path.durationSeconds > 0 ? (
-        <>
-          <TimerIcon size={16} color={theme.neutral.textSecondary} weight="bold" />
-          <Text style={styles.pathFactText}>{fmtRideDuration(path.durationSeconds)}</Text>
-        </>
-      ) : null}
+    <View style={styles.centered}>
+      <MapPathFacts
+        distance={formatDistance(path.distanceMeters)}
+        durationSeconds={path.durationSeconds}
+      />
     </View>
   )
 }
 
 const styles = StyleSheet.create({
-  profileRow: {
-    flexDirection: 'row',
-    justifyContent: 'center',
+  centered: {
+    alignItems: 'center',
   },
-  pathFacts: {
+  computing: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    height: 22,
-  },
-  pathFactText: {
-    color: theme.neutral.textSecondary,
-    fontSize: 12,
-    fontWeight: '700',
   },
   notice: {
     flexDirection: 'row',
@@ -142,8 +132,5 @@ const styles = StyleSheet.create({
   },
   noticeText: {
     flexShrink: 1,
-    color: theme.status.warning.text,
-    fontSize: 12,
-    fontWeight: '700',
   },
 })

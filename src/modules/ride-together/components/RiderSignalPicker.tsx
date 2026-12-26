@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { Pressable, StyleSheet, View } from 'react-native'
+import { StyleSheet, View } from 'react-native'
 import { CheckIcon, XIcon } from 'phosphor-react-native'
 import {
   RIDE_HAZARD_KINDS,
@@ -9,11 +9,12 @@ import {
 } from 'vescape-core'
 
 import { Banner } from '@/components/base/Banner'
+import { Card } from '@/components/base/Card'
 import { Button } from '@/components/base/Button'
 import type { IconButtonTakeover } from '@/components/base/IconButton'
 import { Text } from '@/components/base/Text'
-import { interaction, theme } from '@/constants/theme'
-import { useResolvedNeutralColors } from '@/hooks/useTheme'
+import { Touchable } from '@/components/base/Touchable'
+import { theme } from '@/constants/theme'
 import {
   RIDE_HAZARD_KIND_INFO,
   RIDER_SIGNAL_KIND_INFO,
@@ -92,8 +93,10 @@ export function RiderSignalPicker({ onDone }: { onDone: () => void }) {
 
   return (
     <View style={styles.picker}>
-      <Text style={styles.section}>Signal</Text>
-      <Text style={styles.hint}>
+      <Text variant="section" tone="secondary" style={styles.section}>
+        Signal
+      </Text>
+      <Text variant="paragraph" tone="muted">
         Tell your crew what's up. They hear it and see where you are until you tap I'm OK.
       </Text>
       {needsLocation ? (
@@ -138,8 +141,12 @@ export function RiderSignalPicker({ onDone }: { onDone: () => void }) {
       </View>
       {availability.hazardsSupported ? (
         <>
-          <Text style={styles.section}>Hazard ahead</Text>
-          <Text style={styles.hint}>Pins this spot. Riders hear it when they get close.</Text>
+          <Text variant="section" tone="secondary" style={styles.section}>
+            Hazard ahead
+          </Text>
+          <Text variant="paragraph" tone="muted">
+            Pins this spot. Riders hear it when they get close.
+          </Text>
           <View style={styles.row}>
             {RIDE_HAZARD_KINDS.map((kind: RideHazardKind) => (
               <PinTile
@@ -181,20 +188,17 @@ function PinTile({
 }) {
   const { label, hue } = info
   return (
-    <Pressable
+    <Touchable
       onPress={onPress}
       disabled={disabled}
-      accessibilityRole="button"
-      accessibilityState={{ disabled }}
       accessibilityLabel={label}
-      style={({ pressed }) => [
+      style={[
         styles.tile,
         {
           backgroundColor: theme.control.background,
           borderColor: emphasis ? theme.alpha(theme.palette[hue].color, 0.4) : theme.control.border,
         },
         disabled && styles.disabled,
-        pressed && !disabled && { opacity: interaction.pressedOpacity },
       ]}
     >
       {emphasis ? (
@@ -209,6 +213,8 @@ function PinTile({
       ) : null}
       <PinKindBadge info={info} color={theme.palette[hue].color} size={54} strokeWidth={1.5} />
       <Text
+        variant="detail"
+        weight="600"
         style={styles.tileLabel}
         numberOfLines={label.includes(' ') ? 2 : 1}
         adjustsFontSizeToFit
@@ -216,7 +222,7 @@ function PinTile({
       >
         {label}
       </Text>
-    </Pressable>
+    </Touchable>
   )
 }
 
@@ -229,10 +235,9 @@ function OwnPin({
   children: ReactNode
   notice?: ReactNode
 }) {
-  const neutral = useResolvedNeutralColors()
   if (!info) return null
   return (
-    <View style={[styles.own, { borderColor: neutral.border, backgroundColor: neutral.surface }]}>
+    <Card raised padding="md" style={styles.own}>
       <View style={styles.ownRow}>
         <PinKindBadge
           info={info}
@@ -241,13 +246,17 @@ function OwnPin({
           strokeWidth={1.5}
         />
         <View style={styles.ownText}>
-          <Text style={styles.ownLabel}>{info.label}</Text>
-          <Text style={styles.ownMeta}>Active</Text>
+          <Text variant="label" weight="700">
+            {info.label}
+          </Text>
+          <Text variant="hint" tone="secondary">
+            Active
+          </Text>
         </View>
         {children}
       </View>
       {notice}
-    </View>
+    </Card>
   )
 }
 
@@ -256,19 +265,7 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   privacyWarning: { paddingTop: 8 },
-  hint: {
-    color: theme.neutral.textMuted,
-    fontSize: 13,
-    lineHeight: 18,
-  },
-  section: {
-    marginTop: 4,
-    color: theme.neutral.textSecondary,
-    fontSize: 12,
-    fontWeight: '700',
-    textTransform: 'uppercase',
-    letterSpacing: 0.6,
-  },
+  section: { marginTop: 4 },
   row: {
     flexDirection: 'row',
     gap: 8,
@@ -285,12 +282,7 @@ const styles = StyleSheet.create({
   tileWash: {
     borderRadius: 13,
   },
-  tileLabel: {
-    color: theme.neutral.textPrimary,
-    fontSize: 13,
-    fontWeight: '600',
-    textAlign: 'center',
-  },
+  tileLabel: { textAlign: 'center' },
   disabled: {
     opacity: 0.4,
   },
@@ -299,24 +291,10 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingHorizontal: 12,
   },
-  own: {
-    gap: 18,
-    padding: 12,
-    borderRadius: 12,
-    borderWidth: 1,
-  },
+  own: { gap: 18 },
   ownRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   ownText: {
     flex: 1,
     gap: 2,
-  },
-  ownLabel: {
-    color: theme.neutral.textPrimary,
-    fontSize: 15,
-    fontWeight: '700',
-  },
-  ownMeta: {
-    color: theme.neutral.textSecondary,
-    fontSize: 12,
   },
 })

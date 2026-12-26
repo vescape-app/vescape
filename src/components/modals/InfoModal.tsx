@@ -1,4 +1,3 @@
-import { StyleSheet } from 'react-native'
 import { InfoIcon, WarningCircleIcon } from 'phosphor-react-native'
 
 import { Text } from '@/components/base/Text'
@@ -46,18 +45,9 @@ export function InfoModal({
       bodyMaxHeight={280}
       footer={<Button label={dismissLabel} onPress={onRequestClose} />}
     >
-      <Text style={styles.message} selectable>
+      <Text variant="paragraph" tone="secondary" selectable>
         {message}
       </Text>
     </FadeCardModal>
   )
 }
-
-const styles = StyleSheet.create({
-  message: {
-    color: theme.neutral.textSecondary,
-    fontSize: 13,
-    fontWeight: '500',
-    lineHeight: 19,
-  },
-})

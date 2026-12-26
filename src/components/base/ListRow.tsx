@@ -112,14 +112,26 @@ export function ListRow({
             labelText
           )}
           {hint ? (
-            <Text variant="hint" tone="muted" numberOfLines={truncate ? 1 : undefined}>
+            <Text
+              variant="hint"
+              tone={disabled ? 'primary' : 'muted'}
+              numberOfLines={truncate ? 1 : undefined}
+            >
               {hint}
             </Text>
           ) : null}
           {meta}
         </View>
         {right}
-        {control ? <RowControl control={control} checked={checked} busy={busy} /> : null}
+        {control ? (
+          <RowControl
+            control={control}
+            checked={checked}
+            busy={busy}
+            disabled={disabled}
+            onDrag={onPress}
+          />
+        ) : null}
         {chevron ? (
           <CaretRightIcon size={theme.iconSize.lg} color={chevronColor} weight="bold" />
         ) : null}
@@ -177,23 +189,26 @@ function RowControl({
   control,
   checked,
   busy,
-}: Pick<ListRowProps, 'checked' | 'busy'> & { control: ListRowControl }) {
+  disabled,
+  onDrag,
+}: Pick<ListRowProps, 'checked' | 'busy' | 'disabled'> & {
+  control: ListRowControl
+  onDrag?: () => void
+}) {
   return (
     <View
-      pointerEvents="none"
+      pointerEvents={control === 'switch' && onDrag && !disabled ? 'auto' : 'none'}
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
     >
       {control === 'switch' ? (
-        <Switch value={checked ?? null} pending={busy} onValueChange={ignoreChange} />
+        <Switch value={checked ?? null} pending={busy} onValueChange={() => onDrag?.()} dragOnly />
       ) : (
         <RadioIndicator selected={checked === true} />
       )}
     </View>
   )
 }
-
-const ignoreChange = () => {}
 
 const useStyles = createThemedStyles(() => ({
   container: {

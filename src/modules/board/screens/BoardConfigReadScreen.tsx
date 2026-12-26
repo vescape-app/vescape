@@ -1,13 +1,10 @@
-import { InlineError } from '@/components/base/InlineError'
-import { PageScrollView } from '@/components/base/PageScrollView'
 import { useMemo } from 'react'
-import { StyleSheet } from 'react-native'
-import { SafeAreaView } from 'react-native-safe-area-context'
 import { useLocalSearchParams } from 'expo-router'
 
+import { InlineError } from '@/components/base/InlineError'
+import { Page } from '@/components/base/Page'
 import { IconHero } from '@/components/settings/IconHero'
 import { RawSection } from '@/components/settings/RawSection'
-import { theme } from '@/constants/theme'
 import {
   useBoardConfigFields,
   useBoardConfigValuesStore,
@@ -34,32 +31,19 @@ export default function BoardConfigReadScreen() {
   )
 
   return (
-    <SafeAreaView style={styles.container} edges={[]}>
-      <PageScrollView contentContainerStyle={styles.content}>
-        <IconHero
-          icons={RAW_BOARD_CONFIG_ICONS}
-          description="Details of the current or last saved Refloat configuration read for this board."
-        />
-        <InlineError message={configError} />
+    <Page padding="lg" gap="sm">
+      <IconHero
+        icons={RAW_BOARD_CONFIG_ICONS}
+        description="Details of the current or last saved Refloat configuration read for this board."
+      />
+      <InlineError message={configError} />
 
-        <RawSection
-          title="Config read"
-          data={meta}
-          exportName="board-config-meta"
-          empty="No saved config. Connect this board to read it"
-        />
-      </PageScrollView>
-    </SafeAreaView>
+      <RawSection
+        title="Config read"
+        data={meta}
+        exportName="board-config-meta"
+        empty="No saved config. Connect this board to read it"
+      />
+    </Page>
   )
 }
-
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: theme.neutral.bg,
-  },
-  content: {
-    padding: 16,
-    gap: 8,
-  },
-})

@@ -3,16 +3,15 @@ import { useCallback, useEffect, useState } from 'react'
 import { StyleSheet, View } from 'react-native'
 
 import { ConfirmModal } from '@/components/modals/ConfirmModal'
+import { theme } from '@/constants/theme'
 import { useSelectedBoardRailColor } from '@/modules/ride-together/lib/selectedBoardRailColor'
 import type { MapSelection } from '@/modules/map/lib/mapSelection'
 import { useMapStore } from '@/modules/map/store/mapStore'
 import { MapTargetSheetHost } from '@/modules/map-points/components/MapTargetSheetHost'
 import { useDeviceAccountReady } from '@/modules/profile/hooks/useDeviceAccountReady'
-import { useResolvedAccentColors } from '@/hooks/useTheme'
 import { placeEditorHref, routes } from '@/navigation/routes'
 import { FullMapControls } from '@/screens/main/map/FullMapControls'
 import { accountGateCopy, type AccountGateReason } from '@/screens/main/map/accountGate'
-import { navigationActionColors } from '@/screens/main/map/navigationActionColors'
 import type { MapModeOverlayProps } from '@/screens/main/map/mapModeOverlayTypes'
 
 export function MapModeOverlay({
@@ -79,12 +78,6 @@ export function MapModeOverlay({
     selectedNavigationTarget != null || (navigationTarget != null && !addMenuOpen)
   const activeNavigationAccepted =
     navigationRevision != null && acceptedNavigationRevision === navigationRevision
-  const accents = useResolvedAccentColors()
-  const navigationAction = navigationActionColors(
-    riderColor,
-    accents.green.light,
-    accents.green.light,
-  )
 
   const focusTargetOnMap = useCallback(
     (target: MapSelection) => {
@@ -207,8 +200,7 @@ export function MapModeOverlay({
             activeTargetSuppressed={addMenuOpen}
             bottom={sheetBottom}
             editingMapPointId={editingMapPointId}
-            actionColor={navigationAction.color}
-            actionTextColor={navigationAction.textColor}
+            actionColor={riderColor ?? theme.palette.green.light}
             onBeginEdit={setEditingMapPointId}
             onEndEdit={() => setEditingMapPointId(null)}
             onNavigateSelected={() => {
