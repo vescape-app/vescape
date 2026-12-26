@@ -32,6 +32,7 @@ private final class IOSWatchMirrorTransport: WatchMirrorTransport {
     pusher.pushColdState(channel: watchWeatherChannel, payload: weather.payload)
   }
   func pushRoute(_ payload: [String: Any]) { pusher.pushColdState(channel: watchRouteChannel, payload: payload) }
+  func pushDirectionPoint(_ payload: [String: Any]) { pusher.pushDirectionPoint(payload) }
   func pushLastBattery(_ battery: WatchLastBattery?) { pusher.pushLastBattery(battery) }
   func pushBoard(_ board: WatchBoardLights) { pusher.pushColdState(channel: watchBoardChannel, payload: board.payload) }
   private var lastRideNoticesSentAtMs: Int64 = 0
@@ -54,6 +55,7 @@ private final class IOSWatchMirrorTransport: WatchMirrorTransport {
   func pushSettings(_ settings: WatchSettings) {}
   func pushWeather(_ weather: WatchWeather) {}
   func pushRoute(_ payload: [String: Any]) {}
+  func pushDirectionPoint(_ payload: [String: Any]) {}
   func pushLastBattery(_ battery: WatchLastBattery?) {}
   func pushBoard(_ board: WatchBoardLights) {}
   func pushRideNotices(_ notices: [RideNotice]) {}
@@ -88,12 +90,17 @@ private final class IOSWatchMirrorSources: WatchMirrorSources {
   func subscribe(
     routeChanged: @escaping () -> Void,
     weatherChanged: @escaping (WatchWeather) -> Void,
-    routePayload: @escaping ([String: Any]) -> Void
+    routePayload: @escaping ([String: Any]) -> Void,
+    directionPointPayload: @escaping ([String: Any]) -> Void
   ) -> () -> Void {
     let removeWeather = WeatherCoordinator.shared.addNativeChangeListener { weatherChanged($0.watchWeather) }
     if let known = WeatherCoordinator.shared.current { weatherChanged(known.watchWeather) }
     NavigationController.shared.onWatchChange = routeChanged
-    WatchRouteMirror.shared.attach(to: NavigationController.shared, push: routePayload)
+    WatchRouteMirror.shared.attach(
+      to: NavigationController.shared,
+      push: routePayload,
+      pushDirectionPoint: directionPointPayload
+    )
     return {
       removeWeather()
       NavigationController.shared.onWatchChange = nil

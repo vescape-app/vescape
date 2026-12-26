@@ -17,6 +17,7 @@ protocol WatchMirrorTransport: AnyObject {
   func pushSettings(_ settings: WatchSettings)
   func pushWeather(_ weather: WatchWeather)
   func pushRoute(_ payload: [String: Any])
+  func pushDirectionPoint(_ payload: [String: Any])
   func pushBoard(_ board: WatchBoardLights)
   func pushRideNotices(_ notices: [RideNotice])
   /// @platform-diff Android publishes committed storage directly through WatchLastBatteryPusher.
@@ -29,7 +30,8 @@ protocol WatchMirrorSources: AnyObject {
   func subscribe(
     routeChanged: @escaping () -> Void,
     weatherChanged: @escaping (WatchWeather) -> Void,
-    routePayload: @escaping ([String: Any]) -> Void
+    routePayload: @escaping ([String: Any]) -> Void,
+    directionPointPayload: @escaping ([String: Any]) -> Void
   ) -> () -> Void
 }
 
@@ -127,6 +129,10 @@ final class WatchMirrorCoordinator {
       routePayload: { [weak self] payload in
         guard let self, running, generation == currentGeneration else { return }
         transport.pushRoute(payload)
+      },
+      directionPointPayload: { [weak self] payload in
+        guard let self, running, generation == currentGeneration else { return }
+        transport.pushDirectionPoint(payload)
       }
     )
     tick.start()

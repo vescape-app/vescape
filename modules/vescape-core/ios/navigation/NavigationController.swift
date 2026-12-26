@@ -79,6 +79,10 @@ final class NavigationController {
   /// @parity /modules/vescape-core/src/index.ts `NAVIGATION_REROUTE_DISTANCE`
   static let defaultRerouteDistanceMeters = 50.0
   static let rerouteDistanceRange = 1.0...1000.0
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/navigation/NavigationController.kt `NEAR_TARGET_ENTER_METERS`
+  static let nearTargetEnterMeters = 100.0
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/navigation/NavigationController.kt `NEAR_TARGET_EXIT_METERS`
+  static let nearTargetExitMeters = 125.0
   private static let automaticMinBackoffMs = 30_000.0
   private static let automaticMaxBackoffMs = 300_000.0
 
@@ -108,7 +112,11 @@ final class NavigationController {
 
   private var revision: Int64 = 0
   private var state: Navigation?
+  private var target: (latitude: Double, longitude: Double)?
+  private var nearTargetState = false
   var current: Navigation? { lock.withLock { state } }
+  var currentTarget: (latitude: Double, longitude: Double)? { lock.withLock { target } }
+  var nearTarget: Bool { lock.withLock { nearTargetState } }
 
   private var profile: NavigationProfile = .default
 
@@ -129,6 +137,9 @@ final class NavigationController {
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/navigation/NavigationController.kt `onPathChange`
   var onPathChange: (([(latitude: Double, longitude: Double)]?) -> Void)?
+
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/navigation/NavigationController.kt `onTargetChange`
+  var onTargetChange: (((latitude: Double, longitude: Double)?, Bool) -> Void)?
 
   var currentPath: [(latitude: Double, longitude: Double)]? { lock.withLock { ridePath(state) } }
 
@@ -172,15 +183,64 @@ final class NavigationController {
     }
   }
 
+  private func isValidCoordinate(_ latitude: Double, _ longitude: Double) -> Bool {
+    latitude.isFinite && longitude.isFinite && latitude >= -90 && latitude <= 90 && longitude >= -180 && longitude <= 180
+  }
+
+  private func sameTarget(
+    _ a: (latitude: Double, longitude: Double)?,
+    _ b: (latitude: Double, longitude: Double)?
+  ) -> Bool {
+    switch (a, b) {
+    case (nil, nil): return true
+    case let (a?, b?): return a.latitude == b.latitude && a.longitude == b.longitude
+    default: return false
+    }
+  }
+
+  private func updateProximityLocked() -> Bool {
+    let next: Bool
+    if let activeTarget = target {
+      if let fix = latestFix,
+        isValidCoordinate(fix.latitude, fix.longitude),
+        isValidCoordinate(activeTarget.latitude, activeTarget.longitude)
+      {
+        let distanceMeters = GeoMath.distanceMeters(
+          fix.latitude, fix.longitude, activeTarget.latitude, activeTarget.longitude
+        )
+        next = nearTargetState
+          ? distanceMeters <= Self.nearTargetExitMeters
+          : distanceMeters <= Self.nearTargetEnterMeters
+      } else {
+        next = nearTargetState
+      }
+    } else {
+      next = false
+    }
+    guard next != nearTargetState else { return false }
+    nearTargetState = next
+    if nearTargetState, automaticRequest != nil {
+      automaticRequest = nil
+      _ = claimRequestLocked()
+    }
+    return true
+  }
+
   func onFix(latitude: Double, longitude: Double, speedMps: Double?) {
+    guard isValidCoordinate(latitude, longitude) else { return }
     let work: (Int, Navigation, NavigationProfile)? = lock.withLock {
       latestFix = (latitude, longitude, speedMps)
+      if updateProximityLocked() {
+        onChange?(state)
+        onTargetChange?(target, nearTargetState)
+        onWatchChange?()
+      }
       let next = progressAtLatestFix()
       if progress != next {
         progress = next
         onProgressChange?(next)
       }
-      guard let next, let navigation = state, computingRequest == nil, automaticRequest == nil,
+      guard !nearTargetState, let next, let navigation = state, computingRequest == nil, automaticRequest == nil,
         next.deviationMeters > rerouteDistanceMeters, nowMillis() >= nextAutomaticAtMs
       else { return nil }
       let request = claimRequestLocked()
@@ -194,10 +254,12 @@ final class NavigationController {
         latitude, longitude, requested)
       publish(request, replacement, keepUsablePath: true, automatic: true)
       lock.withLock {
-        if automaticRequest == request { automaticRequest = nil }
-        nextAutomaticAtMs = nowMillis() + automaticBackoffMs
-        automaticBackoffMs = replacement.status == .ready
-          ? Self.automaticMinBackoffMs : min(automaticBackoffMs * 2, Self.automaticMaxBackoffMs)
+        if automaticRequest == request {
+          automaticRequest = nil
+          nextAutomaticAtMs = nowMillis() + automaticBackoffMs
+          automaticBackoffMs = replacement.status == .ready
+            ? Self.automaticMinBackoffMs : min(automaticBackoffMs * 2, Self.automaticMaxBackoffMs)
+        }
       }
       endComputing(request)
     }
@@ -234,13 +296,28 @@ final class NavigationController {
       if let stored = await store.loadProfile() {
         lock.withLock { if !profileChosen { profile = stored } }
       }
-      guard let stored = await store.load() else { return }
       let directionPoint: (latitude: Double, longitude: Double)?
       do { directionPoint = try await store.directionPoint() }
       catch {
         RecordingStorageFailure.reportRead(operation: "direction_point_read", error: error)
         return
       }
+      let active: Bool = lock.withLock {
+        guard request == generation else { return false }
+        let previousTarget = target
+        let previousNear = nearTargetState
+        target = directionPoint
+        nearTargetState = false
+        _ = updateProximityLocked()
+        if !sameTarget(previousTarget, target) || previousNear != nearTargetState {
+          onTargetChange?(target, nearTargetState)
+          if previousNear != nearTargetState { onChange?(state) }
+          onWatchChange?()
+        }
+        return true
+      }
+      guard active else { return }
+      guard let stored = await store.load() else { return }
       let matchesDirectionPoint = stored.targetLatitude == directionPoint?.latitude
         && stored.targetLongitude == directionPoint?.longitude
       let usable = matchesDirectionPoint ? stored : nil
@@ -255,7 +332,20 @@ final class NavigationController {
     fromLatitude: Double?,
     fromLongitude: Double?
   ) {
-    let request = claimRequest()
+    let request: Int = lock.withLock {
+      let claimed = claimRequestLocked()
+      automaticRequest = nil
+      nextAutomaticAtMs = 0
+      automaticBackoffMs = Self.automaticMinBackoffMs
+      let previousNear = nearTargetState
+      target = (toLatitude, toLongitude)
+      nearTargetState = false
+      _ = updateProximityLocked()
+      onTargetChange?(target, nearTargetState)
+      if previousNear != nearTargetState { onChange?(state) }
+      onWatchChange?()
+      return claimed
+    }
     publish(request, nil)
 
     guard let fromLatitude, let fromLongitude else {
@@ -294,8 +384,20 @@ final class NavigationController {
     fromLatitude: Double?,
     fromLongitude: Double?
   ) {
-    let request = claimRequest()
-    let requested = currentProfile
+    let (request, requested): (Int, NavigationProfile) = lock.withLock {
+      let claimed = claimRequestLocked()
+      let nextTarget = (latitude: toLatitude, longitude: toLongitude)
+      if !sameTarget(target, nextTarget) {
+        let previousNear = nearTargetState
+        target = nextTarget
+        nearTargetState = false
+        _ = updateProximityLocked()
+        onTargetChange?(target, nearTargetState)
+        if previousNear != nearTargetState { onChange?(state) }
+        onWatchChange?()
+      }
+      return (claimed, profile)
+    }
 
     guard let fromLatitude, let fromLongitude else {
       publish(
@@ -388,7 +490,23 @@ final class NavigationController {
   }
 
   func clear() {
-    publish(claimRequest(), nil)
+    let request: Int = lock.withLock {
+      let claimed = claimRequestLocked()
+      let hadTarget = target != nil
+      let wasNear = nearTargetState
+      target = nil
+      nearTargetState = false
+      automaticRequest = nil
+      nextAutomaticAtMs = 0
+      automaticBackoffMs = Self.automaticMinBackoffMs
+      if hadTarget || wasNear {
+        onTargetChange?(nil, false)
+        if wasNear && state == nil { onChange?(nil) }
+        onWatchChange?()
+      }
+      return claimed
+    }
+    publish(request, nil)
   }
 
   private func publish(_ request: Int, _ navigation: Navigation?, keepUsablePath: Bool = false, automatic: Bool = false) {

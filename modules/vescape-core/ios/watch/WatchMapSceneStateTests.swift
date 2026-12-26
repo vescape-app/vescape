@@ -12,8 +12,8 @@ final class WatchMapSceneStateTests: XCTestCase {
   }
   private let group = WatchRideTogether(courseDeg: 180, spanM: 1200, riders: [])
   private let ready = WatchRouteStatus(phase: .ready, routeId: 7)
-  private func scene(_ frame: WatchFrame, status: WatchRouteStatus?, group: WatchRideTogether?, ambient: Bool = false, trail: Bool = true, groupOnTelemetry: Bool = true, routeOnTelemetry: Bool = true, streetMap: Bool = true, mapGauges: Int = 60) -> WatchMapSceneState {
-    WatchMapSceneState(frame: frame, routeId: 7, routeStatus: status, group: group, ambient: ambient, telemetryTrailEnabled: trail, telemetryGroupEnabled: groupOnTelemetry, telemetryRouteEnabled: routeOnTelemetry, streetMapEnabled: streetMap, mapGaugesPercent: mapGauges)
+  private func scene(_ frame: WatchFrame, status: WatchRouteStatus?, group: WatchRideTogether?, ambient: Bool = false, trail: Bool = true, groupOnTelemetry: Bool = true, routeOnTelemetry: Bool = true, streetMap: Bool = true, mapGauges: Int = 60, directionPoint: WatchDirectionPoint? = nil) -> WatchMapSceneState {
+    WatchMapSceneState(frame: frame, routeId: 7, routeStatus: status, group: group, ambient: ambient, telemetryTrailEnabled: trail, telemetryGroupEnabled: groupOnTelemetry, telemetryRouteEnabled: routeOnTelemetry, streetMapEnabled: streetMap, mapGaugesPercent: mapGauges, directionPoint: directionPoint)
   }
 
   func testNavigationEndingFallsThroughGroupAndStandaloneWithoutLosingRiderHistory() {
@@ -138,5 +138,32 @@ final class WatchMapSceneStateTests: XCTestCase {
     XCTAssertTrue(off.drawMap)
     XCTAssertEqual(off.trailAlpha(navFocus: 0), 1)
     XCTAssertTrue(scene(frame, status: ready, group: nil).drawStreetMap)
+  }
+
+  func testDestinationPinStaysVisibleAcrossRouteStatesWhileNearTargetHidesRouteDots() {
+    let far = WatchDirectionPoint(latitude: 50.01, longitude: 19.01, nearTarget: false)
+    let near = WatchDirectionPoint(latitude: 50.01, longitude: 19.01, nearTarget: true)
+    let expected = WatchMapPosition(latitude: 50.01, longitude: 19.01)
+
+    let readyScene = scene(frame, status: ready, group: nil, directionPoint: far)
+    XCTAssertTrue(readyScene.drawRoute)
+    XCTAssertEqual(readyScene.destinationPin, expected)
+    XCTAssertFalse(readyScene.destinationPinFailed)
+
+    let nearScene = scene(frame, status: ready, group: nil, directionPoint: near)
+    XCTAssertTrue(nearScene.hasNavigation)
+    XCTAssertFalse(nearScene.drawRoute)
+    XCTAssertEqual(nearScene.destinationPin, expected)
+
+    let computing = scene(frame, status: WatchRouteStatus(phase: .computing), group: nil, directionPoint: far)
+    XCTAssertEqual(computing.destinationPin, expected)
+    XCTAssertFalse(computing.destinationPinFailed)
+
+    let failed = scene(frame, status: WatchRouteStatus(phase: .failed), group: nil, directionPoint: far)
+    XCTAssertEqual(failed.destinationPin, expected)
+    XCTAssertTrue(failed.destinationPinFailed)
+
+    XCTAssertNil(scene(frame, status: ready, group: nil, directionPoint: nil).destinationPin)
+    XCTAssertNil(scene(frame, status: ready, group: nil, ambient: true, directionPoint: far).destinationPin)
   }
 }

@@ -147,6 +147,7 @@ export function NavigationMapLayers({
 }) {
   const neutral = useResolvedNeutralColors()
   const navigation = useMapStore((state) => state.navigation)
+  const navigationNearTarget = useMapStore((state) => state.navigationNearTarget)
   const navigationFailed = navigation != null && navigation.status !== 'ready'
   const progress = useMapStore((state) => state.routeProgress)
   const showConnector = useNavigationDiagnosticsStore((state) => state.showProjectionConnector)
@@ -154,8 +155,8 @@ export function NavigationMapLayers({
     state.showProjectionConnector ? state.gpsFix : null,
   )
   const navigationShape = useMemo(
-    () => navigationPathShape(navigation, progress),
-    [navigation, progress],
+    () => (navigationNearTarget ? null : navigationPathShape(navigation, progress)),
+    [navigation, navigationNearTarget, progress],
   )
   const connector =
     showConnector && progress && gpsFix
