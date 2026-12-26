@@ -1,13 +1,11 @@
-import { PageScrollView } from '@/components/base/PageScrollView'
+import { Page } from '@/components/base/Page'
 import { useState } from 'react'
 import { StyleSheet, View } from 'react-native'
-import { SafeAreaView } from 'react-native-safe-area-context'
 
 import { Markdown } from '@/components/base/Markdown'
 import { ShowcaseCard } from '@/components/dev/ShowcaseCard'
 import { ChipRow, ToggleRow, ValueRow } from '@/components/dev/ShowcaseControls'
 import { IconHero } from '@/components/settings/IconHero'
-import { theme } from '@/constants/theme'
 import { DASH } from '@/helpers/format'
 import { SHOWCASE_ICONS } from '@/screens/showcase/showcaseIcons'
 
@@ -131,20 +129,16 @@ function MarkdownShowcase() {
 
 export default function MarkdownComponentsPage() {
   return (
-    <SafeAreaView style={styles.container} edges={[]}>
-      <PageScrollView contentContainerStyle={styles.content}>
-        <IconHero
-          icons={SHOWCASE_ICONS.markdown}
-          description="Native Markdown rendering, no WebView. Links, images, nesting, and scrolling tables."
-        />
-        <MarkdownShowcase />
-      </PageScrollView>
-    </SafeAreaView>
+    <Page>
+      <IconHero
+        icons={SHOWCASE_ICONS.markdown}
+        description="Native Markdown rendering, no WebView. Links, images, nesting, and scrolling tables."
+      />
+      <MarkdownShowcase />
+    </Page>
   )
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: theme.neutral.bg },
-  content: { padding: 12, gap: 12, paddingBottom: 40 },
   narrow: { width: 200 },
 })

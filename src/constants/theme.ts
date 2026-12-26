@@ -542,7 +542,7 @@ export const interaction = {
     borderless: true,
     foreground: true,
   },
-  pressedBg: neutral.surface,
+  pressedBg: alpha(neutral.textSecondary, 0.12),
   pressedOpacity: 0.55,
   disabledOpacity: 0.6,
 } as const
@@ -563,6 +563,14 @@ export const personalizationColorOptions = [
   { id: 'purple', value: palette.purple.color },
   { id: 'violet', value: palette.violet.color },
 ] as const
+
+export const radius = { xs: 4, sm: 8, md: 12, lg: 16, pill: 999 } as const
+
+export const space = { xs: 4, sm: 8, md: 12, lg: 16, xl: 24 } as const
+
+export type Space = keyof typeof space
+
+export const iconSize = { xs: 12, sm: 14, md: 16, lg: 18, xl: 20, xxl: 24 } as const
 
 export type FontWeight = '300' | '400' | '500' | '600' | '700' | '800' | '900'
 
@@ -597,6 +605,9 @@ export const theme = {
   zone,
   interaction,
   personalizationColorOptions,
+  radius,
+  space,
+  iconSize,
   font,
   mono,
 } as const

@@ -1,7 +1,8 @@
-import { Pressable, ScrollView, StyleSheet } from 'react-native'
+import { ScrollView, StyleSheet } from 'react-native'
 import { CheckIcon } from 'phosphor-react-native'
 
 import { Text } from '@/components/base/Text'
+import { Touchable } from '@/components/base/Touchable'
 import { useAccent } from '@/components/controls/accent'
 import { useColoredControlSurface } from '@/components/controls/coloredControlSurface'
 import type { SelectOption } from '@/components/forms/Select'
@@ -27,18 +28,18 @@ export function DropdownOptionList<T extends string>({
       {options.map((option, index) => {
         const selected = option.value === value
         return (
-          <Pressable
+          <Touchable
             key={option.value}
             {...(testID ? { testID: `${testID}-option-${option.value}` } : {})}
-            style={({ pressed }) => [
+            feedback="row"
+            style={[
               styles.option,
               index < options.length - 1 && styles.optionBorder,
               selected && { backgroundColor: surface.selected },
-              pressed && styles.optionPressed,
             ]}
             onPress={() => onSelect(option.value)}
             accessibilityRole="menuitem"
-            accessibilityState={{ selected }}
+            selected={selected}
           >
             <Text
               style={[styles.optionText, selected && { color: surface.tint, fontWeight: '600' }]}
@@ -46,7 +47,7 @@ export function DropdownOptionList<T extends string>({
               {option.label}
             </Text>
             {selected ? <CheckIcon size={14} color={surface.tint} weight="bold" /> : null}
-          </Pressable>
+          </Touchable>
         )
       })}
     </ScrollView>
@@ -64,9 +65,6 @@ const styles = StyleSheet.create({
   optionBorder: {
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: theme.control.divider,
-  },
-  optionPressed: {
-    backgroundColor: theme.control.backgroundPressed,
   },
   optionText: {
     color: theme.control.text,

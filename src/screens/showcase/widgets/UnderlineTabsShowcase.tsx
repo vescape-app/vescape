@@ -11,7 +11,7 @@ import {
 import { Button } from '@/components/base/Button'
 import { IconButton } from '@/components/base/IconButton'
 import { Text } from '@/components/base/Text'
-import { UnderlineTabs, type UnderlineTab } from '@/components/widgets/UnderlineTabs'
+import { UnderlineTabs, type UnderlineTab } from '@/components/controls/UnderlineTabs'
 import { ShowcaseCard } from '@/components/dev/ShowcaseCard'
 import { ChipRow } from '@/components/dev/ShowcaseControls'
 import { SearchInput } from '@/components/forms/SearchInput'

@@ -1,10 +1,9 @@
 import { useState } from 'react'
 import { StyleSheet, View } from 'react-native'
-import { SafeAreaView } from 'react-native-safe-area-context'
 import { Stack } from 'expo-router'
 import type { Icon, IconWeight } from 'phosphor-react-native'
 
-import { PageScrollView } from '@/components/base/PageScrollView'
+import { Page } from '@/components/base/Page'
 import { Text } from '@/components/base/Text'
 import { ShowcaseCard } from '@/components/dev/ShowcaseCard'
 import { ChipRow, ToggleRow } from '@/components/dev/ShowcaseControls'
@@ -47,9 +46,9 @@ function IconSamples({ icon: Glyph }: { icon: Icon }) {
 
 export default function IconsPage() {
   return (
-    <SafeAreaView style={styles.container} edges={[]}>
+    <>
       <Stack.Screen options={{ title: 'Icons' }} />
-      <PageScrollView contentContainerStyle={styles.content}>
+      <Page>
         <IconHero
           icons={SHOWCASE_ICONS.icons}
           description="Custom Vescape icons in all six Phosphor weights."
@@ -67,14 +66,12 @@ export default function IconsPage() {
           <IconSamples icon={ElectricSkateboardIcon} />
         </ShowcaseCard>
         <BoardConfigRouteShowcase />
-      </PageScrollView>
-    </SafeAreaView>
+      </Page>
+    </>
   )
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: theme.neutral.bg },
-  content: { padding: 12, gap: 12, paddingBottom: 40 },
   samples: { gap: 8 },
   grid: { flexDirection: 'row', flexWrap: 'wrap', rowGap: 16, paddingVertical: 12 },
   sample: { width: '33.33%', alignItems: 'center', gap: 6 },

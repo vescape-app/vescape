@@ -1,8 +1,11 @@
 import { useMemo } from 'react'
-import { Pressable, Share, StyleSheet, View } from 'react-native'
-import { Text } from '@/components/base/Text'
+import { Share, StyleSheet, View } from 'react-native'
 import { ExportIcon } from 'phosphor-react-native'
 
+import { Button } from '@/components/base/Button'
+import { Card } from '@/components/base/Card'
+import { Text } from '@/components/base/Text'
+import { SettingsSectionTitle } from '@/components/settings/SettingsSectionTitle'
 import { theme, type ThemeColor } from '@/constants/theme'
 import { tokenizeJson, type JsonTokenType } from '@/helpers/jsonHighlight'
 import { useResolvedNeutralColors } from '@/hooks/useTheme'
@@ -36,26 +39,22 @@ export function RawSection({ title, data, exportName, empty }: RawSectionProps) 
   return (
     <>
       <View style={styles.sectionHeader}>
-        <Text style={styles.sectionTitle}>{title}</Text>
+        <SettingsSectionTitle>{title}</SettingsSectionTitle>
         {entries.length > 0 ? (
-          <Pressable
-            style={[
-              styles.exportButton,
-              { backgroundColor: neutral.surface, borderColor: neutral.border },
-            ]}
+          <Button
+            label="Export JSON"
+            variant="secondary"
+            size="sm"
+            icon={ExportIcon}
             onPress={handleExport}
-            hitSlop={8}
-          >
-            <ExportIcon size={14} color={theme.palette.sky.light} weight="bold" />
-            <Text style={styles.exportText}>Export JSON</Text>
-          </Pressable>
+          />
         ) : null}
       </View>
-      <View
-        style={[styles.card, { backgroundColor: neutral.surface, borderColor: neutral.border }]}
-      >
+      <Card raised>
         {entries.length === 0 ? (
-          <Text style={styles.emptyText}>{empty ?? 'No data'}</Text>
+          <Text variant="detail" tone="dim" style={styles.emptyText}>
+            {empty ?? 'No data'}
+          </Text>
         ) : (
           entries.map(([key, value]) => {
             const isObject = value !== null && typeof value === 'object'
@@ -72,7 +71,7 @@ export function RawSection({ title, data, exportName, empty }: RawSectionProps) 
             )
           })
         )}
-      </View>
+      </Card>
     </>
   )
 }
@@ -95,35 +94,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginTop: 8,
-    marginBottom: 4,
-    marginLeft: 4,
-  },
-  sectionTitle: {
-    color: theme.neutral.textMuted,
-    fontSize: 13,
-    fontWeight: '700',
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
-  },
-  exportButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 8,
-    borderWidth: 1,
-  },
-  exportText: {
-    color: theme.palette.sky.light,
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  card: {
-    borderRadius: 12,
-    borderWidth: 1,
-    overflow: 'hidden',
   },
   kvRow: {
     flexDirection: 'row',
@@ -157,8 +127,6 @@ const styles = StyleSheet.create({
     fontFamily: 'monospace',
   },
   emptyText: {
-    color: theme.neutral.textDim,
-    fontSize: 13,
     padding: 14,
   },
 })

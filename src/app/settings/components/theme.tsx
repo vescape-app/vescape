@@ -3,7 +3,7 @@ import { ThemePicker } from '@/modules/settings/components/ThemePicker'
 import { StyleSheet, View } from 'react-native'
 import { GearSixIcon, TrashIcon } from 'phosphor-react-native'
 
-import { PageScrollView } from '@/components/base/PageScrollView'
+import { Page } from '@/components/base/Page'
 import { Button } from '@/components/base/Button'
 import { IconButton } from '@/components/base/IconButton'
 import { Text } from '@/components/base/Text'
@@ -43,7 +43,7 @@ export default function ThemeShowcase() {
   const telemetry = useResolvedTelemetryColors()
 
   return (
-    <PageScrollView style={styles.screen} contentContainerStyle={styles.content}>
+    <Page>
       <IconHero
         icons={SHOWCASE_ICONS.theme}
         description={`Active appearance: ${appearance}. White is the content canvas; navy identifies interaction.`}
@@ -112,13 +112,11 @@ export default function ThemeShowcase() {
           </View>
         </View>
       </ThemeSection>
-    </PageScrollView>
+    </Page>
   )
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: theme.neutral.bg },
-  content: { padding: 12, gap: 12, paddingBottom: 40 },
   section: {
     gap: 10,
     paddingHorizontal: 2,

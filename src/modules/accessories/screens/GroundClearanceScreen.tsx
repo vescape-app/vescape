@@ -1,9 +1,7 @@
 import type { TrioIcons } from '@/components/base/IconTrio'
 import { InlineError } from '@/components/base/InlineError'
-import { PageScrollView } from '@/components/base/PageScrollView'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { StyleSheet } from 'react-native'
-import { SafeAreaView } from 'react-native-safe-area-context'
 import {
   ArrowLineDownIcon,
   ArrowLineUpIcon,
@@ -18,6 +16,7 @@ import {
   type GroundClearanceDirection,
 } from 'vescape-core'
 
+import { Page } from '@/components/base/Page'
 import { Text } from '@/components/base/Text'
 import { Stepper } from '@/components/forms/Stepper'
 import { SegmentedToggle } from '@/components/controls/SegmentedToggle'
@@ -134,13 +133,13 @@ export function GroundClearanceScreen({
 
   if (!accessory || !capability) {
     return (
-      <SafeAreaView style={styles.container} edges={[]}>
+      <Page scroll={false}>
         <EmptyState
           icons={GROUND_CLEARANCE_ICONS}
           title="Sensor not found"
           description="This accessory no longer offers a ground-clearance sensor on this phone. Open it from the Board selector to see what it does offer."
         />
-      </SafeAreaView>
+      </Page>
     )
   }
 
@@ -148,163 +147,146 @@ export function GroundClearanceScreen({
   const configured = saved != null && saved.problem == null
 
   return (
-    <SafeAreaView style={styles.container} edges={[]}>
-      <PageScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        <IconHero
-          icons={GROUND_CLEARANCE_ICONS}
-          title="Ground clearance"
-          description="Measures how far the board sits above the ground and turns that into Remote Tilt while you ride."
+    <Page keyboardShouldPersistTaps="handled">
+      <IconHero
+        icons={GROUND_CLEARANCE_ICONS}
+        title="Ground clearance"
+        description="Measures how far the board sits above the ground and turns that into Remote Tilt while you ride."
+      />
+      <CapabilityEnabledControl
+        accessoryId={accessoryId}
+        capability={capability}
+        accent={theme.palette.sky.color}
+      />
+      <SettingsSectionTitle>Sampling rate</SettingsSectionTitle>
+      <SettingsCard>
+        <SettingsRow
+          icon={PulseIcon}
+          iconColor={theme.palette.teal.color}
+          label="Rate"
+          hint="How often the sensor reports a distance."
+          right={
+            <SegmentedToggle
+              variant="secondary"
+              options={capability.ratesHz.map((rateHz) => ({
+                value: String(rateHz),
+                label: `${rateHz} Hz`,
+              }))}
+              value={String(capability.selectedRateHz ?? capability.ratesHz[0] ?? '')}
+              onChange={(rateHz) => changeRate(Number(rateHz))}
+              disabled={rate.pending || !capability.supported}
+              testID="ground-clearance-rate"
+            />
+          }
         />
-        <CapabilityEnabledControl
+      </SettingsCard>
+      <InlineError message={rate.error} />
+      {capability.enabled !== false ? (
+        <GroundClearanceTelemetry
           accessoryId={accessoryId}
-          capability={capability}
-          accent={theme.palette.sky.color}
+          capabilityId={capabilityId}
+          range={{ min: capability.rangeMin ?? 3, max: capability.rangeMax ?? 100 }}
         />
-        <SettingsSectionTitle>Sampling rate</SettingsSectionTitle>
-        <SettingsCard>
-          <SettingsRow
-            icon={PulseIcon}
-            iconColor={theme.palette.teal.color}
-            label="Rate"
-            hint="How often the sensor reports a distance."
-            right={
-              <SegmentedToggle
-                variant="secondary"
-                options={capability.ratesHz.map((rateHz) => ({
-                  value: String(rateHz),
-                  label: `${rateHz} Hz`,
-                }))}
-                value={String(capability.selectedRateHz ?? capability.ratesHz[0] ?? '')}
-                onChange={(rateHz) => changeRate(Number(rateHz))}
-                disabled={rate.pending || !capability.supported}
-                testID="ground-clearance-rate"
-              />
-            }
-          />
-        </SettingsCard>
-        <InlineError message={rate.error} />
-        {capability.enabled !== false ? (
-          <GroundClearanceTelemetry
-            accessoryId={accessoryId}
-            capabilityId={capabilityId}
-            range={{ min: capability.rangeMin ?? 3, max: capability.rangeMax ?? 100 }}
-          />
-        ) : (
-          <Text style={styles.hint}>
-            Sensor disabled. Measurements and automatic tilt are stopped.
-          </Text>
-        )}
+      ) : (
+        <Text variant="note" tone="secondary">
+          Sensor disabled. Measurements and automatic tilt are stopped.
+        </Text>
+      )}
 
-        {!configured ? (
-          <Text style={styles.explainer}>
-            Not set up yet. Watch the live distance above, then set the far and near distances
-            below.
-          </Text>
-        ) : null}
+      {!configured ? (
+        <Text variant="note" tone="secondary" style={styles.inset}>
+          Not set up yet. Watch the live distance above, then set the far and near distances below.
+        </Text>
+      ) : null}
 
-        {blocking ? (
-          <Text style={styles.warning} testID="ground-clearance-problem">
-            {calibrationProblemCopy(blocking)}
-          </Text>
-        ) : null}
+      {blocking ? (
+        <Text variant="note" tone="caution" style={styles.inset} testID="ground-clearance-problem">
+          {calibrationProblemCopy(blocking)}
+        </Text>
+      ) : null}
 
-        {draft ? (
-          <>
-            <SettingsSectionTitle>Distances</SettingsSectionTitle>
-            <SettingsCard>
-              <SettingsRow
-                icon={ArrowLineUpIcon}
-                iconColor={theme.palette.sky.color}
-                label="Far"
-                hint="Correction starts here."
-                right={
-                  <Stepper
-                    value={draft.farCm}
-                    unit="cm"
-                    min={capability.rangeMin ?? undefined}
-                    max={capability.rangeMax ?? undefined}
-                    onChange={(farCm) => edit({ farCm })}
-                    testIDPrefix="ground-clearance-far"
-                  />
-                }
-              />
-              <SettingsRow
-                icon={ArrowLineDownIcon}
-                iconColor={theme.palette.sky.color}
-                label="Near"
-                hint="Full strength here. Always below the far distance."
-                right={
-                  <Stepper
-                    value={draft.nearCm}
-                    unit="cm"
-                    min={capability.rangeMin ?? undefined}
-                    max={capability.rangeMax ?? undefined}
-                    onChange={(nearCm) => edit({ nearCm })}
-                    testIDPrefix="ground-clearance-near"
-                  />
-                }
-              />
-            </SettingsCard>
+      {draft ? (
+        <>
+          <SettingsSectionTitle>Distances</SettingsSectionTitle>
+          <SettingsCard>
+            <SettingsRow
+              icon={ArrowLineUpIcon}
+              iconColor={theme.palette.sky.color}
+              label="Far"
+              hint="Correction starts here."
+              right={
+                <Stepper
+                  value={draft.farCm}
+                  unit="cm"
+                  min={capability.rangeMin ?? undefined}
+                  max={capability.rangeMax ?? undefined}
+                  onChange={(farCm) => edit({ farCm })}
+                  testIDPrefix="ground-clearance-far"
+                />
+              }
+            />
+            <SettingsRow
+              icon={ArrowLineDownIcon}
+              iconColor={theme.palette.sky.color}
+              label="Near"
+              hint="Full strength here. Always below the far distance."
+              right={
+                <Stepper
+                  value={draft.nearCm}
+                  unit="cm"
+                  min={capability.rangeMin ?? undefined}
+                  max={capability.rangeMax ?? undefined}
+                  onChange={(nearCm) => edit({ nearCm })}
+                  testIDPrefix="ground-clearance-near"
+                />
+              }
+            />
+          </SettingsCard>
 
-            <SettingsSectionTitle>Mounting</SettingsSectionTitle>
-            <SettingsCard>
-              <SettingsRow
-                icon={CompassIcon}
-                iconColor={theme.palette.purple.color}
-                label="Mounted at"
-                hint={directionCopy(draft.direction)}
-                right={
-                  <SegmentedToggle
-                    variant="secondary"
-                    options={[
-                      { value: 'nose', label: 'Nose' },
-                      { value: 'tail', label: 'Tail' },
-                    ]}
-                    value={draft.direction}
-                    onChange={(direction) => edit({ direction })}
-                    testID="ground-clearance-direction"
-                  />
-                }
-              />
-              <SettingsRow
-                icon={SlidersIcon}
-                iconColor={theme.palette.orange.color}
-                label="Strength"
-                hint="The most Remote Tilt this sensor may command."
-                right={
-                  <Stepper
-                    value={draft.strengthPercent}
-                    unit="%"
-                    min={1}
-                    max={100}
-                    step={5}
-                    onChange={(strengthPercent) => edit({ strengthPercent })}
-                    testIDPrefix="ground-clearance-strength"
-                  />
-                }
-              />
-            </SettingsCard>
-          </>
-        ) : null}
-      </PageScrollView>
-    </SafeAreaView>
+          <SettingsSectionTitle>Mounting</SettingsSectionTitle>
+          <SettingsCard>
+            <SettingsRow
+              icon={CompassIcon}
+              iconColor={theme.palette.purple.color}
+              label="Mounted at"
+              hint={directionCopy(draft.direction)}
+              right={
+                <SegmentedToggle
+                  variant="secondary"
+                  options={[
+                    { value: 'nose', label: 'Nose' },
+                    { value: 'tail', label: 'Tail' },
+                  ]}
+                  value={draft.direction}
+                  onChange={(direction) => edit({ direction })}
+                  testID="ground-clearance-direction"
+                />
+              }
+            />
+            <SettingsRow
+              icon={SlidersIcon}
+              iconColor={theme.palette.orange.color}
+              label="Strength"
+              hint="The most Remote Tilt this sensor may command."
+              right={
+                <Stepper
+                  value={draft.strengthPercent}
+                  unit="%"
+                  min={1}
+                  max={100}
+                  step={5}
+                  onChange={(strengthPercent) => edit({ strengthPercent })}
+                  testIDPrefix="ground-clearance-strength"
+                />
+              }
+            />
+          </SettingsCard>
+        </>
+      ) : null}
+    </Page>
   )
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: theme.neutral.bg },
-  content: { padding: 12, gap: 10, paddingBottom: 40 },
-  hint: { color: theme.neutral.textSecondary, fontSize: 12, lineHeight: 16 },
-  explainer: {
-    color: theme.neutral.textSecondary,
-    fontSize: 12,
-    lineHeight: 17,
-    paddingHorizontal: 4,
-  },
-  warning: {
-    color: theme.status.caution.text,
-    fontSize: 12,
-    lineHeight: 17,
-    paddingHorizontal: 4,
-  },
+  inset: { paddingHorizontal: theme.space.xs },
 })

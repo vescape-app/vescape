@@ -50,6 +50,7 @@ test('rejects direct control foregrounds outside surface components even alongsi
   ).toEqual([
     'src/example.tsx: direct control foreground uses: 1, approved: 0 (use useSurfaceColors or useAccentColor)',
   ])
+  expect(check('createThemedStyles((t) => ({ a: { color: t.control.text } }))')).toHaveLength(1)
   expect(check('const color = CONTROL_INK.border')).toEqual([
     'src/example.tsx: direct control foreground uses: 1, approved: 0 (use useSurfaceColors or useAccentColor)',
   ])

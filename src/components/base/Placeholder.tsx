@@ -27,8 +27,14 @@ export function Placeholder({
     <View style={[styles.container, compact && styles.containerCompact, style]}>
       <IconComponent size={compact ? 40 : 58} color={iconColor} weight="thin" />
       <View style={styles.textBlock}>
-        {title ? <Text style={styles.title}>{title}</Text> : null}
-        <Text style={styles.description}>{description}</Text>
+        {title ? (
+          <Text variant="heading" style={styles.centered}>
+            {title}
+          </Text>
+        ) : null}
+        <Text variant="paragraph" tone="muted" style={styles.centered}>
+          {description}
+        </Text>
       </View>
       {action}
     </View>
@@ -52,16 +58,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
   },
-  title: {
-    color: theme.neutral.textPrimary,
-    fontSize: 16,
-    fontWeight: '700',
-    textAlign: 'center',
-  },
-  description: {
-    color: theme.neutral.textMuted,
-    fontSize: 13,
-    lineHeight: 18,
+  centered: {
     textAlign: 'center',
   },
 })

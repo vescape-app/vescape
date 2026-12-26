@@ -1,12 +1,6 @@
 import { useEffect } from 'react'
 import type { Icon } from 'phosphor-react-native'
-import {
-  ActivityIndicator,
-  Pressable,
-  StyleSheet,
-  type StyleProp,
-  type ViewStyle,
-} from 'react-native'
+import { ActivityIndicator, StyleSheet, type StyleProp, type ViewStyle } from 'react-native'
 import Animated, {
   Easing,
   useAnimatedStyle,
@@ -16,6 +10,7 @@ import Animated, {
 } from 'react-native-reanimated'
 
 import { ProgressRing } from '@/components/base/ProgressRing'
+import { Touchable } from '@/components/base/Touchable'
 import { useAccentColor } from '@/components/controls/accent'
 import { SurfaceProvider, useSurfaceColors } from '@/components/controls/surface'
 import { useColoredAction, useDisabledControlColors } from '@/hooks/useTheme'
@@ -116,7 +111,6 @@ export function IconButton({
   testID,
   accessibilityLabel,
 }: IconButtonProps) {
-  const isInert = disabled || loading
   const isDisabled = disabled && !loading
   const dim = SIZES[size]
   const iconSize = ICON_SIZES[size]
@@ -168,10 +162,10 @@ export function IconButton({
   )
 
   return (
-    <Pressable
+    <Touchable
       testID={testID}
       accessibilityLabel={accessibilityLabel}
-      style={({ pressed }) => [
+      style={[
         styles.base,
         {
           width: dim,
@@ -182,20 +176,20 @@ export function IconButton({
         },
         variant === 'ghost' && styles.ghost,
         isDisabled && styles.disabled,
-        pressed && !isInert && { opacity: interaction.pressedOpacity },
         style,
       ]}
       android_ripple={{ ...interaction.rippleBorderless, radius: dim / 2 }}
       onPress={onPress}
       onLongPress={onLongPress}
-      disabled={isInert}
+      disabled={disabled}
+      busy={loading}
     >
       {variant === 'soft' ? (
         <SurfaceProvider surface="control">{content}</SurfaceProvider>
       ) : (
         content
       )}
-    </Pressable>
+    </Touchable>
   )
 }
 

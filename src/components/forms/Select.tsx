@@ -1,7 +1,8 @@
 import { useCallback, useRef, useState } from 'react'
 import type { View } from 'react-native'
-import { Pressable, StyleSheet } from 'react-native'
+import { StyleSheet } from 'react-native'
 import { Text } from '@/components/base/Text'
+import { Touchable } from '@/components/base/Touchable'
 import { CaretDownIcon } from 'phosphor-react-native'
 
 import { interaction, theme } from '@/constants/theme'
@@ -62,9 +63,10 @@ export function Select<T extends string = string>({
 
   return (
     <>
-      <Pressable
+      <Touchable
         ref={triggerRef}
         disabled={disabled}
+        expanded={open}
         style={[
           styles.trigger,
           {
@@ -76,10 +78,8 @@ export function Select<T extends string = string>({
         ]}
         testID={testID}
         onPress={() => {
-          if (!disabled) {
-            setEverOpened(true)
-            setOpen(true)
-          }
+          setEverOpened(true)
+          setOpen(true)
         }}
       >
         <Text
@@ -88,7 +88,7 @@ export function Select<T extends string = string>({
           {selectedOption?.label ?? placeholder}
         </Text>
         <CaretDownIcon size={14} color={colors.textMuted} weight="bold" />
-      </Pressable>
+      </Touchable>
 
       {everOpened ? (
         <Dropdown

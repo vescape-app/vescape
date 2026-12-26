@@ -1,6 +1,5 @@
-import { PageScrollView } from '@/components/base/PageScrollView'
+import { Page } from '@/components/base/Page'
 import { StyleSheet, View } from 'react-native'
-import { SafeAreaView } from 'react-native-safe-area-context'
 import { useState } from 'react'
 import {
   BellIcon,
@@ -146,143 +145,143 @@ export default function SettingsPage() {
   const autoStart = useMockAutoStart()
 
   return (
-    <SafeAreaView style={styles.container} edges={[]}>
-      <PageScrollView contentContainerStyle={styles.content}>
-        <StorageCellShowcase />
-        <RidesSyncBannerShowcase />
-        <ShowcaseCard name="IconTrio + FloatingAction">
-          <View style={styles.collection}>
-            <IconTrio
-              icons={[
-                { icon: HouseIcon, accent: 'purple' },
-                { icon: BookmarkSimpleIcon, accent: 'green' },
-                { icon: BriefcaseIcon, accent: 'sky' },
-              ]}
-            />
-            <FloatingAction>
-              <Button
-                label="Add place"
-                icon={PlusIcon}
-                size="lg"
-                accent={theme.palette.green.color}
-                onPress={() => {}}
-              />
-            </FloatingAction>
-          </View>
-        </ShowcaseCard>
-        <ShowcaseCard name="AccentProvider">
-          <SegmentedToggle
-            fullWidth
-            options={ACCENT_OPTIONS}
-            value={accentName}
-            onChange={setAccentName}
+    <Page>
+      <StorageCellShowcase />
+      <RidesSyncBannerShowcase />
+      <ShowcaseCard name="IconTrio + FloatingAction">
+        <View style={styles.collection}>
+          <IconTrio
+            icons={[
+              { icon: HouseIcon, accent: 'purple' },
+              { icon: BookmarkSimpleIcon, accent: 'green' },
+              { icon: BriefcaseIcon, accent: 'sky' },
+            ]}
           />
-          <AccentProvider accent={accentName}>
-            <SettingsCard>
-              <SettingsRow
-                icon={GaugeIcon}
-                label="One hue for the whole row"
-                right={<Switch value={darkMode} onValueChange={setDarkMode} />}
-              >
-                <View style={styles.accentControls}>
-                  <Slider value={boardTopSpeed} min={0} max={100} onChange={setBoardTopSpeed} />
-                  <Stepper value={boardTopSpeed} min={0} max={100} onChange={setBoardTopSpeed} />
-                </View>
-              </SettingsRow>
-            </SettingsCard>
-          </AccentProvider>
-        </ShowcaseCard>
-        <ShowcaseCard name="Settings components">
-          <IconHero
-            icons={SHOWCASE_ICONS.settings}
-            description="IconHero with an icon trio and centered description."
-          >
-            <ReleaseActionPill latestVersion="0.81.0" onPress={() => {}} />
-            <ReleaseActionPill onPress={() => {}} />
-          </IconHero>
-
-          <SettingsSectionTitle icon={UserIcon}>Account</SettingsSectionTitle>
-          <SettingsCard>
-            <SettingsRow
-              icon={UserIcon}
-              label="Profile"
-              hint="Edit your profile information"
+          <FloatingAction>
+            <Button
+              label="Add place"
+              icon={PlusIcon}
+              size="lg"
+              accent={theme.palette.green.color}
               onPress={() => {}}
             />
-            <SettingsRow
-              icon={GearSixIcon}
-              label="Preferences"
-              hint="App settings and defaults"
-              onPress={() => {}}
-            />
-          </SettingsCard>
-
-          <SettingsSectionTitle>Appearance</SettingsSectionTitle>
-          <SettingsCard>
-            <SettingsRow
-              icon={MoonIcon}
-              iconWeight="fill"
-              label="Dark mode"
-              hint="Use dark theme throughout the app"
-              right={<Switch value={darkMode} onValueChange={setDarkMode} />}
-            />
-          </SettingsCard>
-
-          <SettingsSectionTitle>Ride stats</SettingsSectionTitle>
+          </FloatingAction>
+        </View>
+      </ShowcaseCard>
+      <ShowcaseCard name="AccentProvider">
+        <SegmentedToggle
+          fullWidth
+          options={ACCENT_OPTIONS}
+          value={accentName}
+          onChange={setAccentName}
+        />
+        <AccentProvider accent={accentName}>
           <SettingsCard>
             <SettingsRow
               icon={GaugeIcon}
-              label="Moving speed threshold"
-              hint="Speeds below this are treated as stopped"
-              right={
-                <Stepper
-                  value={threshold}
-                  unit="mph"
-                  formatValue={(value) => value.toFixed(1)}
-                  min={0}
-                  max={20}
-                  onChange={(nextValue) => setThreshold(Math.min(20, Math.max(0, nextValue)))}
-                />
-              }
-            />
+              label="One hue for the whole row"
+              right={<Switch value={darkMode} onValueChange={setDarkMode} />}
+            >
+              <View style={styles.accentControls}>
+                <Slider value={boardTopSpeed} min={0} max={100} onChange={setBoardTopSpeed} />
+                <Stepper value={boardTopSpeed} min={0} max={100} onChange={setBoardTopSpeed} />
+              </View>
+            </SettingsRow>
           </SettingsCard>
+        </AccentProvider>
+      </ShowcaseCard>
+      <ShowcaseCard name="Settings components">
+        <IconHero
+          icons={SHOWCASE_ICONS.settings}
+          description="IconHero with an icon trio and centered description."
+        >
+          <ReleaseActionPill latestVersion="0.81.0" onPress={() => {}} />
+          <ReleaseActionPill onPress={() => {}} />
+        </IconHero>
 
-          <SettingsSectionTitle>Notifications</SettingsSectionTitle>
-          <SettingsCard>
-            <SettingsRow
-              icon={BellIcon}
-              iconColor={theme.palette.amber.color}
-              label="Push notifications"
-              hint="Tinted row: the switch inherits the icon colour"
-              right={<Switch value={notifications} onValueChange={setNotifications} />}
-            />
-            <SettingsRow
-              icon={WifiHighIcon}
-              label="Connection alerts"
-              hint="Notify when board connects or disconnects"
-              onPress={() => {}}
-            />
-          </SettingsCard>
-        </ShowcaseCard>
+        <SettingsSectionTitle icon={UserIcon}>Account</SettingsSectionTitle>
+        <SettingsCard>
+          <SettingsRow
+            icon={UserIcon}
+            label="Profile"
+            hint="Edit your profile information"
+            onPress={() => {}}
+          />
+          <SettingsRow
+            icon={GearSixIcon}
+            label="Preferences"
+            hint="App settings and defaults"
+            onPress={() => {}}
+          />
+        </SettingsCard>
 
-        <ShowcaseCard name="Board top speed">
-          <BoardTopSpeedDial value={boardTopSpeed} onChange={setBoardTopSpeed} />
-          <SettingsCard>
-            <BoardTopSpeedRow value={boardTopSpeed} onChange={setBoardTopSpeed} />
-          </SettingsCard>
-        </ShowcaseCard>
+        <SettingsSectionTitle>Appearance</SettingsSectionTitle>
+        <SettingsCard>
+          <SettingsRow
+            icon={MoonIcon}
+            iconWeight="fill"
+            label="Dark mode"
+            hint="Use dark theme throughout the app"
+            control="switch"
+            checked={darkMode}
+            onPress={() => setDarkMode(!darkMode)}
+          />
+        </SettingsCard>
 
-        <ShowcaseCard name="AutoStartCard">
-          <AutoStartCard {...autoStart} />
-        </ShowcaseCard>
-      </PageScrollView>
-    </SafeAreaView>
+        <SettingsSectionTitle>Ride stats</SettingsSectionTitle>
+        <SettingsCard>
+          <SettingsRow
+            icon={GaugeIcon}
+            label="Moving speed threshold"
+            hint="Speeds below this are treated as stopped"
+            right={
+              <Stepper
+                value={threshold}
+                unit="mph"
+                formatValue={(value) => value.toFixed(1)}
+                min={0}
+                max={20}
+                onChange={(nextValue) => setThreshold(Math.min(20, Math.max(0, nextValue)))}
+              />
+            }
+          />
+        </SettingsCard>
+
+        <SettingsSectionTitle>Notifications</SettingsSectionTitle>
+        <SettingsCard>
+          <SettingsRow
+            icon={BellIcon}
+            iconColor={theme.palette.amber.color}
+            label="Push notifications"
+            hint="Tinted row: the switch inherits the icon colour"
+            control="switch"
+            checked={notifications}
+            onPress={() => setNotifications(!notifications)}
+          />
+          <SettingsRow
+            icon={WifiHighIcon}
+            label="Connection alerts"
+            hint="Notify when board connects or disconnects"
+            onPress={() => {}}
+          />
+        </SettingsCard>
+      </ShowcaseCard>
+
+      <ShowcaseCard name="Board top speed">
+        <BoardTopSpeedDial value={boardTopSpeed} onChange={setBoardTopSpeed} />
+        <SettingsCard>
+          <BoardTopSpeedRow value={boardTopSpeed} onChange={setBoardTopSpeed} />
+        </SettingsCard>
+      </ShowcaseCard>
+
+      <ShowcaseCard name="AutoStartCard">
+        <AutoStartCard {...autoStart} />
+      </ShowcaseCard>
+    </Page>
   )
 }
 
 const styles = StyleSheet.create({
   accentControls: { paddingHorizontal: 14, paddingBottom: 14, gap: 12 },
   collection: { height: 260, paddingTop: 16 },
-  container: { flex: 1, backgroundColor: theme.neutral.bg },
-  content: { padding: 12, gap: 12, paddingBottom: 40 },
 })

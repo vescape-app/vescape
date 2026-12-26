@@ -1,6 +1,7 @@
 import { MinusIcon, PlusIcon } from 'phosphor-react-native'
-import { Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native'
+import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native'
 import { Text } from '@/components/base/Text'
+import { Touchable } from '@/components/base/Touchable'
 import { useAccentColor, useInheritedAccent } from '@/components/controls/accent'
 import { SurfaceProvider, useSurfaceColors } from '@/components/controls/surface'
 import { inputBase } from '@/components/forms/Input'
@@ -52,14 +53,14 @@ export function Stepper({
       ]}
     >
       <SurfaceProvider surface="control">
-        <Pressable
+        <Touchable
           style={[styles.stepperBtn, !canDecrement && styles.stepperBtnDisabled]}
           onPress={() => onChange(decrementValue)}
           disabled={!canDecrement}
           testID={testIDPrefix ? `${testIDPrefix}-decrement` : undefined}
         >
           <MinusIcon size={14} color={iconColor} weight="bold" />
-        </Pressable>
+        </Touchable>
         <View style={[styles.valueWrap, fullWidth && styles.fullWidthValueWrap]}>
           <Text style={[styles.stepperValue, { color: surface.text }]}>
             {formatValue ? formatValue(value) : value}
@@ -68,14 +69,14 @@ export function Stepper({
             <Text style={[styles.stepperUnit, { color: surface.textMuted }]}>{unit}</Text>
           ) : null}
         </View>
-        <Pressable
+        <Touchable
           style={[styles.stepperBtn, !canIncrement && styles.stepperBtnDisabled]}
           onPress={() => onChange(incrementValue)}
           disabled={!canIncrement}
           testID={testIDPrefix ? `${testIDPrefix}-increment` : undefined}
         >
           <PlusIcon size={14} color={iconColor} weight="bold" />
-        </Pressable>
+        </Touchable>
       </SurfaceProvider>
     </View>
   )

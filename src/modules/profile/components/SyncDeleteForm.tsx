@@ -11,7 +11,6 @@ import type { SyncDeleteScope } from 'vescape-core'
 
 import { Button } from '@/components/base/Button'
 import { Text } from '@/components/base/Text'
-import { RadioIndicator } from '@/components/controls/RadioIndicator'
 import { SettingsCard } from '@/components/settings/SettingsCard'
 import { SettingsRow } from '@/components/settings/SettingsRow'
 import { theme } from '@/constants/theme'
@@ -70,7 +69,8 @@ export function SyncDeleteForm({ onDelete }: SyncDeleteFormProps) {
             label={SCOPES[option].label}
             hint={SCOPES[option].hint}
             onPress={() => setScope(option)}
-            right={<RadioIndicator selected={scope === option} />}
+            control="radio"
+            checked={scope === option}
           />
         ))}
       </SettingsCard>

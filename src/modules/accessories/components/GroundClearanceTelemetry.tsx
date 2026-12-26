@@ -9,7 +9,7 @@ import { useResolvedAccentColors } from '@/hooks/useTheme'
 import { theme } from '@/constants/theme'
 import { DASH } from '@/helpers/format'
 import { LiveNumber } from './LiveNumber'
-import { GroundClearanceTiltPreview } from './GroundClearanceTiltPreview'
+import { ReadingRow } from './ReadingRow'
 import { SensorBar } from './SensorBar'
 import { useGroundClearancePreview } from '../hooks/useGroundClearancePreview'
 import { readingCopy } from '../lib/groundClearanceCopy'
@@ -55,15 +55,16 @@ export function GroundClearanceTelemetry({
   )
   return (
     <>
-      <GroundClearanceTiltPreview value={tiltPreviewPercent} />
+      <ReadingRow label="Tilt preview">
+        <LiveNumber value={tiltPreviewPercent} decimals={0} unit="%" />
+      </ReadingRow>
       <SettingsSectionTitle>Readings</SettingsSectionTitle>
       <View style={styles.reading}>
-        <View style={styles.row}>
-          <Text>Ground clearance</Text>
+        <ReadingRow label="Ground clearance">
           <LiveNumber value={liveValue} decimals={1} unit="cm" />
-        </View>
+        </ReadingRow>
         <SensorBar value={liveValue} range={range} color={colors.color} />
-        <Text style={styles.detail}>
+        <Text variant="hint" tone="secondary" style={styles.detail}>
           {stalled
             ? 'No fresh measurements.'
             : reading
@@ -72,25 +73,22 @@ export function GroundClearanceTelemetry({
         </Text>
       </View>
       <SettingsSectionTitle>Link · last 20 seconds</SettingsSectionTitle>
-      <View style={styles.row}>
-        <Text>Delivered</Text>
+      <ReadingRow label="Delivered">
         <Text>{diagnostics?.deliveredHz.toFixed(1) ?? DASH} Hz</Text>
-      </View>
-      <View style={styles.row}>
-        <Text>Missing samples</Text>
+      </ReadingRow>
+      <ReadingRow label="Missing samples">
         <Text>{diagnostics?.dropped ?? 0}</Text>
-      </View>
-      <View style={styles.row}>
-        <Text>Invalid readings</Text>
+      </ReadingRow>
+      <ReadingRow label="Invalid readings">
         <Text>
           {diagnostics?.invalid ?? 0} / {diagnostics?.samples ?? 0}
         </Text>
-      </View>
+      </ReadingRow>
       <SettingsSectionTitle>History</SettingsSectionTitle>
       {charts[0]!.series.some((series) => series.data.ts.length > 1) ? (
         <ChartStack charts={charts} dataKey={accessoryId} follow timeMode="relative" showHead />
       ) : (
-        <Text style={styles.detail}>
+        <Text variant="hint" tone="secondary" style={styles.detail}>
           Waiting for valid distances. Invalid readings leave gaps in the chart.
         </Text>
       )}
@@ -98,13 +96,6 @@ export function GroundClearanceTelemetry({
   )
 }
 const styles = StyleSheet.create({
-  reading: { padding: 12, gap: 10 },
-  row: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-  },
-  detail: { color: theme.neutral.textSecondary, fontSize: 12, paddingHorizontal: 12 },
+  reading: { padding: theme.space.md, gap: theme.space.sm },
+  detail: { paddingHorizontal: theme.space.md },
 })

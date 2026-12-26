@@ -1,6 +1,5 @@
 import { type ReactNode, useCallback, useState } from 'react'
 import {
-  Pressable,
   StyleSheet,
   View,
   type LayoutChangeEvent,
@@ -8,8 +7,9 @@ import {
   type ViewStyle,
 } from 'react-native'
 import { Text } from '@/components/base/Text'
+import { Touchable } from '@/components/base/Touchable'
 import type { DualGaugeAlert } from '@/components/charts/gaugeAlert'
-import { interaction, theme, type ThemeColor } from '@/constants/theme'
+import { theme, type ThemeColor } from '@/constants/theme'
 import { useResolvedColor } from '@/hooks/useTheme'
 import { getLinearGaugeValueSlot } from '@/components/charts/linearGaugeLayout'
 import {
@@ -133,9 +133,9 @@ export function LinearGauge({
   }
 
   return (
-    <Pressable onPress={onPress} android_ripple={interaction.ripple} testID={testID} style={style}>
+    <Touchable onPress={onPress} feedback="control" testID={testID} style={style}>
       {content}
-    </Pressable>
+    </Touchable>
   )
 }
 

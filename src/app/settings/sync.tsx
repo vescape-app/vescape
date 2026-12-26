@@ -26,7 +26,6 @@ import {
 import { IconButton } from '@/components/base/IconButton'
 import { InlineError } from '@/components/base/InlineError'
 import { PageScrollView } from '@/components/base/PageScrollView'
-import { Switch } from '@/components/controls/Switch'
 import { EdgeDrawer } from '@/components/overlays/EdgeDrawer'
 import { SettingsCard } from '@/components/settings/SettingsCard'
 import { SettingsRow } from '@/components/settings/SettingsRow'
@@ -74,15 +73,13 @@ export default function SyncSettingsScreen() {
       headerRight: isSignedOut
         ? undefined
         : () => (
-            <View ref={deleteAnchorRef} collapsable={false}>
-              <IconButton
-                icon={DotsThreeIcon}
-                disabled={deleting}
-                onPress={() => setDeleteOpen(true)}
-                accessibilityLabel="Delete from server"
-                testID="sync-delete-open"
-              />
-            </View>
+            <IconButton
+              icon={DotsThreeIcon}
+              disabled={deleting}
+              onPress={() => setDeleteOpen(true)}
+              accessibilityLabel="Delete from server"
+              testID="sync-delete-open"
+            />
           ),
     })
   }, [navigation, isSignedOut, deleting])
@@ -147,104 +144,72 @@ export default function SyncSettingsScreen() {
 
         <SettingsSectionTitle>What syncs</SettingsSectionTitle>
         <SettingsCard>
-          <View style={syncLocked && styles.dim}>
-            <SettingsRow
-              focusId="sync-enabled"
-              icon={CloudArrowUpIcon}
-              iconColor={theme.settingsIcon.sync}
-              label="Sync"
-              hint="Boards and settings"
-              onPress={syncLocked ? undefined : () => setSync(!syncOn)}
-              right={
-                <View pointerEvents="none">
-                  <Switch
-                    value={syncOn}
-                    pending={pendingKeys.includes('enabled')}
-                    disabled={syncLocked}
-                    onValueChange={setSync}
-                    accessibilityLabel="Sync"
-                    testID="sync-enabled-switch"
-                  />
-                </View>
-              }
-            />
-          </View>
-          <View style={ridesLocked && styles.dim}>
-            <SettingsRow
-              focusId="sync-rides-enabled"
-              icon={PathIcon}
-              iconColor={theme.palette.orange.color}
-              label="Rides and favorites"
-              hint="Includes routes and locations"
-              onPress={ridesLocked ? undefined : () => setRides(!ridesOn)}
-              right={
-                <View pointerEvents="none">
-                  <Switch
-                    value={ridesOn}
-                    pending={pendingKeys.includes('rides')}
-                    disabled={ridesLocked}
-                    onValueChange={setRides}
-                    accessibilityLabel="Sync rides and favorites"
-                    testID="sync-rides-enabled-switch"
-                  />
-                </View>
-              }
-            />
-          </View>
-          <View style={ridesLocked && styles.dim}>
-            <SettingsRow
-              focusId="sync-places-enabled"
-              icon={BookmarkSimpleIcon}
-              iconColor={theme.settingsIcon.places}
-              label="Places"
-              hint="Home, Work and privacy zones"
-              onPress={ridesLocked ? undefined : () => setPlaces(!placesOn)}
-              right={
-                <View pointerEvents="none">
-                  <Switch
-                    value={placesOn}
-                    pending={pendingKeys.includes('places')}
-                    disabled={ridesLocked}
-                    onValueChange={setPlaces}
-                    accessibilityLabel="Sync places"
-                    testID="sync-places-enabled-switch"
-                  />
-                </View>
-              }
-            />
-          </View>
-          <View style={wifiLocked && styles.dim}>
-            <SettingsRow
-              focusId="sync-wifi-only"
-              icon={WifiHighIcon}
-              iconColor={theme.palette.sky.color}
-              label="Wi-Fi only"
-              hint="Rides wait for Wi-Fi"
-              onPress={wifiLocked ? undefined : () => setWifiOnly(!wifiOnly)}
-              right={
-                <View pointerEvents="none">
-                  <Switch
-                    value={wifiOnly}
-                    pending={wifiPending}
-                    disabled={wifiLocked}
-                    onValueChange={setWifiOnly}
-                    accessibilityLabel="Sync rides over Wi-Fi only"
-                    testID="sync-wifi-only-switch"
-                  />
-                </View>
-              }
-            />
-          </View>
+          <SettingsRow
+            focusId="sync-enabled"
+            icon={CloudArrowUpIcon}
+            iconColor={theme.settingsIcon.sync}
+            label="Sync"
+            hint="Boards and settings"
+            control="switch"
+            checked={syncOn}
+            busy={pendingKeys.includes('enabled')}
+            disabled={syncLocked}
+            onPress={() => setSync(!syncOn)}
+            accessibilityLabel="Sync"
+            testID="sync-enabled-switch"
+          />
+          <SettingsRow
+            focusId="sync-rides-enabled"
+            icon={PathIcon}
+            iconColor={theme.palette.orange.color}
+            label="Rides and favorites"
+            hint="Includes routes and locations"
+            control="switch"
+            checked={ridesOn}
+            busy={pendingKeys.includes('rides')}
+            disabled={ridesLocked}
+            onPress={() => setRides(!ridesOn)}
+            accessibilityLabel="Sync rides and favorites"
+            testID="sync-rides-enabled-switch"
+          />
+          <SettingsRow
+            focusId="sync-places-enabled"
+            icon={BookmarkSimpleIcon}
+            iconColor={theme.settingsIcon.places}
+            label="Places"
+            hint="Home, Work and privacy zones"
+            control="switch"
+            checked={placesOn}
+            busy={pendingKeys.includes('places')}
+            disabled={ridesLocked}
+            onPress={() => setPlaces(!placesOn)}
+            accessibilityLabel="Sync places"
+            testID="sync-places-enabled-switch"
+          />
+          <SettingsRow
+            focusId="sync-wifi-only"
+            icon={WifiHighIcon}
+            iconColor={theme.palette.sky.color}
+            label="Wi-Fi only"
+            hint="Rides wait for Wi-Fi"
+            control="switch"
+            checked={wifiOnly}
+            busy={wifiPending}
+            disabled={wifiLocked}
+            onPress={() => setWifiOnly(!wifiOnly)}
+            accessibilityLabel="Sync rides over Wi-Fi only"
+            testID="sync-wifi-only-switch"
+          />
         </SettingsCard>
       </PageScrollView>
 
       <EdgeDrawer
         visible={deleteOpen}
         triggerRef={deleteAnchorRef}
+        onClose={() => setDeleteOpen(false)}
         title="Delete from server"
         icon={TrashIcon}
         iconColor={theme.status.error.color}
-        onClose={() => setDeleteOpen(false)}
       >
         <SyncDeleteForm onDelete={deleteServerCopy} />
       </EdgeDrawer>
@@ -263,8 +228,5 @@ const styles = StyleSheet.create({
   content: {
     padding: 16,
     gap: 8,
-  },
-  dim: {
-    opacity: 0.4,
   },
 })

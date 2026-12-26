@@ -1,7 +1,6 @@
-import { PageScrollView } from '@/components/base/PageScrollView'
+import { Page } from '@/components/base/Page'
 import { StyleSheet, View } from 'react-native'
 import { Text } from '@/components/base/Text'
-import { SafeAreaView } from 'react-native-safe-area-context'
 import { useState } from 'react'
 
 import type { WeatherAlertLevelSetting, WeatherHour, WeatherIconSlug } from 'vescape-core'
@@ -120,93 +119,89 @@ export default function WeatherPage() {
   )
 
   return (
-    <SafeAreaView style={styles.container} edges={[]}>
-      <PageScrollView contentContainerStyle={styles.content}>
-        <IconHero
-          icons={SHOWCASE_ICONS.weather}
-          description="Weather icons, stat, pill, hourly strip, and alert settings."
-        />
+    <Page>
+      <IconHero
+        icons={SHOWCASE_ICONS.weather}
+        description="Weather icons, stat, pill, hourly strip, and alert settings."
+      />
 
-        <ShowcaseCard name="WeatherIcon" controls={sharedControls}>
-          <View style={styles.iconPreview}>
-            <WeatherIcon icon={icon} size={48} color={iconColor} weight="duotone" />
-            <View>
-              <Text style={styles.metaPrimary}>{icon}</Text>
-              <Text style={styles.metaSecondary}>{LABELS[icon]}</Text>
-            </View>
+      <ShowcaseCard name="WeatherIcon" controls={sharedControls}>
+        <View style={styles.iconPreview}>
+          <WeatherIcon icon={icon} size={48} color={iconColor} weight="duotone" />
+          <View>
+            <Text style={styles.metaPrimary}>{icon}</Text>
+            <Text style={styles.metaSecondary}>{LABELS[icon]}</Text>
           </View>
-        </ShowcaseCard>
+        </View>
+      </ShowcaseCard>
 
-        <ShowcaseCard name="WeatherStat">
-          <View style={styles.statPreview}>
-            <WeatherStat
-              icon={icon}
-              temperatureC={21}
-              precipProbability={precipProbability}
-              size="sm"
-            />
-            <WeatherStat
-              icon={icon}
-              temperatureC={21}
-              precipProbability={precipProbability}
-              size="md"
-              iconColor={iconColor}
-            />
-          </View>
-        </ShowcaseCard>
-
-        <ShowcaseCard
-          name="WeatherPill"
-          controls={<ToggleRow label="expanded" value={expanded} onToggle={setExpanded} />}
-        >
-          <View style={styles.pillPreview}>
-            <WeatherPill
-              icon={icon}
-              temperatureC={21}
-              label={LABELS[icon]}
-              precipProbability={precipProbability}
-              sunriseMinuteOfDay={MOCK_SUNRISE_MINUTE}
-              sunsetMinuteOfDay={MOCK_SUNSET_MINUTE}
-              expanded={expanded}
-              onPress={() => undefined}
-            />
-          </View>
-        </ShowcaseCard>
-
-        <ShowcaseCard name="WeatherHourlyStrip">
-          <View style={styles.stripPreview}>
-            <WeatherHourlyStrip hours={MOCK_HOURLY} />
-          </View>
-        </ShowcaseCard>
-
-        <ShowcaseCard
-          name="WeatherAlertsSettingsView"
-          controls={
-            <ChipRow
-              label="units"
-              options={['km', 'mi']}
-              selected={distanceUnit}
-              onSelect={(value) => setUnits(value as DistanceUnit)}
-            />
-          }
-        >
-          <WeatherAlertsSettingsView
-            rain={rainLevel}
-            wind={windLevel}
-            distanceUnit={distanceUnit}
-            thresholds={MOCK_THRESHOLDS}
-            onRainChange={setRainLevel}
-            onWindChange={setWindLevel}
+      <ShowcaseCard name="WeatherStat">
+        <View style={styles.statPreview}>
+          <WeatherStat
+            icon={icon}
+            temperatureC={21}
+            precipProbability={precipProbability}
+            size="sm"
           />
-        </ShowcaseCard>
-      </PageScrollView>
-    </SafeAreaView>
+          <WeatherStat
+            icon={icon}
+            temperatureC={21}
+            precipProbability={precipProbability}
+            size="md"
+            iconColor={iconColor}
+          />
+        </View>
+      </ShowcaseCard>
+
+      <ShowcaseCard
+        name="WeatherPill"
+        controls={<ToggleRow label="expanded" value={expanded} onToggle={setExpanded} />}
+      >
+        <View style={styles.pillPreview}>
+          <WeatherPill
+            icon={icon}
+            temperatureC={21}
+            label={LABELS[icon]}
+            precipProbability={precipProbability}
+            sunriseMinuteOfDay={MOCK_SUNRISE_MINUTE}
+            sunsetMinuteOfDay={MOCK_SUNSET_MINUTE}
+            expanded={expanded}
+            onPress={() => undefined}
+          />
+        </View>
+      </ShowcaseCard>
+
+      <ShowcaseCard name="WeatherHourlyStrip">
+        <View style={styles.stripPreview}>
+          <WeatherHourlyStrip hours={MOCK_HOURLY} />
+        </View>
+      </ShowcaseCard>
+
+      <ShowcaseCard
+        name="WeatherAlertsSettingsView"
+        controls={
+          <ChipRow
+            label="units"
+            options={['km', 'mi']}
+            selected={distanceUnit}
+            onSelect={(value) => setUnits(value as DistanceUnit)}
+          />
+        }
+      >
+        <WeatherAlertsSettingsView
+          rain={rainLevel}
+          wind={windLevel}
+          distanceUnit={distanceUnit}
+          thresholds={MOCK_THRESHOLDS}
+          onRainChange={setRainLevel}
+          onWindChange={setWindLevel}
+        />
+      </ShowcaseCard>
+    </Page>
   )
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: theme.neutral.bg },
-  content: { padding: 12, gap: 12, paddingBottom: 40 },
   iconPreview: { flexDirection: 'row', gap: 16, alignItems: 'center', paddingVertical: 8 },
   metaPrimary: { color: theme.neutral.textSecondary, fontSize: 12, fontWeight: '600' },
   metaSecondary: { color: theme.neutral.textDim, fontSize: 11 },

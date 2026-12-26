@@ -1,7 +1,8 @@
 import { CaretLeftIcon, CaretRightIcon } from 'phosphor-react-native'
 import type { ReactNode } from 'react'
-import { Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native'
+import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native'
 import { Text } from '@/components/base/Text'
+import { Touchable } from '@/components/base/Touchable'
 import { SurfaceProvider, useSurfaceColors } from '@/components/controls/surface'
 
 import { interaction, theme } from '@/constants/theme'
@@ -49,18 +50,17 @@ export function PrevNextSelector({
         {selectControl ? (
           <View style={styles.select}>{selectControl}</View>
         ) : (
-          <Pressable
-            accessibilityRole="button"
+          <Touchable
             accessibilityLabel={accessibilityLabel}
             disabled={!onSelect}
             onPress={onSelect}
-            android_ripple={interaction.ripple}
-            style={({ pressed }) => [styles.select, pressed && onSelect && styles.pressed]}
+            feedback="control"
+            style={styles.select}
           >
             <Text style={[styles.selectText, { color: controlSurface.text }]} numberOfLines={1}>
               {label}
             </Text>
-          </Pressable>
+          </Touchable>
         )}
         <View style={styles.divider} />
         <NavButton
@@ -89,21 +89,16 @@ function NavButton({
   testID?: string
 }) {
   return (
-    <Pressable
+    <Touchable
       testID={testID}
-      accessibilityRole="button"
       accessibilityLabel={label}
       disabled={disabled}
       onPress={onPress}
       android_ripple={interaction.rippleBorderless}
-      style={({ pressed }) => [
-        styles.navButton,
-        disabled && styles.disabled,
-        pressed && !disabled && styles.pressed,
-      ]}
+      style={[styles.navButton, disabled && styles.disabled]}
     >
       {icon}
-    </Pressable>
+    </Touchable>
   )
 }
 
@@ -141,9 +136,6 @@ const styles = StyleSheet.create({
   selectText: {
     fontSize: 13,
     fontWeight: '800',
-  },
-  pressed: {
-    opacity: interaction.pressedOpacity,
   },
   disabled: {
     opacity: 0.35,

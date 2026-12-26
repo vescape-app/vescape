@@ -1,8 +1,9 @@
 import { useState } from 'react'
-import { Pressable, StyleSheet, View } from 'react-native'
+import { StyleSheet, View } from 'react-native'
 
 import { RadioIndicator } from '@/components/controls/RadioIndicator'
 import { Text } from '@/components/base/Text'
+import { Touchable } from '@/components/base/Touchable'
 import { ShowcaseCard } from '@/components/dev/ShowcaseCard'
 import { theme } from '@/constants/theme'
 
@@ -15,16 +16,16 @@ export function RadioIndicatorShowcase() {
     <ShowcaseCard name="RadioIndicator">
       <Text style={styles.group}>sm: list rows</Text>
       {OPTIONS.map((option) => (
-        <Pressable
+        <Touchable
           key={option}
           style={styles.row}
           onPress={() => setSelected(option)}
           accessibilityRole="radio"
-          accessibilityState={{ checked: option === selected }}
+          checked={option === selected}
         >
           <RadioIndicator selected={option === selected} />
           <Text style={styles.label}>{option}</Text>
-        </Pressable>
+        </Touchable>
       ))}
 
       <Text style={styles.group}>lg: card trailing edge, accents</Text>
