@@ -1,11 +1,5 @@
 import { StyleSheet, View } from 'react-native'
-import {
-  BroadcastIcon,
-  CpuIcon,
-  GaugeIcon,
-  MapTrifoldIcon,
-  ThermometerIcon,
-} from 'phosphor-react-native'
+import { BroadcastIcon, MapTrifoldIcon } from 'phosphor-react-native'
 
 import { Button } from '@/components/base/Button'
 import { SectionHeader } from '@/components/base/SectionHeader'
@@ -14,6 +8,8 @@ import { useResolvedSecondaryWidgetSurface } from '@/components/widgets/widgetSu
 import { theme } from '@/constants/theme'
 import { useFormat } from '@/hooks/useFormat'
 import { RiderDeviceStatus } from '@/modules/ride-together/components/RiderDeviceStatus'
+import { telemetry } from '@/modules/board/constants/telemetry'
+import { telemetryIcons } from '@/modules/board/constants/telemetryIcons'
 import { TELEMETRY_LEVEL_COLOR } from '@/modules/board/constants/telemetryThresholds'
 import { useRiderStats } from '@/modules/ride-together/hooks/useRiderStats'
 import { batteryVisual } from '@/modules/board/lib/batteryVisual'
@@ -35,14 +31,14 @@ export function RiderLiveRide({
   const metrics = [
     {
       key: 'speed',
-      label: 'Speed',
+      label: telemetry.speed.label,
       value: speed.value && `${speed.value} ${speedUnit}`,
-      icon: GaugeIcon,
+      icon: telemetryIcons.speed,
       accent: theme.telemetry.speed,
     },
     {
       key: 'battery',
-      label: 'Battery',
+      label: telemetry.batteryPercent.label,
       value: soc.value,
       icon: battery.icon,
       accent: battery.iconColor,
@@ -52,7 +48,7 @@ export function RiderLiveRide({
       key: 'controller',
       label: 'Controller',
       value: ctrl.value,
-      icon: CpuIcon,
+      icon: telemetryIcons.controllerTemp,
       accent:
         ctrl.level !== 'normal'
           ? TELEMETRY_LEVEL_COLOR[ctrl.level]
@@ -61,9 +57,9 @@ export function RiderLiveRide({
     },
     {
       key: 'motor',
-      label: 'Motor',
+      label: telemetry.motorTemp.shortLabel,
       value: motor.value,
-      icon: ThermometerIcon,
+      icon: telemetryIcons.motorTemp,
       accent:
         motor.level !== 'normal' ? TELEMETRY_LEVEL_COLOR[motor.level] : theme.telemetry.motorTemp,
       valueColor: motor.level !== 'normal' ? TELEMETRY_LEVEL_COLOR[motor.level] : undefined,

@@ -36,14 +36,12 @@ export function RimTempArcShowcase() {
       <View style={styles.rimArcRow}>
         <RimTempArc
           side="left"
-          label="Motor"
           metric={telemetry.motorTemp}
           value={motorTemp}
           radius={Number(radius)}
         />
         <RimTempArc
           side="right"
-          label="Ctrl"
           metric={telemetry.controllerTemp}
           value={controllerTemp}
           radius={Number(radius)}

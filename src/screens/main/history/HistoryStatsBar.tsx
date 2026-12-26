@@ -9,12 +9,8 @@ import {
   CaretUpIcon,
   ClockCountdownIcon,
   DropIcon,
-  GaugeIcon,
-  LightningIcon,
   RepeatIcon,
   RoadHorizonIcon,
-  ThermometerHotIcon,
-  ThermometerSimpleIcon,
   WaveformIcon,
   WindIcon,
 } from 'phosphor-react-native'
@@ -22,6 +18,8 @@ import type { Icon } from 'phosphor-react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import type { HistorySession } from '@/modules/history/store/historyStore'
+import { telemetry } from '@/modules/board/constants/telemetry'
+import { telemetryIcons } from '@/modules/board/constants/telemetryIcons'
 import { useRideFormat } from '@/modules/history/hooks/useRideFormat'
 import { rideDurationMs } from '@/modules/history/lib/sessions'
 import { interaction, theme, type ThemeColor } from '@/constants/theme'
@@ -230,15 +228,15 @@ function useSessionStats(session: HistorySession): StatItem[] {
           },
           {
             key: 'topSpeed',
-            label: 'Top Speed',
+            label: 'Top speed',
             value: formatSpeed(session.maxSpeedKmh),
             unit: speedUnit,
-            icon: GaugeIcon,
+            icon: telemetryIcons.speed,
             accent: theme.telemetry.speed,
           },
           {
             key: 'avgSpeed',
-            label: 'Avg Speed',
+            label: 'Avg speed',
             value: formatSpeed(session.avgSpeedKmh),
             unit: speedUnit,
             icon: RepeatIcon,
@@ -246,24 +244,24 @@ function useSessionStats(session: HistorySession): StatItem[] {
           },
           {
             key: 'maxDuty',
-            label: 'Max Duty',
+            label: 'Max duty',
             value: formatDuty(session.maxDuty),
             unit: '%',
-            icon: LightningIcon,
+            icon: telemetryIcons.duty,
             accent: theme.telemetry.duty,
           },
           {
             key: 'mosfetTemp',
-            label: 'Ctrl Max',
+            label: `${telemetry.controllerTemp.shortLabel} max`,
             ...formatTemp(session.maxTempMosfet, temperatureUnit),
-            icon: ThermometerHotIcon,
+            icon: telemetryIcons.controllerTemp,
             accent: theme.telemetry.controllerTemp,
           },
           {
             key: 'motorTemp',
-            label: 'Motor Max',
+            label: `${telemetry.motorTemp.shortLabel} max`,
             ...formatTemp(session.maxTempMotor, temperatureUnit),
-            icon: ThermometerSimpleIcon,
+            icon: telemetryIcons.motorTemp,
             accent: theme.telemetry.motorTemp,
           },
           {

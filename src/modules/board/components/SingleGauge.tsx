@@ -30,7 +30,7 @@ import {
   LABEL_FONT_SIZE,
 } from '@/modules/board/components/gauge/gaugeShared'
 import { useCanvasSize } from '@/hooks/useCanvasSize'
-import { DASH } from '@/helpers/format'
+import { formatReadout, toDisplayValue, type QuantityPresentation } from '@/helpers/units'
 import { textAdvanceWidth } from '@/helpers/skiaText'
 
 interface SingleGaugeProps {
@@ -38,10 +38,7 @@ interface SingleGaugeProps {
   min?: number
   max: number
   color: ThemeColor
-  unit: string
-  decimals?: number
-  displayScale?: number
-  displayOffset?: number
+  presentation: QuantityPresentation
   label?: string
   headerRight?: ReactNode
   footer?: ReactNode
@@ -96,19 +93,13 @@ function HalfArc({
   min,
   max,
   color,
-  unit,
-  decimals = 0,
-  displayScale = 1,
-  displayOffset = 0,
+  presentation,
   alerts = [],
   alertAbove,
   hotRange,
   footer,
-}: Required<Pick<SingleGaugeProps, 'value' | 'min' | 'max' | 'color' | 'unit'>> &
-  Pick<
-    SingleGaugeProps,
-    'decimals' | 'displayScale' | 'displayOffset' | 'alerts' | 'alertAbove' | 'hotRange' | 'footer'
-  >) {
+}: Required<Pick<SingleGaugeProps, 'value' | 'min' | 'max' | 'color' | 'presentation'>> &
+  Pick<SingleGaugeProps, 'alerts' | 'alertAbove' | 'hotRange' | 'footer'>) {
   'use no memo'
   const resolvedColor = useResolvedColor(color)
   const accents = useResolvedAccentColors()
@@ -117,14 +108,9 @@ function HalfArc({
   const scale = size.w > 0 ? size.w / HALF_VB_W : 0
   const labelFont = useSkiaMonoFont('700', LABEL_FONT_SIZE)
   const endFont = useSkiaMonoFont('600', END_LABEL_FONT_SIZE)
-  const endText = (bound: number) => String(Math.round(bound * displayScale + displayOffset))
+  const endText = (bound: number) => String(Math.round(toDisplayValue(bound, presentation)))
 
-  const valueText = useDerivedValue(() => {
-    const current = value.value
-    if (current == null) return DASH
-    const displayed = current * displayScale + displayOffset
-    return decimals === 0 ? Math.round(displayed).toString() : displayed.toFixed(decimals)
-  })
+  const valueText = useDerivedValue(() => formatReadout(value.value, presentation))
 
   const arc = useDerivedValue(() =>
     svgPath(arcPath(HALF_ARC, normalizeFraction(value.value ?? min, min, max))),
@@ -208,7 +194,7 @@ function HalfArc({
             <GaugeReadout
               text={valueText}
               color={valueColor}
-              unit={unit}
+              unit={presentation.unit}
               box={{
                 x: HALF_READOUT_BOX.x * scale,
                 y: HALF_READOUT_BOX.y * scale,
@@ -232,10 +218,7 @@ export function SingleGauge({
   min = 0,
   max,
   color,
-  unit,
-  decimals,
-  displayScale,
-  displayOffset,
+  presentation,
   label,
   headerRight,
   footer,
@@ -257,10 +240,7 @@ export function SingleGauge({
         min={min}
         max={max}
         color={color}
-        unit={unit}
-        decimals={decimals}
-        displayScale={displayScale}
-        displayOffset={displayOffset}
+        presentation={presentation}
         alerts={alerts}
         alertAbove={alertAbove}
         hotRange={hotRange}

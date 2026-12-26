@@ -9,7 +9,7 @@ import { ControlDetailLayout } from '@/modules/board/components/ControlDetailLay
 import { BoardConfigSection } from '@/modules/board/components/BoardConfigSection'
 import { BATTERY_CONFIG_ROWS } from '@/modules/board/constants/boardConfigRows'
 import { LiveChartStack } from '@/modules/board/components/LiveChartStack'
-import { toChartSeries, toLiveChart } from '@/modules/board/components/metricDetailData'
+import { toChartSeries } from '@/modules/board/components/metricDetailData'
 import { Button } from '@/components/base/Button'
 import { IconButton } from '@/components/base/IconButton'
 import { computeAutoRangeFromValues } from '@/components/charts/chartMath'
@@ -29,9 +29,7 @@ import { useLiveWindowMs } from '@/modules/settings/store/settingsStore'
 
 const battVoltageCfg = telemetry.battVoltage
 const battCurrentCfg = telemetry.battCurrent
-const battPercentCfg = { ...battVoltageCfg, unit: '%', decimals: 0 }
-
-const PERCENT_RANGE = { min: 0, max: 100 }
+const battPercentCfg = { ...telemetry.batteryPercent, controlId: battVoltageCfg.controlId }
 
 export default function BatteryScreen() {
   const neutral = useResolvedNeutralColors()
@@ -101,28 +99,26 @@ export default function BatteryScreen() {
 
   const charts = useMemo(
     () => [
-      toLiveChart({
+      {
         key: 'batteryPercent',
         metric: battPercentCfg,
         data: percentSeries,
-        range: PERCENT_RANGE,
+        range: battPercentCfg.chartRange,
         secondary: {
           key: 'batteryVoltage',
+          metric: { ...battVoltageCfg, color: theme.alpha(neutral.textDim, 0.6) },
           data: voltageSeries,
           range: voltageRange,
-          color: theme.alpha(neutral.textDim, 0.6),
-          unit: battVoltageCfg.unit,
-          decimals: battVoltageCfg.decimals,
         },
-      }),
-      toLiveChart({
+      },
+      {
         key: 'batteryCurrent',
         metric: battCurrentCfg,
         data: currentSeries,
         range: computeAutoRangeFromValues(currentSeries.vs, {
           baseline: battCurrentCfg.chartRange,
         }),
-      }),
+      },
     ],
     [currentSeries, neutral.textDim, percentSeries, voltageRange, voltageSeries],
   )

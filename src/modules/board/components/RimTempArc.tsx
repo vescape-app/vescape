@@ -1,3 +1,4 @@
+import { useMemo } from 'react'
 import { Pressable, StyleSheet, View } from 'react-native'
 import { Canvas, Group, Path } from '@shopify/react-native-skia'
 import {
@@ -12,7 +13,7 @@ import { MonoReadout, MonoText } from '@/components/base/MonoValue'
 import { GAUGE_FOOTER_TEXT } from '@/components/charts/LinearGauge'
 import { interaction, theme, type AlphaLevel } from '@/constants/theme'
 import { DASH } from '@/helpers/format'
-import { temperatureFromC, temperatureSymbol } from '@/helpers/units'
+import { formatReadout, presentQuantity } from '@/helpers/units'
 import { useUserPreferences } from '@/hooks/useUserPreferences'
 import {
   useResolvedAccentColors,
@@ -54,7 +55,6 @@ const FOOTER_GAP = 2
 
 interface RimTempArcProps {
   side: 'left' | 'right'
-  label: string
   metric: TelemetryMetricConfig
   value: SharedValue<number | null>
   radius: number
@@ -62,15 +62,7 @@ interface RimTempArcProps {
   testID?: string
 }
 
-export function RimTempArc({
-  side,
-  label,
-  metric,
-  value,
-  radius,
-  onPress,
-  testID,
-}: RimTempArcProps) {
+export function RimTempArc({ side, metric, value, radius, onPress, testID }: RimTempArcProps) {
   'use no memo'
   const isLeft = side === 'left'
   const arc = isLeft ? LEFT_ARC : RIGHT_ARC
@@ -79,23 +71,19 @@ export function RimTempArc({
   const color = useResolvedColor(metric.color)
   const accents = useResolvedAccentColors()
   const neutral = useResolvedNeutralColors()
-  const { temperatureUnit } = useUserPreferences()
+  const preferences = useUserPreferences()
+  const presentation = useMemo(() => presentQuantity(metric, preferences), [metric, preferences])
   const scale = radius / UNIT
 
-  const step = 10 ** -metric.decimals
   const shownC = useSharedValue<number | null>(null)
-  const shownDisplay = useSharedValue<number | null>(null)
+  const valueText = useSharedValue('')
   useAnimatedReaction(
-    () => {
-      const v = value.value
-      if (v == null || !Number.isFinite(v)) return null
-      return Math.round(temperatureFromC(v, temperatureUnit) / step) * step
-    },
+    () => (Number.isFinite(value.value) ? formatReadout(value.value, presentation) : ''),
     (next) => {
-      shownDisplay.value = next
-      shownC.value = next == null ? null : value.value
+      valueText.value = next
+      shownC.value = next === '' ? null : value.value
     },
-    [step, temperatureUnit],
+    [presentation],
   )
 
   const valuePath = useDerivedValue(() =>
@@ -107,12 +95,8 @@ export function RimTempArc({
   const arcColor = useDerivedValue(() =>
     gaugeRampColor(shownC.value, color, hotRange, accents.red.color),
   )
-  const unitLabel = temperatureSymbol(temperatureUnit)
-  const valueText = useDerivedValue(() =>
-    shownDisplay.value == null ? '' : shownDisplay.value.toFixed(metric.decimals),
-  )
-  const unitText = useDerivedValue<string>(() => (shownDisplay.value == null ? '' : unitLabel))
-  const emptyText = useDerivedValue<string>(() => (shownDisplay.value == null ? DASH : ''))
+  const unitText = useDerivedValue(() => (valueText.value === '' ? '' : presentation.unit))
+  const emptyText = useDerivedValue<string>(() => (valueText.value === '' ? DASH : ''))
 
   const valueCenterX = isLeft ? radius * (1 - VALUE_X) : radius * VALUE_X
   const valueX = valueCenterX + VALUE_END_OFFSET - VALUE_BOX_W
@@ -171,7 +155,7 @@ export function RimTempArc({
         </Canvas>
       </View>
       <Text style={[styles.label, { textAlign: isLeft ? 'right' : 'left' }]} numberOfLines={1}>
-        {label}
+        {metric.shortLabel}
       </Text>
     </Pressable>
   )

@@ -4,7 +4,7 @@ import { useSharedValue } from 'react-native-reanimated'
 import { ShowcaseCard } from '@/components/dev/ShowcaseCard'
 import { ChipRow } from '@/components/dev/ShowcaseControls'
 import { LiveMetricCard } from '@/modules/board/components/LiveMetricCard'
-import { presentTelemetryMetric, telemetry } from '@/modules/board/constants/telemetry'
+import { telemetry } from '@/modules/board/constants/telemetry'
 
 const ROW_WINDOW_MS = 5 * 60_000
 
@@ -28,7 +28,6 @@ export function LiveMetricCardShowcase() {
     kind === 'single'
       ? [
           {
-            title: 'Motor current',
             metric: telemetry.motorCurrent,
             value: first,
             points: demoSeries(spanMs, 20, 15),
@@ -37,7 +36,6 @@ export function LiveMetricCardShowcase() {
       : split
         ? [
             {
-              title: 'Motor temp',
               metric: telemetry.motorTemp,
               value: first,
               points: demoSeries(spanMs, 62, 6),
@@ -51,13 +49,11 @@ export function LiveMetricCardShowcase() {
           ]
         : [
             {
-              title: 'Pitch',
               metric: telemetry.pitch,
               value: first,
               points: demoSeries(spanMs, 1, 4),
             },
             {
-              title: 'Roll',
               metric: telemetry.roll,
               value: second,
               points: demoSeries(spanMs, -1, 3, 1.5),
@@ -65,7 +61,6 @@ export function LiveMetricCardShowcase() {
           ]
   const lines = series.map((line) => ({
     ...line,
-    metric: presentTelemetryMetric(line.metric, 'km'),
     onPress: split ? () => {} : undefined,
   }))
 
