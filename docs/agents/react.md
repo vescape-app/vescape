@@ -81,6 +81,9 @@ Use the shared primitives rather than ad-hoc `Pressable` or OS dialogs (read eac
 - **`Button`** (`@/components/Button`): all tappable button actions; keep `style` to layout only.
 - **`IconButton`** (`@/components/IconButton`): all circular icon-only pressables.
 - **`ConfirmModal`** (`@/components/ConfirmModal`): all confirmation prompts; never use `Alert.alert`.
+- **`useAsyncAction`** (`@/hooks/useAsyncAction`): every one-shot async action a rider starts. `run(task, failure, key?)` blocks re-entry per key, clears the previous error, treats a rejection or a resolved `false` as failure, and returns whether it succeeded. `failure` is the exact message, or a function that maps the cause (`errorMessage(cause, fallback)` keeps the native reason; `null` shows nothing). Use `pendingKeys` when one screen has several actions, and call `clearError` when the surface closes. State machines, native-owned pending state, and writes that must not be dropped (queues, debounced or overlapping edits) keep their own state.
+- **`useAsyncRead`** (`@/hooks/useAsyncRead`): one-shot reads keyed by their inputs. Late results of an old key are ignored; `reload` keeps the previous value while it runs or when it fails. Do not hand-write `cancelled` flags for this.
+- **`InlineError`** (`@/components/base/InlineError`): a failure message next to the form or action that caused it. Use `Banner` for a titled page-level notice, and the `error` prop of `ConfirmModal` / `TextPromptModal` when the action runs from that modal: keep it open so the rider can retry or cancel.
 - **`Switch`** (`@/components/controls/Switch`): every boolean toggle (React Native's `Switch` is unused):
   - `value: boolean | null` (`null` rests the thumb in the centre when state is unknown).
   - Prefer `pending` over `disabled` for an in-flight write: `disabled` means "you may not", `pending` means "wait" (centres and spins the thumb until the owner answers).

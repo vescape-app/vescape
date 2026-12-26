@@ -48,17 +48,8 @@ import {
 } from '@/screens/showcase/mapShowcaseFixtures'
 import { MainMapLayers, HistoryMapLayers } from '@/screens/main/map/MainMapLayers'
 import { SatelliteImageryLayer } from '@/screens/main/map/SatelliteImageryLayer'
+import { HISTORY_CHART_DEFS } from '@/modules/history/components/historyChartMetrics'
 import { DASH } from '@/helpers/format'
-
-const HISTORY_METRIC_OPTIONS: { key: HistoryMetricKey; label: string }[] = [
-  { key: 'speed', label: 'Speed' },
-  { key: 'duty', label: 'Duty' },
-  { key: 'battery', label: 'Battery' },
-  { key: 'tempMotor', label: 'Motor temp' },
-  { key: 'tempController', label: 'Controller temp' },
-  { key: 'motorCurrent', label: 'Motor current' },
-  { key: 'batteryCurrent', label: 'Battery current' },
-]
 
 const TARGET_PIN_OPTIONS = ['Dropped pin', 'Park']
 
@@ -293,12 +284,12 @@ export default function MapComponentsShowcase() {
           />
           <ChipRow
             label="Route metric"
-            options={HISTORY_METRIC_OPTIONS.map((m) => m.label)}
+            options={HISTORY_CHART_DEFS.map((m) => m.label)}
             selected={
-              HISTORY_METRIC_OPTIONS.find((m) => m.key === activeHistoryMapMetric)?.label ?? 'Speed'
+              HISTORY_CHART_DEFS.find((m) => m.key === activeHistoryMapMetric)?.label ?? 'Speed'
             }
             onSelect={(label) => {
-              const match = HISTORY_METRIC_OPTIONS.find((m) => m.label === label)
+              const match = HISTORY_CHART_DEFS.find((m) => m.label === label)
               if (match) setActiveHistoryMapMetric(match.key)
             }}
           />

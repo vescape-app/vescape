@@ -1,10 +1,12 @@
 import { TrashIcon } from 'phosphor-react-native'
-import { useRef, useState } from 'react'
+import { useState } from 'react'
 import { Keyboard, Modal, Platform, Pressable, StyleSheet, TextInput, View } from 'react-native'
 import type { MapPoint, MapPointPatch } from 'vescape-core'
 
+import { InlineError } from '@/components/base/InlineError'
 import { Text } from '@/components/base/Text'
 import { theme } from '@/constants/theme'
+import { useAsyncAction } from '@/hooks/useAsyncAction'
 import { useColoredAction, useResolvedNeutralColors } from '@/hooks/useTheme'
 import { useKeyboardLift } from '@/hooks/useKeyboardLift'
 import { MapPointMediaActions } from '@/modules/map-points/components/MapPointMediaAddButton'
@@ -47,31 +49,20 @@ export function MapTargetEditBody({
   const keyboardLift = useKeyboardLift(Platform.OS === 'ios')
   const sheetBottom = Math.max(bottom, keyboardLift + 12)
   const deleteSurface = useColoredAction(theme.palette.red.color)
-  const pending = useRef(false)
-  const [saving, setSaving] = useState(false)
-  const [error, setError] = useState(false)
+  const { run, pending, error } = useAsyncAction()
   const neutral = useResolvedNeutralColors()
   const finishEditing = async () => {
-    if (pending.current) return
+    if (pending) return
     const patch: MapPointPatch = {}
     if (name !== initial.name) patch.name = name
     if (description !== initial.description) patch.description = description
     if (Object.keys(patch).length) {
-      pending.current = true
-      setSaving(true)
       Keyboard.dismiss()
-      try {
-        if (!(await onSaveMapPoint?.(point.id, patch))) {
-          setError(true)
-          return
-        }
-      } catch {
-        setError(true)
-        return
-      } finally {
-        setSaving(false)
-        pending.current = false
-      }
+      const saved = await run(
+        async () => (await onSaveMapPoint?.(point.id, patch)) != null,
+        'Could not save this map feature. Close again to retry.',
+      )
+      if (!saved) return
     }
     onDismiss?.()
   }
@@ -83,7 +74,7 @@ export function MapTargetEditBody({
   return (
     <Modal transparent visible onRequestClose={close}>
       <Pressable accessible={false} style={StyleSheet.absoluteFill} onPress={close} />
-      <View pointerEvents={saving ? 'none' : 'box-none'} style={StyleSheet.absoluteFill}>
+      <View pointerEvents={pending ? 'none' : 'box-none'} style={StyleSheet.absoluteFill}>
         <MapTargetSheetFrame
           target={target}
           bottom={sheetBottom}
@@ -139,7 +130,7 @@ export function MapTargetEditBody({
             ) : null}
             {error && (
               <View>
-                <Text>Could not save this map feature. Close again to retry.</Text>
+                <InlineError message={error} />
                 <Pressable accessibilityRole="button" onPress={onDismiss}>
                   <Text>Discard changes</Text>
                 </Pressable>

@@ -1,14 +1,4 @@
-import {
-  lengthFromMeters,
-  lengthUnit,
-  speedFromKmh,
-  speedUnit,
-  temperatureDisplayOffset,
-  temperatureDisplayScale,
-  temperatureSymbol,
-  type DistanceUnit,
-  type TemperatureUnit,
-} from '@/helpers/units'
+import type { QuantityFormat } from '@/helpers/units'
 import type { AutoRangeOptions } from '@/components/charts/chartMath'
 import { theme, type ThemeColor } from '@/constants/theme'
 import { telemetry, type TelemetryMetricConfig } from '@/modules/board/constants/telemetry'
@@ -22,7 +12,7 @@ function rangeOf(
 ): AutoRangeOptions {
   return {
     includeZero,
-    minSpan: metric.minSpan ?? metric.chartRange.max - metric.chartRange.min,
+    minSpan: metric.minSpan,
     paddingRatio: PADDING_RATIO,
     snap: true,
     fallbackMin: metric.chartRange.min,
@@ -31,91 +21,43 @@ function rangeOf(
   }
 }
 
-export type OptionalChartMetric =
-  'duty' | 'battery' | 'tempMotor' | 'tempController' | 'motorCurrent' | 'batteryCurrent'
+export type OptionalChartMetric = Exclude<HistoryMetricKey, 'speed'>
 
-export interface ChartMetricDef {
-  key: HistoryMetricKey
+export interface ChartMetricDef<Key = ChartToggleMetric> extends QuantityFormat {
+  key: Key
   label: string
+  shortLabel: string
   color: ThemeColor
   range: AutoRangeOptions
-  statKeys?: string | string[]
+  statKeys?: readonly string[]
 }
 
-export interface OptionalChartMetricDef extends ChartMetricDef {
-  key: OptionalChartMetric
-  multilineLabel?: [string, string]
-  tabLabel?: string
-  unit: string
-  decimals: number
+function chartDef<Key extends ChartToggleMetric>(
+  key: Key,
+  metric: TelemetryMetricConfig,
+  range?: { includeZero?: boolean; fixed?: boolean },
+): ChartMetricDef<Key> {
+  return { ...metric, key, range: rangeOf(metric, range) }
 }
 
-export const SPEED_CHART_DEF: ChartMetricDef = {
-  key: 'speed',
-  label: telemetry.speed.label,
-  color: telemetry.speed.color,
-  range: rangeOf(telemetry.speed, { includeZero: true, fixed: true }),
-  statKeys: ['avg_speed', 'max_speed'],
-}
+export const SPEED_CHART_DEF = chartDef('speed', telemetry.speed, {
+  includeZero: true,
+  fixed: true,
+})
 
-export const OPTIONAL_CHART_METRICS: readonly OptionalChartMetricDef[] = [
+export const OPTIONAL_CHART_METRICS: readonly ChartMetricDef<OptionalChartMetric>[] = [
+  chartDef('duty', telemetry.duty, { includeZero: true, fixed: true }),
   {
-    key: 'duty',
-    label: telemetry.duty.label,
-    tabLabel: 'DC',
-    color: telemetry.duty.color,
-    range: rangeOf(telemetry.duty, { includeZero: true, fixed: true }),
-    statKeys: 'max_duty',
-    unit: telemetry.duty.unit,
-    decimals: telemetry.duty.decimals,
+    ...chartDef('battery', telemetry.battVoltage),
+    label: telemetry.battVoltage.shortLabel,
   },
-  {
-    key: 'battery',
-    label: 'Battery',
-    color: telemetry.battVoltage.color,
-    range: rangeOf(telemetry.battVoltage),
-    unit: telemetry.battVoltage.unit,
-    decimals: telemetry.battVoltage.decimals,
-  },
-  {
-    key: 'tempMotor',
-    label: telemetry.motorTemp.label,
-    tabLabel: 'Motor C°',
-    color: telemetry.motorTemp.color,
-    range: rangeOf(telemetry.motorTemp),
-    unit: telemetry.motorTemp.unit,
-    decimals: telemetry.motorTemp.decimals,
-  },
-  {
-    key: 'tempController',
-    label: telemetry.controllerTemp.label,
-    tabLabel: 'Ctrl C°',
-    color: telemetry.controllerTemp.color,
-    range: rangeOf(telemetry.controllerTemp),
-    unit: telemetry.controllerTemp.unit,
-    decimals: telemetry.controllerTemp.decimals,
-  },
-  {
-    key: 'motorCurrent',
-    label: telemetry.motorCurrent.label,
-    multilineLabel: ['Motor', 'Current'],
-    color: telemetry.motorCurrent.color,
-    range: rangeOf(telemetry.motorCurrent, { includeZero: true }),
-    unit: telemetry.motorCurrent.unit,
-    decimals: telemetry.motorCurrent.decimals,
-  },
-  {
-    key: 'batteryCurrent',
-    label: telemetry.battCurrent.label,
-    multilineLabel: ['Batt', 'Current'],
-    color: telemetry.battCurrent.color,
-    range: rangeOf(telemetry.battCurrent, { includeZero: true }),
-    unit: telemetry.battCurrent.unit,
-    decimals: telemetry.battCurrent.decimals,
-  },
+  chartDef('tempMotor', telemetry.motorTemp),
+  chartDef('tempController', telemetry.controllerTemp),
+  chartDef('motorCurrent', telemetry.motorCurrent, { includeZero: true }),
+  chartDef('batteryCurrent', telemetry.battCurrent, { includeZero: true }),
 ]
 
-export const HISTORY_CHART_DEFS: readonly ChartMetricDef[] = [
+export const HISTORY_CHART_DEFS: readonly ChartMetricDef<HistoryMetricKey>[] = [
   SPEED_CHART_DEF,
   ...OPTIONAL_CHART_METRICS,
 ]
@@ -123,95 +65,53 @@ export const HISTORY_CHART_DEFS: readonly ChartMetricDef[] = [
 export type ExtraChartMetric =
   'pitch' | 'roll' | 'balancePitch' | 'footpadAdc1' | 'footpadAdc2' | 'altitude' | 'gpsAccuracy'
 
-export type ExtraChartSource = 'board' | 'gps'
+type ExtraChartSource = 'board' | 'gps'
 
-export interface ExtraChartMetricDef {
-  key: ExtraChartMetric
-  label: string
-  multilineLabel?: [string, string]
-  color: ThemeColor
-  range: AutoRangeOptions
+interface ExtraChartMetricDef extends ChartMetricDef<ExtraChartMetric> {
   source: ExtraChartSource
-  unit?: string
-  decimals?: number
 }
 
-function gpsRange(min: number, max: number, minSpan: number, fixed = false): AutoRangeOptions {
+function gpsRange(min: number, max: number, minSpan: number): AutoRangeOptions {
   return {
     minSpan,
     paddingRatio: PADDING_RATIO,
     snap: true,
     fallbackMin: min,
     fallbackMax: max,
-    baseline: fixed ? { min, max } : undefined,
   }
 }
 
 export const EXTRA_CHART_METRICS: readonly ExtraChartMetricDef[] = [
+  { ...chartDef('pitch', telemetry.pitch), source: 'board' },
+  { ...chartDef('roll', telemetry.roll), source: 'board' },
+  { ...chartDef('balancePitch', telemetry.balancePitch), source: 'board' },
   {
-    key: 'pitch',
-    label: telemetry.pitch.label,
-    color: telemetry.pitch.color,
-    range: rangeOf(telemetry.pitch),
+    ...chartDef('footpadAdc1', telemetry.footpadAdc1, { includeZero: true, fixed: true }),
     source: 'board',
-    unit: telemetry.pitch.unit,
-    decimals: telemetry.pitch.decimals,
   },
   {
-    key: 'roll',
-    label: telemetry.roll.label,
-    color: telemetry.roll.color,
-    range: rangeOf(telemetry.roll),
+    ...chartDef('footpadAdc2', telemetry.footpadAdc2, { includeZero: true, fixed: true }),
     source: 'board',
-    unit: telemetry.roll.unit,
-    decimals: telemetry.roll.decimals,
-  },
-  {
-    key: 'balancePitch',
-    label: telemetry.balancePitch.label,
-    multilineLabel: ['Balance', 'Pitch'],
-    color: telemetry.balancePitch.color,
-    range: rangeOf(telemetry.balancePitch),
-    source: 'board',
-    unit: telemetry.balancePitch.unit,
-    decimals: telemetry.balancePitch.decimals,
-  },
-  {
-    key: 'footpadAdc1',
-    label: telemetry.footpadAdc1.label,
-    multilineLabel: ['Footpad', 'ADC 1'],
-    color: telemetry.footpadAdc1.color,
-    range: rangeOf(telemetry.footpadAdc1, { includeZero: true, fixed: true }),
-    source: 'board',
-    unit: telemetry.footpadAdc1.unit,
-    decimals: telemetry.footpadAdc1.decimals,
-  },
-  {
-    key: 'footpadAdc2',
-    label: telemetry.footpadAdc2.label,
-    multilineLabel: ['Footpad', 'ADC 2'],
-    color: telemetry.footpadAdc2.color,
-    range: rangeOf(telemetry.footpadAdc2, { includeZero: true, fixed: true }),
-    source: 'board',
-    unit: telemetry.footpadAdc2.unit,
-    decimals: telemetry.footpadAdc2.decimals,
   },
   {
     key: 'altitude',
     label: 'Altitude',
+    shortLabel: 'Altitude',
     color: theme.telemetry.altitude,
     range: gpsRange(0, 100, 20),
     source: 'gps',
+    quantity: 'length',
     unit: 'm',
     decimals: 0,
   },
   {
     key: 'gpsAccuracy',
-    label: 'GPS Accuracy',
-    multilineLabel: ['GPS', 'Accuracy'],
+    label: 'GPS accuracy',
+    shortLabel: 'GPS accuracy',
     color: theme.telemetry.gpsAccuracy,
     range: gpsRange(0, 20, 10),
     source: 'gps',
+    quantity: 'length',
     unit: 'm',
     decimals: 0,
   },
@@ -219,29 +119,15 @@ export const EXTRA_CHART_METRICS: readonly ExtraChartMetricDef[] = [
 
 export type ChartToggleMetric = 'speed' | OptionalChartMetric | ExtraChartMetric
 
-export interface ChartTabMetricDef {
-  key: ChartToggleMetric
-  label: string
-  color: ThemeColor
-  multilineLabel?: [string, string]
-  tabLabel?: string
-}
-
-const SPEED_TAB: ChartTabMetricDef = {
-  key: SPEED_CHART_DEF.key,
-  label: SPEED_CHART_DEF.label,
-  color: SPEED_CHART_DEF.color,
-}
-
-export const PANEL_CHART_METRICS: readonly ChartTabMetricDef[] = [
-  SPEED_TAB,
+export const PANEL_CHART_METRICS: readonly ChartMetricDef[] = [
+  SPEED_CHART_DEF,
   ...OPTIONAL_CHART_METRICS.filter(
     (metric) => metric.key !== 'motorCurrent' && metric.key !== 'batteryCurrent',
   ),
 ]
 
-export const ALL_CHART_METRICS: readonly ChartTabMetricDef[] = [
-  SPEED_TAB,
+export const ALL_CHART_METRICS: readonly ChartMetricDef[] = [
+  SPEED_CHART_DEF,
   ...OPTIONAL_CHART_METRICS,
   ...EXTRA_CHART_METRICS,
 ]
@@ -269,31 +155,4 @@ export function toggleOptionalChartMetric<T extends ChartToggleMetric>(
     next.add(metric)
   }
   return next
-}
-
-export function historyChartPresentation(
-  key: ChartToggleMetric,
-  distanceUnit: DistanceUnit,
-  temperatureUnit: TemperatureUnit = 'celsius',
-): {
-  unit: string | undefined
-  displayScale: number
-  displayOffset?: number
-} {
-  if (key === 'speed')
-    return { unit: speedUnit(distanceUnit), displayScale: speedFromKmh(1, distanceUnit) }
-  if (key === 'altitude' || key === 'gpsAccuracy') {
-    return { unit: lengthUnit(distanceUnit), displayScale: lengthFromMeters(1, distanceUnit) }
-  }
-  if (key === 'tempMotor' || key === 'tempController') {
-    return {
-      unit: temperatureSymbol(temperatureUnit),
-      displayScale: temperatureDisplayScale(temperatureUnit),
-      displayOffset: temperatureDisplayOffset(temperatureUnit),
-    }
-  }
-  const definition = [...OPTIONAL_CHART_METRICS, ...EXTRA_CHART_METRICS].find(
-    (def) => def.key === key,
-  )
-  return { unit: definition?.unit, displayScale: 1 }
 }

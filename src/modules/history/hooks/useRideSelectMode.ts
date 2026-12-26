@@ -8,6 +8,7 @@ import {
 } from 'vescape-core'
 
 import { errorMessage } from '@/helpers/error'
+import { useAsyncAction } from '@/hooks/useAsyncAction'
 import { useAsyncRead } from '@/hooks/useAsyncRead'
 import { toRideHistoryFilter, type RideFilterSelection } from '@/modules/history/lib/rideFilter'
 import {
@@ -47,12 +48,11 @@ export function useRideSelectMode({
   )
   const selectedCount = selectedRideCount(select, matchingTotal)
   const [exportProgress, setExportProgress] = useState<RideExportProgressEvent | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  const { run, pendingKeys, error } = useAsyncAction<'export' | 'delete'>()
   const rideSelection = () =>
     toRideSelection(select, sessions, favoriteMode ? favoritesBySessionId : null, rideFilter)
 
-  const runExport = async () => {
-    setError(null)
+  const exportSelection = async () => {
     setExportProgress({ done: 0, total: selectedCount })
     const subscription = addRideExportProgressListener(setExportProgress)
     try {
@@ -61,30 +61,28 @@ export function useRideSelectMode({
         useRideSelectStore.getState().exit()
         await shareExportFile(file, `Export ${noun.other}`)
       }
-    } catch (err) {
-      setError(errorMessage(err, `Could not export ${noun.other}`))
     } finally {
       subscription.remove()
       setExportProgress(null)
     }
   }
 
-  const runDelete = async () => {
-    setError(null)
-    try {
-      if (favoriteMode) {
-        for (const session of sessions) {
-          const favorite = favoritesBySessionId.get(session.id)
-          if (favorite && isRideSelected(select, session.id)) {
-            await useFavoriteStore.getState().remove(favorite.id)
-          }
+  const deleteSelection = async () => {
+    if (favoriteMode) {
+      for (const session of sessions) {
+        const favorite = favoritesBySessionId.get(session.id)
+        if (favorite && isRideSelected(select, session.id)) {
+          await useFavoriteStore.getState().remove(favorite.id)
         }
-      } else await useHistoryStore.getState().removeRides(rideSelection())
-      useRideSelectStore.getState().exit()
-    } catch (err) {
-      setError(errorMessage(err, `Could not delete ${noun.other}`))
-    }
+      }
+    } else await useHistoryStore.getState().removeRides(rideSelection())
+    useRideSelectStore.getState().exit()
   }
+
+  const runExport = () =>
+    run(exportSelection, (cause) => errorMessage(cause, `Could not export ${noun.other}`), 'export')
+  const runDelete = () =>
+    run(deleteSelection, (cause) => errorMessage(cause, `Could not delete ${noun.other}`), 'delete')
 
   return {
     active,
@@ -93,6 +91,7 @@ export function useRideSelectMode({
     matchingTotal,
     selectedCount,
     exportProgress,
+    deleting: pendingKeys.includes('delete'),
     error,
     runExport,
     runDelete,

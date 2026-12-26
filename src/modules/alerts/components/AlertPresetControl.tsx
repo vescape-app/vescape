@@ -1,13 +1,5 @@
-import { useFormat } from '@/hooks/useFormat'
 import { useUserPreferences } from '@/hooks/useUserPreferences'
-import {
-  speedFromKmh,
-  speedUnit,
-  temperatureDisplayOffset,
-  temperatureDisplayScale,
-  temperatureFromC,
-  temperatureSymbol,
-} from '@/helpers/units'
+import { presentQuantity } from '@/helpers/units'
 import { type ReactNode, useEffect, useMemo } from 'react'
 import { Pressable, StyleSheet, View } from 'react-native'
 import { SpeakerHighIcon, StopIcon, CheckIcon } from 'phosphor-react-native'
@@ -23,9 +15,10 @@ import { Button } from '@/components/base/Button'
 import { Text } from '@/components/base/Text'
 import type { DualGaugeAlert } from '@/components/charts/gaugeAlert'
 import { SingleGauge } from '@/modules/board/components/SingleGauge'
-import { telemetry } from '@/modules/board/constants/telemetry'
+import { ALERT_METRIC_TELEMETRY } from '@/modules/alerts/constants/metricLabels'
 import {
   ALERT_PRESET_CONFIG_FIELDS,
+  formatThresholdMarker,
   supportsBoardConfigMatch,
   type AlertPresetLevel,
   type AlertPresetMetric,
@@ -39,60 +32,6 @@ import { theme, type ThemeColor } from '@/constants/theme'
 import { useResolvedAccentColors, useResolvedNeutralColors } from '@/hooks/useTheme'
 import { useAlertTest } from '@/modules/alerts/hooks/useAlertTest'
 import { PresetGeigerSound } from '@/modules/alerts/components/PresetGeigerSound'
-
-interface PresetGaugeDescriptor {
-  color: ThemeColor
-  unit: string
-  decimals: number
-  min: number
-  defaultMax: number
-  formatMarker: (value: number) => string
-}
-
-const round = (value: number) => Math.round(value)
-
-const PRESET_GAUGE: Record<AlertPresetMetric, PresetGaugeDescriptor> = {
-  battery: {
-    color: telemetry.battVoltage.color,
-    unit: '%',
-    decimals: 0,
-    min: 0,
-    defaultMax: 100,
-    formatMarker: (v) => `${round(v)}%`,
-  },
-  speed: {
-    color: telemetry.speed.color,
-    unit: 'km/h',
-    decimals: 0,
-    min: 0,
-    defaultMax: telemetry.speed.chartRange.max,
-    formatMarker: (v) => `${round(v)}`,
-  },
-  duty: {
-    color: telemetry.duty.color,
-    unit: '%',
-    decimals: 0,
-    min: 0,
-    defaultMax: 100,
-    formatMarker: (v) => `${round(v)}%`,
-  },
-  'motor-temp': {
-    color: telemetry.motorTemp.color,
-    unit: '°C',
-    decimals: 0,
-    min: 0,
-    defaultMax: telemetry.motorTemp.chartRange.max,
-    formatMarker: (v) => `${round(v)}°`,
-  },
-  'controller-temp': {
-    color: telemetry.controllerTemp.color,
-    unit: '°C',
-    decimals: 0,
-    min: 0,
-    defaultMax: telemetry.controllerTemp.chartRange.max,
-    formatMarker: (v) => `${round(v)}°`,
-  },
-}
 
 export interface PresetGaugeHotRange {
   start: number
@@ -134,32 +73,14 @@ export function AlertPresetControl({
   presetRules,
   controlsHeader,
 }: AlertPresetControlProps) {
-  const { distanceUnit, temperatureUnit } = useUserPreferences()
-  const { formatSpeed } = useFormat()
+  const preferences = useUserPreferences()
   const { describeRules } = useAlertPresetFormat()
-  const isTemp = metric === 'motor-temp' || metric === 'controller-temp'
-  const gauge = useMemo(
-    () =>
-      metric === 'speed'
-        ? {
-            ...PRESET_GAUGE.speed,
-            unit: speedUnit(distanceUnit),
-            formatMarker: (value: number) => formatSpeed(value, 1),
-          }
-        : isTemp
-          ? {
-              ...PRESET_GAUGE[metric],
-              unit: temperatureSymbol(temperatureUnit),
-              formatMarker: (value: number) =>
-                `${round(temperatureFromC(value, temperatureUnit))}°`,
-            }
-          : PRESET_GAUGE[metric],
-    [metric, distanceUnit, temperatureUnit, isTemp, formatSpeed],
-  )
+  const config = ALERT_METRIC_TELEMETRY[metric]
+  const { min } = config.chartRange
   const max =
     metric === 'speed' && boardTopSpeedKmh && boardTopSpeedKmh > 0
       ? boardTopSpeedKmh
-      : gauge.defaultMax
+      : config.chartRange.max
 
   const alerts = useMemo<DualGaugeAlert[]>(
     () =>
@@ -168,18 +89,21 @@ export function AlertPresetControl({
         threshold: rule.threshold,
         thresholdMax: rule.thresholdMax,
         repeats: rule.repeatEverySeconds != null,
-        label: gauge.formatMarker(rule.threshold),
-        labelMax: rule.thresholdMax == null ? undefined : gauge.formatMarker(rule.thresholdMax),
+        label: formatThresholdMarker(metric, rule.threshold, preferences),
+        labelMax:
+          rule.thresholdMax == null
+            ? undefined
+            : formatThresholdMarker(metric, rule.thresholdMax, preferences),
       })),
-    [ruleSnapshot, gauge],
+    [metric, preferences, ruleSnapshot],
   )
 
-  const idleValue = useSharedValue<number | null>(gauge.min)
+  const idleValue = useSharedValue<number | null>(min)
 
   const alertAbove = metric !== 'battery'
   const alertTest = useAlertTest({
     rules: ruleSnapshot,
-    min: gauge.min,
+    min,
     max,
     alertAbove,
   })
@@ -197,20 +121,11 @@ export function AlertPresetControl({
     <View style={styles.container}>
       <View style={styles.readout}>
         <SingleGauge
-          displayScale={
-            metric === 'speed'
-              ? speedFromKmh(1, distanceUnit)
-              : isTemp
-                ? temperatureDisplayScale(temperatureUnit)
-                : 1
-          }
-          displayOffset={isTemp ? temperatureDisplayOffset(temperatureUnit) : 0}
           value={gaugeValue}
-          min={gauge.min}
+          min={min}
           max={max}
-          color={gauge.color}
-          unit={gauge.unit}
-          decimals={gauge.decimals}
+          color={config.color}
+          presentation={presentQuantity(config, preferences)}
           alerts={alerts}
           alertAbove={alertAbove}
           hotRange={hotRange}
@@ -235,7 +150,7 @@ export function AlertPresetControl({
           metric={metric}
           checked={matchBoardConfig?.[metric] === true}
           configBases={configBases}
-          formatValue={gauge.formatMarker}
+          formatValue={(value) => formatThresholdMarker(metric, value, preferences)}
           onChange={onMatchBoardConfigChange}
         />
       ) : null}

@@ -1,12 +1,9 @@
 import {
-  formatSpeedValue,
-  formatTemperatureValue,
-  speedFromKmh,
-  speedToKmh,
-  speedUnit,
-  temperatureFromC,
-  temperatureSymbol,
-  temperatureToC,
+  decimalStep,
+  formatQuantity,
+  presentQuantity,
+  quantityFromBase,
+  quantityToBase,
   type DistanceUnit,
   type TemperatureUnit,
 } from '@/helpers/units'
@@ -56,7 +53,7 @@ export function getDefaultMessageTemplate(
     return batteryConfig ? 'Battery {percent}%' : 'Battery {voltage}V'
   }
   const metric = telemetryByControlId[controlId]
-  if (metric) return `${metric.label.replace(/ Temp$/, '')} {value} {unit}`
+  if (metric) return `${metric.label.replace(/ temp$/, '')} {value} {unit}`
   return '{value} {unit}'
 }
 
@@ -71,10 +68,6 @@ export function getMessagePlaceholders(
   return base
 }
 
-function isTemperatureControl(controlId: string): boolean {
-  return controlId === 'motor-temp' || controlId === 'controller-temp'
-}
-
 export function renderPreviewTemplate(
   template: string,
   threshold: number,
@@ -85,19 +78,12 @@ export function renderPreviewTemplate(
   distanceUnit: DistanceUnit = 'km',
   temperatureUnit: TemperatureUnit = 'celsius',
 ): string {
-  const isTemp = isTemperatureControl(controlId)
-  const formatted =
-    controlId === 'speed'
-      ? formatSpeedValue(threshold, distanceUnit)
-      : isTemp
-        ? formatTemperatureValue(threshold, temperatureUnit)
-        : dialConfig.format(threshold)
-  const displayUnit =
-    controlId === 'speed'
-      ? speedUnit(distanceUnit)
-      : isTemp
-        ? temperatureSymbol(temperatureUnit)
-        : unit
+  const metric = telemetryByControlId[controlId]
+  const preferences = { distanceUnit, temperatureUnit }
+  const formatted = metric?.quantity
+    ? formatQuantity(threshold, metric.quantity, preferences)
+    : dialConfig.format(threshold)
+  const displayUnit = metric?.quantity ? presentQuantity(metric, preferences).unit : unit
   let result = template
     .replace(/\{value\}/g, formatted)
     .replace(/\{threshold\}/g, formatted)
@@ -124,12 +110,10 @@ export function getAlertDialConfig(controlId: string, batteryConfig: DerivedBatt
   }
   const metric = telemetryByControlId[controlId]
   if (!metric) return { min: 0, max: 100, step: 1, format: (v: number) => String(v), unit: '' }
-  const step =
-    metric.decimals === 0 ? 1 : Number(Math.pow(10, -metric.decimals).toFixed(metric.decimals))
   return {
     min: metric.chartRange.min,
     max: metric.chartRange.max,
-    step,
+    step: decimalStep(metric.decimals),
     format: metric.format,
     unit: metric.unit,
   }
@@ -177,26 +161,18 @@ export function getNewFormDefaults(
   distanceUnit: DistanceUnit = 'km',
   temperatureUnit: TemperatureUnit = 'celsius',
 ) {
+  const quantity = telemetryByControlId[controlId]?.quantity
+  const preferences = { distanceUnit, temperatureUnit }
   const snap = (v: number) => {
-    if (controlId === 'speed' && distanceUnit === 'mi') {
-      const mph = Math.min(
-        Math.floor(speedFromKmh(dialConfig.max, distanceUnit)),
+    if (quantity) {
+      const display = Math.min(
+        Math.floor(quantityFromBase(dialConfig.max, quantity, preferences)),
         Math.max(
-          Math.ceil(speedFromKmh(dialConfig.min, distanceUnit)),
-          Math.round(speedFromKmh(v, distanceUnit)),
+          Math.ceil(quantityFromBase(dialConfig.min, quantity, preferences)),
+          Math.round(quantityFromBase(v, quantity, preferences)),
         ),
       )
-      return speedToKmh(mph, distanceUnit)
-    }
-    if (isTemperatureControl(controlId) && temperatureUnit === 'fahrenheit') {
-      const f = Math.min(
-        Math.floor(temperatureFromC(dialConfig.max, temperatureUnit)),
-        Math.max(
-          Math.ceil(temperatureFromC(dialConfig.min, temperatureUnit)),
-          Math.round(temperatureFromC(v, temperatureUnit)),
-        ),
-      )
-      return temperatureToC(f, temperatureUnit)
+      return quantityToBase(display, quantity, preferences)
     }
     return Math.min(
       dialConfig.max,

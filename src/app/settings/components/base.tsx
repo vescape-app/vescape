@@ -1,3 +1,4 @@
+import { InlineError } from '@/components/base/InlineError'
 import { PageScrollView } from '@/components/base/PageScrollView'
 import { StyleSheet, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
@@ -130,6 +131,28 @@ function BannerShowcase() {
         variant={variant}
         title={showTitle ? 'Work in progress' : undefined}
         message="Tune editing is experimental. Do not sync changes to the board until this feature is stable."
+      />
+    </ShowcaseCard>
+  )
+}
+
+function InlineErrorShowcase() {
+  const [centered, setCentered] = useState(false)
+  const [visible, setVisible] = useState(true)
+
+  return (
+    <ShowcaseCard
+      name="InlineError"
+      controls={
+        <>
+          <ToggleRow label="centered" value={centered} onToggle={setCentered} />
+          <ToggleRow label="message" value={visible} onToggle={setVisible} />
+        </>
+      }
+    >
+      <InlineError
+        message={visible ? 'Could not remove the board. Try again.' : null}
+        align={centered ? 'center' : 'left'}
       />
     </ShowcaseCard>
   )
@@ -310,6 +333,7 @@ export default function BaseComponentsPage() {
         <PlaceholderShowcase />
         <SkeletonShowcase />
         <BannerShowcase />
+        <InlineErrorShowcase />
         <ActionCardShowcase />
         <TransferRouteShowcase />
         <TickTextShowcase />

@@ -3,6 +3,7 @@ import type { LineLayerStyle } from '@rnmapbox/maps'
 import { theme } from '@/constants/theme'
 import type { ResolvedTelemetryColors } from '@/constants/theme'
 import { distanceMeters } from '@/helpers/mapGeometry'
+import { telemetryByHistoryKey } from '@/modules/board/constants/telemetry'
 import { routeDistanceProgress } from '@/modules/history/lib/routeProgress'
 import {
   getHistoryMetricColorRange,
@@ -130,22 +131,7 @@ export function getHistoryMetricBaseColor(
   metric: HistoryMetricKey,
   colors: ResolvedTelemetryColors,
 ): string {
-  switch (metric) {
-    case 'speed':
-      return colors.speed
-    case 'duty':
-      return colors.duty
-    case 'battery':
-      return colors.battVoltage
-    case 'tempMotor':
-      return colors.motorTemp
-    case 'tempController':
-      return colors.controllerTemp
-    case 'motorCurrent':
-      return colors.motorCurrent
-    case 'batteryCurrent':
-      return colors.battCurrent
-  }
+  return colors[telemetryByHistoryKey[metric].colorName]
 }
 
 function getNearestTelemetrySample(
