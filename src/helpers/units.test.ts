@@ -1,4 +1,6 @@
 import { expect, test } from 'bun:test'
+
+import { DASH } from '@/helpers/format'
 import {
   METERS_PER_MILE,
   speedFromKmh,
@@ -16,6 +18,10 @@ import {
   temperatureInputToC,
   formatTemperatureValue,
   formatTemperatureC,
+  formatReadout,
+  presentQuantity,
+  quantityInputToBase,
+  type QuantityFormat,
 } from './units'
 
 test('board km/h and GPS m/s describe the same speed in either system', () => {
@@ -69,4 +75,40 @@ test('temperature conversion round-trips, formats, and clamps canonical Celsius 
   expect(temperatureInputToC(176, 60, 'fahrenheit', 0, 140)).toBeCloseTo(80)
   expect(temperatureInputToC(0, 60, 'fahrenheit', 0, 140)).toBe(0)
   expect(temperatureInputToC(400, 60, 'fahrenheit', 0, 140)).toBe(140)
+})
+
+test('live readouts keep the rounding riders already see', () => {
+  const imperial = { distanceUnit: 'mi', temperatureUnit: 'fahrenheit' } as const
+  const readouts = (format: QuantityFormat) => {
+    const presentation = presentQuantity(format, imperial)
+    return [-2.5, -0.3, 0, 2.5, 12.4, 22.5, 34.95, 36.21024, 62.5, 98.6]
+      .map((value) => formatReadout(value, presentation))
+      .join(' ')
+  }
+  expect(readouts({ quantity: 'speed', unit: 'km/h', decimals: 0 })).toBe(
+    '-2 0 0 2 8 14 22 23 39 61',
+  )
+  expect(readouts({ quantity: 'temperature', unit: '°C', decimals: 0 })).toBe(
+    '28 31 32 37 54 73 95 97 145 209',
+  )
+  expect(readouts({ unit: 'A', decimals: 0 })).toBe('-2 0 0 3 12 23 35 36 63 99')
+  expect(readouts({ unit: 'V', decimals: 1 })).toBe(
+    '-2.5 -0.3 0.0 2.5 12.4 22.5 35.0 36.2 62.5 98.6',
+  )
+})
+
+test('a missing readout falls back to the placeholder of the caller', () => {
+  const metric = { distanceUnit: 'km', temperatureUnit: 'celsius' } as const
+  const presentation = presentQuantity({ unit: 'V', decimals: 3 }, metric)
+  expect(presentation.step).toBe(0.001)
+  expect(formatReadout(null, presentation)).toBe(DASH)
+  expect(formatReadout(null, presentation, '')).toBe('')
+})
+
+test('an untouched or clamped input stores the exact base value', () => {
+  const imperial = { distanceUnit: 'mi', temperatureUnit: 'fahrenheit' } as const
+  const current = 33.3
+  expect(quantityInputToBase(speedFromKmh(current, 'mi'), current, 'speed', imperial)).toBe(current)
+  expect(quantityInputToBase(300, 90, 'temperature', imperial, 0, 140)).toBe(140)
+  expect(quantityInputToBase(-5, 40, undefined, imperial, 0, 200)).toBe(0)
 })

@@ -5,9 +5,7 @@ import {
   CaretRightIcon,
   ClockIcon,
   DeviceMobileIcon,
-  GaugeIcon,
   PlugIcon,
-  ThermometerSimpleIcon,
   UserCircleIcon,
   type Icon,
 } from 'phosphor-react-native'
@@ -20,6 +18,8 @@ import { useFormat } from '@/hooks/useFormat'
 import { useMinuteNow } from '@/hooks/useMinuteNow'
 import { useResolvedAccentColors, useResolvedNeutralColors } from '@/hooks/useTheme'
 import { useRiderStats } from '@/modules/ride-together/hooks/useRiderStats'
+import { telemetry } from '@/modules/board/constants/telemetry'
+import { telemetryIcons } from '@/modules/board/constants/telemetryIcons'
 import {
   TELEMETRY_LEVEL_COLOR,
   type TelemetryLevel,
@@ -176,15 +176,20 @@ function DetailedRiderRow({
       weight: 1.5,
       value: distance,
     },
-    { icon: GaugeIcon, color: theme.telemetry.speed, weight: 1, ...s.speed },
+    { icon: telemetryIcons.speed, color: theme.telemetry.speed, weight: 1, ...s.speed },
     {
       icon: batteryVisual(rider.presence?.soc).icon,
       color: theme.telemetry.battVoltage,
       weight: 1.2,
       ...s.soc,
     },
-    { icon: ThermometerSimpleIcon, color: theme.telemetry.motorTemp, weight: 1, ...s.motor },
-    { icon: ThermometerSimpleIcon, color: theme.telemetry.controllerTemp, weight: 1, ...s.ctrl },
+    { icon: telemetryIcons.motorTemp, color: theme.telemetry.motorTemp, weight: 1, ...s.motor },
+    {
+      icon: telemetryIcons.controllerTemp,
+      color: theme.telemetry.controllerTemp,
+      weight: 1,
+      ...s.ctrl,
+    },
     { icon: DeviceMobileIcon, color: theme.neutral.textSecondary, weight: 1.2, ...s.phone },
   ]
 
@@ -224,9 +229,14 @@ function compactMetric(
   const ctrlTemp = presence?.ctrlTemp ?? -Infinity
   const hot = Math.max(motorTemp, ctrlTemp) > 80
   const lowPhone = presence?.phoneBattery != null && presence.phoneBattery < 0.3
-  const MetricIcon = hot ? ThermometerSimpleIcon : lowPhone ? DeviceMobileIcon : GaugeIcon
+  const hotMetric = motorTemp >= ctrlTemp ? 'motorTemp' : 'controllerTemp'
+  const MetricIcon = hot
+    ? telemetryIcons[hotMetric]
+    : lowPhone
+      ? DeviceMobileIcon
+      : telemetryIcons.speed
   const metric = hot
-    ? motorTemp >= ctrlTemp
+    ? hotMetric === 'motorTemp'
       ? s.motor.value
       : s.ctrl.value
     : lowPhone
@@ -235,12 +245,10 @@ function compactMetric(
         ? 'Stopped'
         : s.speed.value && `${s.speed.value} ${speedUnit}`
   const metricLabel = hot
-    ? motorTemp >= ctrlTemp
-      ? 'Motor temperature'
-      : 'Controller temperature'
+    ? telemetry[hotMetric].label
     : lowPhone
       ? 'Phone battery'
-      : 'Speed'
+      : telemetry.speed.label
   const metricColor = hot || lowPhone ? TELEMETRY_LEVEL_COLOR.critical : theme.neutral.textSecondary
   return { MetricIcon, metric, metricLabel, metricColor }
 }

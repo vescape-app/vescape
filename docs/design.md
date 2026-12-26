@@ -57,6 +57,10 @@ All token names and swatches live in `src/constants/theme.ts` (`neutral`, `contr
 
 Use `phosphor-react-native` with `weight="duotone"` as default weight. Each icon gets a distinct accent color from `theme`. Do not reuse the same color for adjacent icons.
 
+A telemetry metric takes its label, short label and color from `telemetry` in
+`src/modules/board/constants/telemetry.ts` and its icon from `telemetryIcons.ts` beside it. Never
+restate them in a feature.
+
 Board Warnings use `EngineIcon` everywhere. VESC faults use `WarningDiamondIcon` with
 `theme.status.caution`, the yellow status palette. The Edit Board battery entry uses
 `theme.settingsIcon.battery`, green. Yellow in these controls is reserved for warnings and alerts.

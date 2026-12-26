@@ -6,7 +6,7 @@ import { BoardConfigSection } from '@/modules/board/components/BoardConfigSectio
 import { ControlDetailLayout } from '@/modules/board/components/ControlDetailLayout'
 import { ImuAttitudeDial } from '@/modules/board/components/ImuAttitudeDial'
 import { LiveChartStack } from '@/modules/board/components/LiveChartStack'
-import { toChartSeries, toLiveChart } from '@/modules/board/components/metricDetailData'
+import { toChartSeries } from '@/modules/board/components/metricDetailData'
 import { IMU_CONFIG_ROWS } from '@/modules/board/constants/boardConfigRows'
 import { telemetry } from '@/modules/board/constants/telemetry'
 import { liveSelectors, useLiveMetric } from '@/modules/board/hooks/useLiveMetric'
@@ -33,18 +33,16 @@ export default function ImuScreen() {
 
   const charts = useMemo(() => {
     const series = [
-      { key: 'pitch', metric: pitchCfg, data: toChartSeries(pitch, windowMs) },
-      { key: 'roll', metric: rollCfg, data: toChartSeries(roll, windowMs) },
-      { key: 'balancePitch', metric: balanceCfg, data: toChartSeries(balancePitch, windowMs) },
+      { metric: pitchCfg, data: toChartSeries(pitch, windowMs) },
+      { metric: rollCfg, data: toChartSeries(roll, windowMs) },
+      { metric: balanceCfg, data: toChartSeries(balancePitch, windowMs) },
     ]
-    return series.map(({ key, metric, data }) =>
-      toLiveChart({
-        key,
-        metric,
-        data,
-        range: computeAutoRangeFromValues(data.vs, { baseline: metric.chartRange }),
-      }),
-    )
+    return series.map(({ metric, data }) => ({
+      key: metric.liveKey,
+      metric,
+      data,
+      range: computeAutoRangeFromValues(data.vs, { baseline: metric.chartRange }),
+    }))
   }, [balancePitch, pitch, roll, windowMs])
 
   return (

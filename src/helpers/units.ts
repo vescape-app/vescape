@@ -1,5 +1,7 @@
 import type { DistanceUnit, TemperatureUnit } from 'vescape-core'
 
+import { DASH } from '@/helpers/format'
+
 export type { DistanceUnit, TemperatureUnit }
 
 /**
@@ -90,10 +92,8 @@ export function speedInputToKmh(
   minKmh = -Infinity,
   maxKmh = Infinity,
 ): number {
-  if (nextDisplay === speedFromKmh(currentKmh, distanceUnit)) return currentKmh
-  if (nextDisplay <= speedFromKmh(minKmh, distanceUnit)) return minKmh
-  if (nextDisplay >= speedFromKmh(maxKmh, distanceUnit)) return maxKmh
-  return speedToKmh(nextDisplay, distanceUnit)
+  const preferences = { distanceUnit, temperatureUnit: 'celsius' } as const
+  return quantityInputToBase(nextDisplay, currentKmh, 'speed', preferences, minKmh, maxKmh)
 }
 
 export function lengthToMeters(value: number, distanceUnit: DistanceUnit): number {
@@ -107,10 +107,15 @@ export function lengthInputToMeters(
   minMeters = -Infinity,
   maxMeters = Infinity,
 ): number {
-  if (nextDisplay === lengthFromMeters(currentMeters, distanceUnit)) return currentMeters
-  if (nextDisplay <= lengthFromMeters(minMeters, distanceUnit)) return minMeters
-  if (nextDisplay >= lengthFromMeters(maxMeters, distanceUnit)) return maxMeters
-  return lengthToMeters(nextDisplay, distanceUnit)
+  const preferences = { distanceUnit, temperatureUnit: 'celsius' } as const
+  return quantityInputToBase(
+    nextDisplay,
+    currentMeters,
+    'length',
+    preferences,
+    minMeters,
+    maxMeters,
+  )
 }
 
 export function temperatureFromC(celsius: number, unit: TemperatureUnit): number {
@@ -126,16 +131,6 @@ export function temperatureToC(value: number, unit: TemperatureUnit): number {
 export function temperatureSymbol(unit: TemperatureUnit): '°C' | '°F' {
   'worklet'
   return unit === 'fahrenheit' ? '°F' : '°C'
-}
-
-export function temperatureDisplayScale(unit: TemperatureUnit): number {
-  'worklet'
-  return unit === 'fahrenheit' ? 9 / 5 : 1
-}
-
-export function temperatureDisplayOffset(unit: TemperatureUnit): number {
-  'worklet'
-  return unit === 'fahrenheit' ? 32 : 0
 }
 
 export function formatTemperatureValue(
@@ -159,8 +154,147 @@ export function temperatureInputToC(
   minC = -Infinity,
   maxC = Infinity,
 ): number {
-  if (nextDisplay === temperatureFromC(currentC, unit)) return currentC
-  if (nextDisplay <= temperatureFromC(minC, unit)) return minC
-  if (nextDisplay >= temperatureFromC(maxC, unit)) return maxC
-  return temperatureToC(nextDisplay, unit)
+  const preferences = { distanceUnit: 'km', temperatureUnit: unit } as const
+  return quantityInputToBase(nextDisplay, currentC, 'temperature', preferences, minC, maxC)
+}
+
+export type Quantity = 'speed' | 'temperature' | 'length'
+
+export interface UnitPreferences {
+  distanceUnit: DistanceUnit
+  temperatureUnit: TemperatureUnit
+}
+
+export interface QuantityFormat {
+  quantity?: Quantity
+  unit: string
+  decimals: number
+}
+
+export interface QuantityPresentation {
+  unit: string
+  displayScale: number
+  displayOffset: number
+  decimals: number
+  step: number
+}
+
+export function quantityFromBase(
+  value: number,
+  quantity: Quantity | undefined,
+  { distanceUnit, temperatureUnit }: UnitPreferences,
+): number {
+  switch (quantity) {
+    case 'speed':
+      return speedFromKmh(value, distanceUnit)
+    case 'temperature':
+      return temperatureFromC(value, temperatureUnit)
+    case 'length':
+      return lengthFromMeters(value, distanceUnit)
+    case undefined:
+      return value
+  }
+}
+
+export function quantityToBase(
+  value: number,
+  quantity: Quantity | undefined,
+  { distanceUnit, temperatureUnit }: UnitPreferences,
+): number {
+  switch (quantity) {
+    case 'speed':
+      return speedToKmh(value, distanceUnit)
+    case 'temperature':
+      return temperatureToC(value, temperatureUnit)
+    case 'length':
+      return lengthToMeters(value, distanceUnit)
+    case undefined:
+      return value
+  }
+}
+
+export function quantityInputToBase(
+  nextDisplay: number,
+  current: number,
+  quantity: Quantity | undefined,
+  preferences: UnitPreferences,
+  min = -Infinity,
+  max = Infinity,
+): number {
+  if (nextDisplay === quantityFromBase(current, quantity, preferences)) return current
+  if (nextDisplay <= quantityFromBase(min, quantity, preferences)) return min
+  if (nextDisplay >= quantityFromBase(max, quantity, preferences)) return max
+  return quantityToBase(nextDisplay, quantity, preferences)
+}
+
+export function decimalStep(decimals: number): number {
+  return Number((10 ** -decimals).toFixed(decimals))
+}
+
+export function presentQuantity(
+  { quantity, unit, decimals }: QuantityFormat,
+  { distanceUnit, temperatureUnit }: UnitPreferences,
+): QuantityPresentation {
+  const base = {
+    unit,
+    displayScale: 1,
+    displayOffset: 0,
+    decimals,
+    step: decimalStep(decimals),
+  }
+  switch (quantity) {
+    case 'speed':
+      return {
+        ...base,
+        unit: speedUnit(distanceUnit),
+        displayScale: speedFromKmh(1, distanceUnit),
+      }
+    case 'length':
+      return {
+        ...base,
+        unit: lengthUnit(distanceUnit),
+        displayScale: lengthFromMeters(1, distanceUnit),
+      }
+    case 'temperature':
+      return {
+        ...base,
+        unit: temperatureSymbol(temperatureUnit),
+        displayScale: temperatureUnit === 'fahrenheit' ? 9 / 5 : 1,
+        displayOffset: temperatureFromC(0, temperatureUnit),
+      }
+    case undefined:
+      return base
+  }
+}
+
+export function formatQuantity(
+  value: number,
+  quantity: Quantity | undefined,
+  preferences: UnitPreferences,
+  precision = 0,
+): string {
+  return String(Number(quantityFromBase(value, quantity, preferences).toFixed(precision)))
+}
+
+export function toDisplayValue(
+  value: number,
+  { displayScale, displayOffset }: QuantityPresentation,
+): number {
+  'worklet'
+  return value * displayScale + displayOffset
+}
+
+export function formatRounded(value: number, decimals: number): string {
+  'worklet'
+  return decimals === 0 ? Math.round(value).toString() : value.toFixed(decimals)
+}
+
+export function formatReadout(
+  value: number | null,
+  presentation: QuantityPresentation,
+  empty = DASH,
+): string {
+  'worklet'
+  if (value == null) return empty
+  return formatRounded(toDisplayValue(value, presentation), presentation.decimals)
 }
