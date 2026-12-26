@@ -137,8 +137,9 @@ final class LegalPolicyCoordinator {
       var request = URLRequest(url: target, cachePolicy: .reloadIgnoringLocalCacheData)
       request.timeoutInterval = callTimeoutSeconds
       if let etag { request.setValue(etag, forHTTPHeaderField: "If-None-Match") }
-      URLSession.shared.dataTask(with: request) { data, response, _ in
-        let result = (response as? HTTPURLResponse).map {
+      URLSession.shared.dataTask(with: request) { data, response, error in
+        let answer = error == nil ? response as? HTTPURLResponse : nil
+        let result = answer.map {
           LegalPolicyResponse(
             status: $0.statusCode,
             etag: $0.value(forHTTPHeaderField: "ETag"),
