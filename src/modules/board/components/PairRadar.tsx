@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import { Pressable, StyleSheet, View } from 'react-native'
+import { StyleSheet, View } from 'react-native'
 import { CheckIcon, DeviceMobileIcon, type Icon } from 'phosphor-react-native'
 import Animated, {
   cancelAnimation,
@@ -18,6 +18,7 @@ import Svg, { Circle } from 'react-native-svg'
 
 import { SIGNAL_LOOK } from '@/components/base/SignalStrength'
 import { Text } from '@/components/base/Text'
+import { Touchable } from '@/components/base/Touchable'
 import { OnewheelIcon } from '@/components/icons/OnewheelIcon'
 import { theme, type ThemeColor } from '@/constants/theme'
 import { useResolvedColor, useResolvedNeutralColors } from '@/hooks/useTheme'
@@ -39,7 +40,7 @@ const MOVE_MS = 600
 const RING_WIDTH = 1
 const RING_DASH = [4.5, 4.5]
 const OUTER_RADIUS = RADAR_RING_RADII[2]
-const LABEL_SIZE = { strong: 13, good: 12, weak: 11 } as const
+const LABEL_VARIANT = { strong: 'detail', good: 'hint', weak: 'caption' } as const
 
 const OTHER_DOTS = [
   [18, 30],
@@ -167,6 +168,7 @@ export function PairRadar({
 
 function Pulse({ delayMs }: { delayMs: number }) {
   const reducedMotion = useReducedMotion()
+  const borderColor = useResolvedColor(theme.palette.sky.color)
   const phase = useSharedValue(0)
 
   useEffect(() => {
@@ -184,7 +186,7 @@ function Pulse({ delayMs }: { delayMs: number }) {
     opacity: phase.value === 0 ? 0 : 0.8 * (1 - phase.value),
     transform: [{ scale: 0.18 + 0.82 * phase.value }],
   }))
-  return <Animated.View style={[styles.pulse, style]} />
+  return <Animated.View style={[styles.pulse, { borderColor }, style]} />
 }
 
 function Blip({
@@ -254,11 +256,11 @@ function Blip({
       ]}
     >
       <Animated.View entering={FadeIn}>
-        <Pressable
+        <Touchable
+          feedback="none"
           onPress={() => onPress(blip.id)}
           disabled={disabled}
           testID={`pair-board-${blip.id}`}
-          accessibilityRole="button"
           accessibilityLabel={[name, note, look.label].filter(Boolean).join(', ')}
           style={[styles.blipPress, labelAbove && styles.blipLabelAbove]}
         >
@@ -279,34 +281,27 @@ function Blip({
           </Animated.View>
           <Animated.View style={[styles.label, labelAbove && styles.labelAbove, labelStyle]}>
             <Text
+              variant={LABEL_VARIANT[blip.band]}
+              weight="700"
+              tone={added ? 'sky' : 'primary'}
               numberOfLines={1}
-              style={[
-                styles.name,
-                {
-                  color: added ? theme.palette.sky.text : neutral.textPrimary,
-                  fontSize: LABEL_SIZE[blip.band],
-                  backgroundColor: neutral.bg,
-                },
-              ]}
+              style={[styles.name, { backgroundColor: neutral.bg }]}
             >
               {name}
             </Text>
             {note ? (
               <Text
+                variant="caption"
+                weight="600"
+                tone={added ? 'sky' : 'secondary'}
                 numberOfLines={1}
-                style={[
-                  styles.note,
-                  {
-                    color: added ? theme.palette.sky.text : neutral.textSecondary,
-                    backgroundColor: neutral.bg,
-                  },
-                ]}
+                style={[styles.note, { backgroundColor: neutral.bg }]}
               >
                 {note}
               </Text>
             ) : null}
           </Animated.View>
-        </Pressable>
+        </Touchable>
       </Animated.View>
     </Animated.View>
   )
@@ -327,7 +322,6 @@ const styles = StyleSheet.create({
     height: OUTER_RADIUS * 2,
     borderRadius: OUTER_RADIUS,
     borderWidth: 2,
-    borderColor: theme.palette.sky.color,
   },
   otherDot: {
     position: 'absolute',
@@ -378,14 +372,11 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-end',
   },
   name: {
-    fontWeight: '700',
     lineHeight: 17,
     paddingHorizontal: 4,
     borderRadius: 6,
   },
   note: {
-    fontSize: 11,
-    fontWeight: '600',
     lineHeight: 15,
     paddingHorizontal: 4,
     borderRadius: 6,

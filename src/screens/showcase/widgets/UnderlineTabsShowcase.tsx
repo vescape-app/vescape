@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { StyleSheet, View } from 'react-native'
+import { View } from 'react-native'
 import {
   CaretRightIcon,
   MagnifyingGlassIcon,
@@ -17,6 +17,7 @@ import { ChipRow } from '@/components/dev/ShowcaseControls'
 import { SearchInput } from '@/components/forms/SearchInput'
 import { useResolvedSecondaryWidgetSurface } from '@/components/widgets/widgetSurface'
 import { theme } from '@/constants/theme'
+import { createThemedStyles } from '@/hooks/createThemedStyles'
 
 type Content = 'icons' | 'dot'
 type Riders = 'nearby' | 'friends'
@@ -25,6 +26,7 @@ type Scope = 'today' | 'total'
 const PADDING = 12
 
 export function UnderlineTabsShowcase() {
+  const styles = useStyles()
   const surface = useResolvedSecondaryWidgetSurface()
   const [content, setContent] = useState<Content>('icons')
   const [badges, setBadges] = useState<'on' | 'off'>('on')
@@ -39,7 +41,12 @@ export function UnderlineTabsShowcase() {
       label: 'Nearby',
       icon: UsersThreeIcon,
       color: theme.palette.rideTogether.color,
-      badge: badges === 'on' ? <Text style={[styles.count, styles.green]}>3</Text> : null,
+      badge:
+        badges === 'on' ? (
+          <Text variant="micro" weight="800" style={styles.green}>
+            3
+          </Text>
+        ) : null,
     },
     {
       value: 'friends',
@@ -49,7 +56,9 @@ export function UnderlineTabsShowcase() {
       badge:
         badges === 'on' ? (
           <>
-            <Text style={[styles.count, styles.blue]}>1</Text>
+            <Text variant="micro" weight="800" style={styles.blue}>
+              1
+            </Text>
             <View style={styles.requestDot} />
           </>
         ) : null,
@@ -117,7 +126,7 @@ export function UnderlineTabsShowcase() {
             }
           />
         )}
-        <Text style={styles.body}>
+        <Text variant="detail" tone="secondary" style={styles.body}>
           {content === 'icons'
             ? searchOpen
               ? 'Search covers the tabs'
@@ -129,16 +138,10 @@ export function UnderlineTabsShowcase() {
   )
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((t) => ({
   preview: { padding: PADDING, gap: 12 },
-  body: {
-    color: theme.neutral.textSecondary,
-    fontSize: 13,
-    textAlign: 'center',
-    paddingVertical: 12,
-  },
-  count: { fontSize: 10, fontWeight: '800' },
-  green: { color: theme.palette.green.text },
-  blue: { color: theme.palette.blue.text },
-  requestDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: theme.palette.blue.color },
-})
+  body: { textAlign: 'center', paddingVertical: 12 },
+  green: { color: t.palette.green.text },
+  blue: { color: t.palette.blue.text },
+  requestDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: t.palette.blue.color },
+}))

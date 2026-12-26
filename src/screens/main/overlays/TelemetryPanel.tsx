@@ -1,6 +1,6 @@
 import { useFocusEffect } from 'expo-router'
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { BackHandler, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native'
+import { BackHandler, StyleSheet, useWindowDimensions, View } from 'react-native'
 import { Gesture, GestureDetector, type GestureType } from 'react-native-gesture-handler'
 import Animated, {
   Extrapolation,
@@ -17,8 +17,9 @@ import { exportLiveTelemetryCsv } from 'vescape-core'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import { IconButton } from '@/components/base/IconButton'
+import { Touchable } from '@/components/base/Touchable'
 import { InfoModal } from '@/components/modals/InfoModal'
-import { theme } from '@/constants/theme'
+import { createThemedStyles } from '@/hooks/createThemedStyles'
 import { LiveTelemetryList } from '@/modules/board/components/LiveTelemetryList'
 import { shareExportFile } from '@/modules/history/lib/shareRideExport'
 
@@ -134,6 +135,7 @@ interface TelemetryPanelProps {
 
 /* eslint-disable react-hooks/immutability */
 export function TelemetryPanel({ panel }: TelemetryPanelProps) {
+  const styles = useStyles()
   const insets = useSafeAreaInsets()
   const { height: windowHeight } = useWindowDimensions()
   const { progress, sheetHeight, close } = panel
@@ -194,10 +196,10 @@ export function TelemetryPanel({ panel }: TelemetryPanelProps) {
     <GestureDetector gesture={closeGesture}>
       <View pointerEvents={panel.active ? 'auto' : 'none'} style={styles.layer}>
         <Animated.View style={[styles.scrim, scrimStyle]}>
-          <Pressable
+          <Touchable
+            feedback="none"
             style={StyleSheet.absoluteFill}
             onPress={close}
-            accessibilityRole="button"
             accessibilityLabel="Close telemetry"
           />
         </Animated.View>
@@ -264,14 +266,14 @@ function LiveTelemetryExport() {
   )
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((t) => ({
   layer: {
     ...StyleSheet.absoluteFill,
     zIndex: 45,
   },
   scrim: {
     ...StyleSheet.absoluteFill,
-    backgroundColor: theme.alpha(theme.neutral.surfaceDeep, 0.85),
+    backgroundColor: t.alpha(t.neutral.surfaceDeep, 0.85),
   },
   content: {
     position: 'absolute',
@@ -288,7 +290,7 @@ const styles = StyleSheet.create({
     width: 42,
     height: 5,
     borderRadius: 999,
-    backgroundColor: theme.alpha(theme.neutral.textSecondary, 0.6),
+    backgroundColor: t.alpha(t.neutral.textSecondary, 0.6),
     marginVertical: 10,
   },
-})
+}))

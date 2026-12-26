@@ -4,7 +4,6 @@ import type { SharedValue } from 'react-native-reanimated'
 
 import { InlineError } from '@/components/base/InlineError'
 import { Text } from '@/components/base/Text'
-import { theme } from '@/constants/theme'
 import {
   AlertPresetControl,
   type PresetGaugeHotRange,
@@ -58,7 +57,7 @@ export function MetricAlerts({
       <InlineError message={controller.presetError} />
 
       {batteryBlocked ? (
-        <Text style={styles.note}>
+        <Text variant="note" tone="muted">
           Battery presets need a valid battery configuration. They alert on state-of-charge %. Set
           up this board&apos;s battery to enable them.
         </Text>
@@ -88,7 +87,7 @@ export function MetricAlerts({
 
 function NoBoardNotice() {
   return (
-    <Text style={styles.note}>
+    <Text variant="note" tone="muted">
       Alerts belong to a board. Add yours to set up what it warns you about.
     </Text>
   )
@@ -100,11 +99,5 @@ const styles = StyleSheet.create({
   },
   rules: {
     gap: 8,
-  },
-  note: {
-    color: theme.neutral.textMuted,
-    fontSize: 12,
-    fontWeight: '500',
-    lineHeight: 16,
   },
 })

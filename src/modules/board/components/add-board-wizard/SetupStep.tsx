@@ -1,6 +1,10 @@
 import { useState } from 'react'
 import { ScrollView, StyleSheet, View } from 'react-native'
-import { ArrowRightIcon, BatteryChargingIcon } from 'phosphor-react-native'
+import {
+  ArrowCounterClockwiseIcon,
+  ArrowRightIcon,
+  BatteryChargingIcon,
+} from 'phosphor-react-native'
 
 import { Button } from '@/components/base/Button'
 import { FLOATING_ACTION_CLEARANCE, FloatingAction } from '@/components/controls/FloatingAction'
@@ -14,7 +18,6 @@ import { BoardColorPicker } from '@/modules/board/components/add-board-wizard/Bo
 import { BoardNameField } from '@/modules/board/components/add-board-wizard/BoardNameField'
 import { BatteryPickerSheet } from '@/modules/board/components/BatteryPickerSheet'
 import { RailBrandPills, RailGrid } from '@/modules/board/components/RailPicker'
-import { ResetLink } from '@/modules/board/components/ResetLink'
 import { BOARD_HUE } from '@/modules/board/constants/boardHue'
 import type { UseAddBoardWizard } from '@/modules/board/hooks/useAddBoardWizard'
 import { getBoardPreset, type BoardPreset, type RailBrand } from '@/modules/board/lib/boardPresets'
@@ -109,7 +112,10 @@ export function SetupStep({ wizard }: { wizard: UseAddBoardWizard }) {
         iconColor={BOARD_HUE.color}
       >
         {model && model.railId !== wizard.railId ? (
-          <ResetLink
+          <Button
+            variant="link"
+            accent={theme.palette.sky.color}
+            icon={ArrowCounterClockwiseIcon}
             label={`Back to ${railsLabel(model.railId)}`}
             onPress={() => selectRails(model.railId)}
             testID="add-board-rails-reset"

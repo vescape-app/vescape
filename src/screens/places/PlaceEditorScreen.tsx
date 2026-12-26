@@ -10,10 +10,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ActivityIndicator,
   Keyboard,
-  Pressable,
   ScrollView,
   StyleSheet,
-  TextInput,
   View,
   type LayoutChangeEvent,
 } from 'react-native'
@@ -23,12 +21,14 @@ import { Button } from '@/components/base/Button'
 import { IconButton } from '@/components/base/IconButton'
 import { InlineError } from '@/components/base/InlineError'
 import { Text } from '@/components/base/Text'
+import { Touchable } from '@/components/base/Touchable'
 import { GlassBlurScope, GlassBlurTarget, GlassSurface } from '@/components/overlays/GlassSurface'
 import { ConfirmModal } from '@/components/modals/ConfirmModal'
 import { theme } from '@/constants/theme'
+import { textVariants } from '@/constants/typography'
 import { useKeyboardLift } from '@/hooks/useKeyboardLift'
 import { useResolvedColor, useResolvedNeutralColors, useThemeStore } from '@/hooks/useTheme'
-import { mapTargetSheetChromeStyles } from '@/modules/map-points/components/mapTargetSheetChrome'
+import { MapSheetInput } from '@/modules/map-points/components/MapSheet'
 import { ONE_DARK_MAP_STYLE } from '@/modules/map/constants/oneDarkMapStyle'
 import type { CameraPadding } from '@/modules/map/lib/cameraProfiles'
 import {
@@ -71,19 +71,17 @@ function IconChoice({ option, selected, onSelect }: IconChoiceProps) {
   const IconComponent = option.icon
 
   return (
-    <Pressable
+    <Touchable
       testID={`place-icon-${option.key}`}
       accessibilityLabel={option.label}
-      accessibilityRole="button"
-      accessibilityState={{ selected }}
+      selected={selected}
       onPress={onSelect}
-      style={({ pressed }) => [
+      style={[
         styles.iconChoice,
         {
           borderColor: selected ? option.color : theme.alpha(neutral.textSecondary, 0.3),
           backgroundColor: selected ? theme.alpha(resolvedColor, 0.12) : 'transparent',
         },
-        pressed && styles.pressed,
       ]}
     >
       <IconComponent
@@ -91,7 +89,7 @@ function IconChoice({ option, selected, onSelect }: IconChoiceProps) {
         color={selected ? option.color : neutral.textSecondary}
         weight="duotone"
       />
-    </Pressable>
+    </Touchable>
   )
 }
 
@@ -257,7 +255,7 @@ export function PlaceEditorScreen() {
             onPress={handleDone}
           />
           <GlassSurface style={styles.titlePill}>
-            <Text style={styles.titleText} numberOfLines={1}>
+            <Text variant="body" weight="700" numberOfLines={1}>
               {editor.title}
             </Text>
           </GlassSurface>
@@ -277,7 +275,7 @@ export function PlaceEditorScreen() {
         <View style={[styles.panHintRow, { top: panHintTop }]} pointerEvents="none">
           <GlassSurface style={styles.panHint}>
             <HandGrabbingIcon size={14} color={neutral.textSecondary} weight="duotone" />
-            <Text style={[styles.panHintText, { color: neutral.textSecondary }]}>
+            <Text variant="hint" tone="secondary" weight="700">
               Drag the map to move the pin
             </Text>
           </GlassSurface>
@@ -303,25 +301,15 @@ export function PlaceEditorScreen() {
             ))}
           </ScrollView>
 
-          <TextInput
-            allowFontScaling={false}
+          <MapSheetInput
             value={editor.name}
             onChangeText={editor.setName}
             placeholder="Place name"
-            placeholderTextColor={neutral.textMuted}
             returnKeyType="done"
             autoCapitalize="words"
             accessibilityLabel="Place name"
             testID="place-editor-name-input"
-            style={[
-              mapTargetSheetChromeStyles.input,
-              styles.nameInput,
-              {
-                backgroundColor: theme.alpha(neutral.bg, 0.4),
-                borderColor: theme.alpha(neutral.textSecondary, 0.3),
-                color: neutral.textPrimary,
-              },
-            ]}
+            style={[styles.nameInput, { backgroundColor: theme.alpha(neutral.bg, 0.4) }]}
           />
 
           <PlacePrivacyCard
@@ -432,11 +420,6 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     borderRadius: 999,
   },
-  titleText: {
-    color: theme.neutral.textPrimary,
-    fontSize: 14,
-    fontWeight: '700',
-  },
   topBarSpacer: {
     width: TOP_BAR_HEIGHT,
     height: TOP_BAR_HEIGHT,
@@ -454,10 +437,6 @@ const styles = StyleSheet.create({
     gap: 6,
     paddingHorizontal: 12,
     borderRadius: PAN_HINT_HEIGHT / 2,
-  },
-  panHintText: {
-    fontSize: 12,
-    fontWeight: '700',
   },
   loadingOverlay: {
     ...StyleSheet.absoluteFill,
@@ -488,11 +467,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  pressed: {
-    opacity: 0.6,
-  },
   nameInput: {
     minHeight: 46,
-    fontSize: 15,
+    fontSize: textVariants.label.fontSize,
   },
 })

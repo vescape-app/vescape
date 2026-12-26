@@ -1,15 +1,16 @@
 import { useMemo, useState } from 'react'
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native'
+import { ScrollView, StyleSheet, View } from 'react-native'
 import { CheckIcon, MagnifyingGlassIcon, WrenchIcon } from 'phosphor-react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import { SCROLL_TOP_FADE_HEIGHT, ScrollTopFade } from '@/components/base/ScrollTopFade'
 import { Text } from '@/components/base/Text'
+import { Touchable } from '@/components/base/Touchable'
 import { SearchInput } from '@/components/forms/SearchInput'
 import { SettingsCard } from '@/components/settings/SettingsCard'
 import { SettingsRow } from '@/components/settings/SettingsRow'
 import { theme } from '@/constants/theme'
-import { useResolvedColor, useResolvedNeutralColors } from '@/hooks/useTheme'
+import { useResolvedColor } from '@/hooks/useTheme'
 import { BoardModelPreview } from '@/modules/board/components/BoardModelPreview'
 import { BrandPills } from '@/modules/board/components/BrandPills'
 import { BOARD_HUE } from '@/modules/board/constants/boardHue'
@@ -110,15 +111,14 @@ function ModelRow({
   selected: boolean
   onPress: () => void
 }) {
-  const neutral = useResolvedNeutralColors()
   const accent = useResolvedColor(BOARD_HUE.color)
   return (
-    <Pressable
+    <Touchable
+      feedback="row"
       onPress={onPress}
-      accessibilityRole="button"
-      accessibilityState={{ selected }}
+      selected={selected}
       testID={`add-board-model-${preset.id}`}
-      style={({ pressed }) => [styles.row, pressed && { backgroundColor: neutral.surface }]}
+      style={styles.row}
     >
       <View style={styles.drawing}>
         <BoardModelPreview
@@ -129,13 +129,13 @@ function ModelRow({
         />
       </View>
       <View style={styles.rowText}>
-        <Text style={styles.name}>{preset.name}</Text>
-        <Text style={styles.specs}>
+        <Text variant="label">{preset.name}</Text>
+        <Text variant="hint" tone="secondary">
           {preset.brand}, {boardPresetBattery(preset)}
         </Text>
       </View>
       {selected ? <CheckIcon size={18} color={accent} weight="bold" /> : null}
-    </Pressable>
+    </Touchable>
   )
 }
 
@@ -144,8 +144,12 @@ function NoMatch() {
   return (
     <View style={styles.empty}>
       <MagnifyingGlassIcon size={28} color={accent} weight="duotone" />
-      <Text style={styles.emptyTitle}>No board matches</Text>
-      <Text style={styles.specs}>Try another name, or set it up as a custom build</Text>
+      <Text variant="heading" style={styles.emptyTitle}>
+        No board matches
+      </Text>
+      <Text variant="hint" tone="secondary">
+        Try another name, or set it up as a custom build
+      </Text>
     </View>
   )
 }
@@ -164,13 +168,8 @@ const styles = StyleSheet.create({
   },
   drawing: { height: 40, justifyContent: 'center', overflow: 'hidden' },
   rowText: { flex: 1, gap: 2 },
-  name: { color: theme.neutral.textPrimary, fontSize: 15, fontWeight: '600' },
-  specs: { color: theme.neutral.textSecondary, fontSize: 12, fontWeight: '500' },
   empty: { alignItems: 'center', gap: 4, paddingTop: 20, paddingBottom: 12 },
   emptyTitle: {
-    color: theme.neutral.textPrimary,
-    fontSize: 16,
-    fontWeight: '700',
     marginTop: 4,
   },
 })

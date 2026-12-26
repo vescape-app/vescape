@@ -1,12 +1,12 @@
 import { ShieldCheckIcon } from 'phosphor-react-native'
-import { Pressable, StyleSheet, View } from 'react-native'
+import { View } from 'react-native'
 
+import { ListRow } from '@/components/base/ListRow'
 import { Text } from '@/components/base/Text'
-import { Switch } from '@/components/controls/Switch'
 import { Slider } from '@/components/forms/Slider'
 import { theme } from '@/constants/theme'
 import type { DistanceUnit } from '@/helpers/units'
-import { useResolvedNeutralColors } from '@/hooks/useTheme'
+import { createThemedStyles } from '@/hooks/createThemedStyles'
 import {
   MAX_PRIVACY_RADIUS_METERS,
   MIN_PRIVACY_RADIUS_METERS,
@@ -29,47 +29,34 @@ export function PlacePrivacyCard({
   onToggle: (enabled: boolean) => void
   onSliderChange: (index: number) => void
 }) {
-  const neutral = useResolvedNeutralColors()
+  const styles = useStyles()
   return (
-    <View
-      style={[
-        styles.privacyCard,
-        {
-          backgroundColor: theme.alpha(neutral.bg, 0.4),
-          borderColor: enabled
-            ? theme.palette.green.border
-            : theme.alpha(neutral.textSecondary, 0.3),
-        },
-      ]}
-    >
-      <Pressable
+    <View style={[styles.card, enabled && styles.enabledCard]}>
+      <ListRow
+        density="compact"
+        control="switch"
+        icon={ShieldCheckIcon}
+        iconColor={enabled ? theme.palette.green.color : undefined}
+        label="Privacy zone"
+        hint="Skips recording and hides you on Public Ride"
+        checked={enabled}
         testID="place-editor-privacy-toggle"
-        accessibilityRole="switch"
-        accessibilityState={{ checked: enabled }}
-        style={styles.toggleRow}
         onPress={() => onToggle(!enabled)}
-      >
-        <ShieldCheckIcon
-          size={20}
-          color={enabled ? theme.palette.green.color : neutral.textMuted}
-          weight="duotone"
-        />
-        <View style={styles.toggleBody}>
-          <Text style={styles.toggleLabel}>Privacy zone</Text>
-          <Text style={[styles.toggleHint, { color: neutral.textMuted }]}>
-            Skips recording and hides you on Public Ride
-          </Text>
-        </View>
-        <View pointerEvents="none">
-          <Switch value={enabled} onValueChange={onToggle} accent={theme.palette.green.color} />
-        </View>
-      </Pressable>
+      />
 
       {enabled ? (
         <View style={styles.sliderSection}>
           <View style={styles.sliderHeader}>
-            <Text style={[styles.sliderLabel, { color: neutral.textSecondary }]}>Radius</Text>
-            <Text testID="place-editor-radius-value" style={styles.radiusValue}>
+            <Text variant="hint" tone="secondary" weight="600">
+              Radius
+            </Text>
+            <Text
+              testID="place-editor-radius-value"
+              variant="detail"
+              tone="green"
+              weight="700"
+              mono
+            >
               {formatPrivacyRadius(radiusMeters, distanceUnit)}
             </Text>
           </View>
@@ -84,10 +71,10 @@ export function PlacePrivacyCard({
             testID="place-editor-radius-slider"
           />
           <View style={styles.sliderTicks}>
-            <Text style={[styles.sliderTickText, { color: neutral.textMuted }]}>
+            <Text variant="caption" tone="muted">
               {formatPrivacyRadius(MIN_PRIVACY_RADIUS_METERS, distanceUnit)}
             </Text>
-            <Text style={[styles.sliderTickText, { color: neutral.textMuted }]}>
+            <Text variant="caption" tone="muted">
               {formatPrivacyRadius(MAX_PRIVACY_RADIUS_METERS, distanceUnit)}
             </Text>
           </View>
@@ -97,57 +84,30 @@ export function PlacePrivacyCard({
   )
 }
 
-const styles = StyleSheet.create({
-  privacyCard: {
-    borderRadius: 14,
+const useStyles = createThemedStyles((t) => ({
+  card: {
+    borderRadius: theme.radius.md,
     borderCurve: 'continuous',
     borderWidth: 1,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    gap: 8,
+    padding: theme.space.xs,
+    backgroundColor: t.alpha(t.neutral.bg, 0.4),
+    borderColor: t.alpha(t.neutral.textSecondary, 0.3),
   },
-  toggleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-  },
-  toggleBody: {
-    flex: 1,
-    gap: 2,
-  },
-  toggleLabel: {
-    color: theme.neutral.textPrimary,
-    fontSize: 14,
-    fontWeight: '700',
-  },
-  toggleHint: {
-    fontSize: 12,
-    fontWeight: '500',
+  enabledCard: {
+    borderColor: t.palette.green.border,
   },
   sliderSection: {
     gap: 2,
+    padding: theme.space.sm,
   },
   sliderHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
   },
-  sliderLabel: {
-    fontSize: 12,
-    fontWeight: '600',
-  },
-  radiusValue: {
-    fontFamily: theme.mono('700'),
-    fontSize: 13,
-    color: theme.palette.green.text,
-  },
   sliderTicks: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     marginTop: -4,
   },
-  sliderTickText: {
-    fontSize: 11,
-    fontWeight: '500',
-  },
-})
+}))

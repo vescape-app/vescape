@@ -29,7 +29,9 @@ function IconSamples({ icon: Glyph }: { icon: Icon }) {
         {WEIGHTS.map((weight) => (
           <View key={weight} style={styles.sample}>
             <Glyph weight={weight} color={color} size={Number(size)} />
-            <Text style={styles.label}>{weight}</Text>
+            <Text variant="hint" tone="secondary">
+              {weight}
+            </Text>
           </View>
         ))}
       </View>
@@ -75,5 +77,4 @@ const styles = StyleSheet.create({
   samples: { gap: 8 },
   grid: { flexDirection: 'row', flexWrap: 'wrap', rowGap: 16, paddingVertical: 12 },
   sample: { width: '33.33%', alignItems: 'center', gap: 6 },
-  label: { fontSize: 12, color: theme.neutral.textSecondary },
 })

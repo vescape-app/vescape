@@ -17,6 +17,7 @@ import { useColoredAction, useDisabledControlColors } from '@/hooks/useTheme'
 import { interaction, theme, type ThemeColor } from '@/constants/theme'
 
 const SIZES = { sm: 38, md: 50, lg: 54 } as const
+const MIN_TOUCH_SIZE = 44
 const ICON_SIZES = { sm: 18, md: 21, lg: 22 } as const
 
 export interface IconButtonTakeover {
@@ -38,6 +39,7 @@ interface IconButtonProps {
   destructive?: boolean
   accent?: ThemeColor
   iconColor?: ThemeColor
+  selected?: boolean
   dot?: ThemeColor
   loading?: boolean
   style?: StyleProp<ViewStyle>
@@ -105,6 +107,7 @@ export function IconButton({
   destructive = false,
   accent,
   iconColor,
+  selected,
   dot,
   loading = false,
   style,
@@ -147,7 +150,7 @@ export function IconButton({
       {loading ? (
         <ActivityIndicator size="small" color={resolvedIconColor} />
       ) : (
-        <Icon size={iconSize} color={resolvedIconColor} weight="bold" />
+        <Icon size={iconSize} color={resolvedIconColor} weight={selected ? 'fill' : 'bold'} />
       )}
       {progress != null && !loading ? (
         <ProgressRing dim={dim} color={resolvedIconColor} progress={progress} />
@@ -164,6 +167,8 @@ export function IconButton({
   return (
     <Touchable
       testID={testID}
+      selected={selected}
+      hitSlop={Math.max(0, (MIN_TOUCH_SIZE - dim) / 2)}
       accessibilityLabel={accessibilityLabel}
       style={[
         styles.base,

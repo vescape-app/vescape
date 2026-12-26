@@ -1,18 +1,21 @@
 import { type ReactNode, useState } from 'react'
-import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native'
+import { useWindowDimensions, View } from 'react-native'
 import { Canvas, LinearGradient, Rect, vec } from '@shopify/react-native-skia'
 import { EyeIcon, QuestionIcon } from 'phosphor-react-native'
 import { useSharedValue } from 'react-native-reanimated'
 import { useHeaderHeight } from 'expo-router/build/react-navigation/elements'
 import type { TuneProfileFieldValue } from 'vescape-core'
 
+import { Card } from '@/components/base/Card'
 import { PageScrollView } from '@/components/base/PageScrollView'
 import { Switch } from '@/components/controls/Switch'
 import { Text } from '@/components/base/Text'
+import { Touchable } from '@/components/base/Touchable'
 import { InfoModal } from '@/components/modals/InfoModal'
 import { FLOATING_ACTION_STATUS_CLEARANCE } from '@/components/controls/FloatingAction'
 import { theme } from '@/constants/theme'
 import { useResolvedNeutralColors } from '@/hooks/useTheme'
+import { createThemedStyles } from '@/hooks/createThemedStyles'
 import { TunePreview, TUNE_PREVIEW_DESCRIPTION } from '@/modules/tune/components/TunePreview'
 import {
   TunePreviewScenarioControls,
@@ -40,6 +43,7 @@ export function TunePreviewSection({
   railId,
   railColorId,
 }: TunePreviewSectionProps) {
+  const styles = useStyles()
   const neutral = useResolvedNeutralColors()
   const headerHeight = useHeaderHeight()
   const { width } = useWindowDimensions()
@@ -64,42 +68,43 @@ export function TunePreviewSection({
   if (!visible) return null
 
   return (
-    <View style={[styles.tuneView, { backgroundColor: neutral.bg }]}>
+    <View style={styles.tuneView}>
       <PageScrollView
-        style={[styles.formScroll, { backgroundColor: neutral.bg }]}
+        style={styles.formScroll}
         contentContainerStyle={styles.scrollContent}
         stickyHeaderIndices={previewEnabled ? [1] : undefined}
       >
         <View style={styles.header}>{header}</View>
         {!previewEnabled ? (
           <View style={styles.previewToggleWrap}>
-            <View style={styles.previewToggleCard}>
+            <Card padding="md" style={styles.previewToggleCard}>
               <View style={styles.previewToggleTitleRow}>
                 <EyeIcon size={16} color={theme.tune.color} weight="duotone" />
                 <View style={styles.previewToggleText}>
                   <View style={styles.previewToggleHeading}>
-                    <Text style={styles.previewToggleTitle}>Tune Preview</Text>
-                    <Pressable
+                    <Text variant="detail" weight="900">
+                      Tune Preview
+                    </Text>
+                    <Touchable
                       hitSlop={8}
-                      accessibilityRole="button"
                       accessibilityLabel="About Tune Preview"
                       onPress={() => setPreviewHelpVisible(true)}
                     >
                       <QuestionIcon size={14} color={theme.neutral.textMuted} weight="bold" />
-                    </Pressable>
+                    </Touchable>
                   </View>
-                  <Text style={styles.previewToggleDescription}>{TUNE_PREVIEW_DESCRIPTION}</Text>
+                  <Text variant="micro" tone="secondary">
+                    {TUNE_PREVIEW_DESCRIPTION}
+                  </Text>
                 </View>
               </View>
-              <View style={styles.previewToggleActions}>
-                <Switch
-                  value={previewEnabled}
-                  onValueChange={setPreviewEnabled}
-                  accent={theme.palette.purple.color}
-                  accessibilityLabel="Enable Tune Preview"
-                />
-              </View>
-            </View>
+              <Switch
+                value={previewEnabled}
+                onValueChange={setPreviewEnabled}
+                accent={theme.palette.purple.color}
+                accessibilityLabel="Enable Tune Preview"
+              />
+            </Card>
           </View>
         ) : null}
         {previewEnabled ? (
@@ -139,13 +144,7 @@ export function TunePreviewSection({
             </View>
           </View>
         ) : null}
-        <View
-          style={[
-            styles.content,
-            { backgroundColor: neutral.bg },
-            previewEnabled && styles.contentWithPreview,
-          ]}
-        >
+        <View style={[styles.content, previewEnabled && styles.contentWithPreview]}>
           {previewEnabled ? (
             <TunePreviewScenarioControls
               hillsPreset={hillsPreset}
@@ -175,9 +174,9 @@ export function TunePreviewSection({
   )
 }
 
-const styles = StyleSheet.create({
-  tuneView: { flex: 1 },
-  formScroll: { flex: 1 },
+const useStyles = createThemedStyles((t) => ({
+  tuneView: { flex: 1, backgroundColor: t.neutral.bg },
+  formScroll: { flex: 1, backgroundColor: t.neutral.bg },
   scrollContent: { paddingBottom: FLOATING_ACTION_STATUS_CLEARANCE },
   header: { zIndex: 11 },
   previewToggleWrap: {
@@ -189,11 +188,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 8,
-    borderWidth: 1,
-    borderColor: theme.neutral.border,
-    borderRadius: 10,
-    padding: 12,
-    backgroundColor: theme.neutral.surfaceDeep,
   },
   previewToggleTitleRow: {
     flex: 1,
@@ -208,21 +202,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
   },
-  previewToggleActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  previewToggleTitle: {
-    color: theme.neutral.textPrimary,
-    fontSize: 13,
-    fontWeight: '900',
-  },
-  previewToggleDescription: {
-    color: theme.neutral.textSecondary,
-    fontSize: 10,
-    fontWeight: '600',
-  },
   previewPinned: {
     paddingTop: 0,
     paddingBottom: 0,
@@ -235,6 +214,7 @@ const styles = StyleSheet.create({
     inset: 0,
   },
   content: {
+    backgroundColor: t.neutral.bg,
     padding: 16,
     gap: 16,
   },
@@ -243,4 +223,4 @@ const styles = StyleSheet.create({
     paddingTop: 0,
     zIndex: 2,
   },
-})
+}))

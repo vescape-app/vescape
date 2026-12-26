@@ -31,7 +31,7 @@ export function FadeCardModalShowcase() {
         </>
       }
     >
-      <Text style={styles.previewHint}>
+      <Text variant="hint" tone="dim" style={styles.previewHint}>
         The shared card shell behind ConfirmModal, InfoModal and the Release surfaces. Closed:{' '}
         {closedCount}
       </Text>
@@ -44,7 +44,7 @@ export function FadeCardModalShowcase() {
         titleIconColor={theme.palette.sky.color}
         footer={<Button label="Close" onPress={() => setVisible(false)} />}
       >
-        <Text style={styles.previewHint}>
+        <Text variant="hint" tone="dim" style={styles.previewHint}>
           Fade + scale in, dim backdrop, optional header and close button, scrollable body, footer
           action row. Non-dismissible drops the backdrop tap, the close button and Android back.
         </Text>
@@ -67,7 +67,9 @@ export function ConfirmModalShowcase() {
         </>
       }
     >
-      <Text style={styles.previewHint}>Tap &quot;Open Modal&quot; below</Text>
+      <Text variant="hint" tone="dim" style={styles.previewHint}>
+        Tap &quot;Open Modal&quot; below
+      </Text>
       <ConfirmModal
         visible={visible}
         title={destructive ? 'Delete profile?' : 'Apply changes?'}
@@ -90,7 +92,9 @@ export function InfoModalShowcase() {
 
   return (
     <ShowcaseCard name="InfoModal" controls={<OpenButton onPress={() => setVisible(true)} />}>
-      <Text style={styles.previewHint}>Tap &quot;Open Modal&quot; below</Text>
+      <Text variant="hint" tone="dim" style={styles.previewHint}>
+        Tap &quot;Open Modal&quot; below
+      </Text>
       <InfoModal
         visible={visible}
         title="Motor Temperature"
@@ -128,7 +132,7 @@ export function VersionNoticeModalShowcase() {
         </>
       }
     >
-      <Text style={styles.previewHint}>
+      <Text variant="hint" tone="dim" style={styles.previewHint}>
         Update Warning or Online Block, with server Markdown or the bundled default
       </Text>
       <VersionNoticeModal
@@ -165,7 +169,7 @@ export function AppBlockScreenShowcase() {
         </>
       }
     >
-      <Text style={styles.previewHint}>
+      <Text variant="hint" tone="dim" style={styles.previewHint}>
         Full-screen, non-dismissible update-only shell. In this preview the update action closes it.
       </Text>
       {visible ? (
@@ -181,5 +185,5 @@ export function AppBlockScreenShowcase() {
 }
 
 const styles = StyleSheet.create({
-  previewHint: { color: theme.neutral.textDim, fontSize: 12, fontStyle: 'italic' },
+  previewHint: { fontStyle: 'italic' },
 })

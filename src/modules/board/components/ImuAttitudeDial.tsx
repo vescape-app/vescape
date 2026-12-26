@@ -213,7 +213,9 @@ interface CornerProps {
 function Corner({ label, value, color, valueWidth, style, align = 'left' }: CornerProps) {
   return (
     <View style={[styles.corner, align === 'right' && styles.cornerRight, style]}>
-      <Text style={styles.label}>{label}</Text>
+      <Text variant="caption" weight="700" tone="muted" style={styles.label}>
+        {label}
+      </Text>
       <TickText
         value={value}
         decimals={1}
@@ -250,9 +252,6 @@ const styles = StyleSheet.create({
   bottomLeft: { bottom: 0, left: 0 },
   bottomRight: { bottom: 0, right: 0 },
   label: {
-    color: theme.neutral.textMuted,
-    fontSize: 11,
-    fontWeight: '700',
     letterSpacing: 0.7,
   },
 })

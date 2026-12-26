@@ -1,16 +1,11 @@
 import { type ReactNode, useCallback, useState } from 'react'
-import {
-  StyleSheet,
-  View,
-  type LayoutChangeEvent,
-  type StyleProp,
-  type ViewStyle,
-} from 'react-native'
+import { View, type LayoutChangeEvent, type StyleProp, type ViewStyle } from 'react-native'
 import { Text } from '@/components/base/Text'
 import { Touchable } from '@/components/base/Touchable'
 import type { DualGaugeAlert } from '@/components/charts/gaugeAlert'
 import { theme, type ThemeColor } from '@/constants/theme'
 import { useResolvedColor } from '@/hooks/useTheme'
+import { createThemedStyles } from '@/hooks/createThemedStyles'
 import { getLinearGaugeValueSlot } from '@/components/charts/linearGaugeLayout'
 import {
   BAR_H,
@@ -69,6 +64,7 @@ export function LinearGauge({
   onPress,
   testID,
 }: LinearGaugeProps) {
+  const styles = useStyles()
   const resolvedColor = useResolvedColor(color)
   const { width, onLayout } = useBarWidth()
   const height = compact ? BAR_H_COMPACT : BAR_H
@@ -107,7 +103,11 @@ export function LinearGauge({
             </Text>
           </View>
         ) : null}
-        {value == null && hint ? <Text style={styles.hintCenter}>{hint}</Text> : null}
+        {value == null && hint ? (
+          <Text variant="micro" tone="muted" style={styles.hintCenter}>
+            {hint}
+          </Text>
+        ) : null}
       </View>
       {aux != null ? (
         <View style={styles.underRow}>
@@ -146,9 +146,9 @@ export const GAUGE_FOOTER_TEXT = {
   fontWeight: '600',
 } as const
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((t) => ({
   wrap: {
-    backgroundColor: theme.neutral.surface,
+    backgroundColor: t.neutral.surface,
     borderRadius: 12,
     paddingVertical: 10,
     paddingHorizontal: 14,
@@ -206,9 +206,6 @@ const styles = StyleSheet.create({
     top: 0,
     bottom: LINE_THICK,
     textAlignVertical: 'center',
-    color: theme.neutral.textMuted,
-    fontSize: 10,
-    fontWeight: '600',
     textAlign: 'center',
   },
-})
+}))

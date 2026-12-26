@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import { Keyboard, StyleSheet, View } from 'react-native'
+import { Keyboard, View } from 'react-native'
 import type { RecentRider, RiderProfile } from 'vescape-core'
 import {
   MagnifyingGlassIcon,
@@ -18,6 +18,7 @@ import { Text } from '@/components/base/Text'
 import { UnderlineTabs } from '@/components/controls/UnderlineTabs'
 import { useResolvedSecondaryWidgetSurface } from '@/components/widgets/widgetSurface'
 import { theme } from '@/constants/theme'
+import { createThemedStyles } from '@/hooks/createThemedStyles'
 import {
   NEARBY_RIDER_LIMIT,
   nearbyRiderRows,
@@ -58,6 +59,7 @@ export function SocialRiderPanel({
   onOpenProfile,
   onNavigate,
 }: SocialRiderPanelProps) {
+  const styles = useStyles()
   const { tab, searchOpen, query } = view
   const signedIn = useDeviceAccountReady()
   const rows = useRideTogetherStore((s) => s.rosterRows)
@@ -76,7 +78,6 @@ export function SocialRiderPanel({
   )
   const incomingRequestCount = useFriendsStore((s) => s.lists.incoming.length)
   const friendBadgeCount = incomingRequestCount || ridingFriendCount
-  const friendBadgeColor = incomingRequestCount > 0 ? theme.palette.blue : theme.palette.green
   const surface = useResolvedSecondaryWidgetSurface()
 
   function openRider(accountId: string) {
@@ -104,7 +105,7 @@ export function SocialRiderPanel({
             color: theme.palette.rideTogether.color,
             badge:
               nearbyCount > 0 ? (
-                <Text style={[styles.count, { color: theme.palette.green.text }]}>
+                <Text variant="micro" tone="green" weight="800">
                   {nearbyCount}
                 </Text>
               ) : null,
@@ -117,7 +118,11 @@ export function SocialRiderPanel({
             badge: (
               <>
                 {signedIn && friendBadgeCount > 0 ? (
-                  <Text style={[styles.count, { color: friendBadgeColor.text }]}>
+                  <Text
+                    variant="micro"
+                    tone={incomingRequestCount > 0 ? 'blue' : 'green'}
+                    weight="800"
+                  >
                     {friendBadgeCount}
                   </Text>
                 ) : null}
@@ -204,6 +209,7 @@ function NearbyRiders({
   onOpenRider: (accountId: string) => void
   onShowOnMap?: () => void
 }) {
+  const styles = useStyles()
   const selfReadings = useOwnRiderReadings(live)
   const firstOnMap = rows.find((row) => row.presence)
   const self: RosterRider = {
@@ -241,7 +247,9 @@ function NearbyRiders({
         />
       )}
       {rows.length >= NEARBY_RIDER_LIMIT ? (
-        <Text style={styles.notice}>Showing the nearest {NEARBY_RIDER_LIMIT}.</Text>
+        <Text variant="note" tone="secondary">
+          Showing the nearest {NEARBY_RIDER_LIMIT}.
+        </Text>
       ) : null}
       {firstOnMap && onShowOnMap ? (
         <Button
@@ -261,12 +269,10 @@ function NearbyRiders({
   )
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((t) => ({
   panel: { padding: 12, gap: 6 },
   header: { marginBottom: 6 },
   nearby: { gap: 8 },
-  count: { fontSize: 10, fontWeight: '800' },
-  requestDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: theme.palette.blue.color },
-  notice: { color: theme.neutral.textSecondary, fontSize: 12, lineHeight: 17 },
+  requestDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: t.palette.blue.color },
   map: { alignSelf: 'flex-end' },
-})
+}))

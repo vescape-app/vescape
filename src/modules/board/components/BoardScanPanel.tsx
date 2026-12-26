@@ -1,13 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import {
-  Linking,
-  Platform,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  useWindowDimensions,
-  View,
-} from 'react-native'
+import { Linking, Platform, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native'
 import {
   ArrowsClockwiseIcon,
   BluetoothIcon,
@@ -36,13 +28,14 @@ import Animated, {
 import { Button } from '@/components/base/Button'
 import { DeviceRow } from '@/components/base/DeviceRow'
 import { Text } from '@/components/base/Text'
+import { Touchable } from '@/components/base/Touchable'
 import { ROUTE_CENTER_Y, routeNodeOffset } from '@/components/base/TransferRoute'
 import { FLOATING_ACTION_CLEARANCE, FloatingAction } from '@/components/controls/FloatingAction'
 import { OnewheelIcon } from '@/components/icons/OnewheelIcon'
 import { ConfirmModal } from '@/components/modals/ConfirmModal'
 import { SettingsCard } from '@/components/settings/SettingsCard'
 import { theme, type ThemeColor } from '@/constants/theme'
-import { useResolvedColor } from '@/hooks/useTheme'
+import { createThemedStyles } from '@/hooks/createThemedStyles'
 import { boardLinkTop, centeredTop } from '@/modules/board/components/BoardLinkTimeline'
 import { PairRadar, RADAR_HEIGHT, type RadarBoard } from '@/modules/board/components/PairRadar'
 import { useBoardScan } from '@/modules/board/hooks/useBoardScan'
@@ -126,6 +119,7 @@ function turnOnBluetooth(): void {
 }
 
 export function BoardScanPanel({ onSelect, exceptBoardId, children }: BoardScanPanelProps) {
+  const styles = useStyles()
   const { view, boards, others, blips, error, rescan } = useBoardScan()
   const savedBoards = useBoardStore((state) => state.boards)
   const { width } = useWindowDimensions()
@@ -214,10 +208,16 @@ export function BoardScanPanel({ onSelect, exceptBoardId, children }: BoardScanP
         }}
       >
         <Animated.View style={[styles.heading, fadeStyle]}>
-          <Text style={[styles.title, { color: blocked?.text ?? theme.palette.sky.text }]}>
+          <Text
+            variant="title"
+            weight="800"
+            style={[styles.centered, { color: blocked?.text ?? theme.palette.sky.text }]}
+          >
             {title}
           </Text>
-          <Text style={styles.detail}>{detail}</Text>
+          <Text variant="body" tone="secondary" style={styles.centered}>
+            {detail}
+          </Text>
         </Animated.View>
         <View
           onLayout={(event) => {
@@ -261,16 +261,17 @@ export function BoardScanPanel({ onSelect, exceptBoardId, children }: BoardScanP
           ) : null}
           {others.length > 0 ? (
             <>
-              <Pressable
+              <Touchable
                 style={styles.othersToggle}
                 onPress={() => setShowOthers((visible) => !visible)}
-                accessibilityRole="button"
-                accessibilityState={{ expanded: showOthers }}
+                expanded={showOthers}
                 testID="pair-other-devices"
               >
                 <OthersCaret size={14} color={theme.neutral.textSecondary} weight="bold" />
-                <Text style={styles.othersLabel}>Other devices ({others.length})</Text>
-              </Pressable>
+                <Text variant="detail" weight="700" tone="secondary">
+                  Other devices ({others.length})
+                </Text>
+              </Touchable>
               {showOthers ? (
                 <SettingsCard>
                   {others.map((device) => (
@@ -349,26 +350,20 @@ export function BoardScanPanel({ onSelect, exceptBoardId, children }: BoardScanP
 }
 
 function NoBoardInfo() {
-  const sky = useResolvedColor(theme.palette.sky.color)
-  const bg = useResolvedColor(theme.neutral.bg)
+  const styles = useStyles()
   return (
-    <Animated.View
-      entering={FadeIn}
-      pointerEvents="none"
-      style={[styles.infoWrap, { backgroundColor: bg }]}
-    >
-      <View
-        style={[
-          styles.info,
-          { backgroundColor: theme.alpha(sky, 0.1), borderColor: theme.alpha(sky, 0.4) },
-        ]}
-      >
-        <Text style={styles.infoTitle}>No board yet</Text>
+    <Animated.View entering={FadeIn} pointerEvents="none" style={styles.infoWrap}>
+      <View style={styles.info}>
+        <Text variant="detail" weight="700" tone="sky" style={styles.centered}>
+          No board yet
+        </Text>
         <View style={styles.tips}>
           {TIPS.map(({ icon: TipIcon, text }, index) => (
             <View key={text} style={[styles.tip, index !== 1 && styles.sideTip]}>
               <TipIcon size={24} color={theme.palette.sky.color} weight="duotone" />
-              <Text style={styles.tipText}>{text}</Text>
+              <Text variant="detail" weight="600" style={styles.tipText}>
+                {text}
+              </Text>
             </View>
           ))}
         </View>
@@ -377,7 +372,7 @@ function NoBoardInfo() {
   )
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((t) => ({
   fill: {
     flex: 1,
   },
@@ -393,15 +388,7 @@ const styles = StyleSheet.create({
     gap: 4,
     paddingHorizontal: PAGE_PADDING,
   },
-  title: {
-    fontSize: 20,
-    fontWeight: '800',
-    textAlign: 'center',
-  },
-  detail: {
-    color: theme.neutral.textSecondary,
-    fontSize: 14,
-    fontWeight: '500',
+  centered: {
     textAlign: 'center',
   },
   lists: {
@@ -415,17 +402,13 @@ const styles = StyleSheet.create({
     gap: 8,
     paddingHorizontal: 4,
   },
-  othersLabel: {
-    color: theme.neutral.textSecondary,
-    fontSize: 13,
-    fontWeight: '700',
-  },
   infoWrap: {
     position: 'absolute',
     left: PAGE_PADDING,
     right: PAGE_PADDING,
     bottom: 8,
     borderRadius: 12,
+    backgroundColor: t.neutral.bg,
   },
   info: {
     gap: 10,
@@ -433,12 +416,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     borderRadius: 12,
     borderWidth: StyleSheet.hairlineWidth,
-  },
-  infoTitle: {
-    color: theme.palette.sky.text,
-    fontSize: 13,
-    fontWeight: '700',
-    textAlign: 'center',
+    backgroundColor: t.alpha(t.palette.sky.color, 0.1),
+    borderColor: t.alpha(t.palette.sky.color, 0.4),
   },
   tips: {
     flexDirection: 'row',
@@ -452,10 +431,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   tipText: {
-    color: theme.neutral.textPrimary,
-    fontSize: 13,
-    fontWeight: '600',
     lineHeight: 17,
     textAlign: 'center',
   },
-})
+}))

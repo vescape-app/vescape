@@ -1,8 +1,7 @@
-import { StyleSheet, View } from 'react-native'
+import { View } from 'react-native'
 import type { RecentRider } from 'vescape-core'
 
 import { Text } from '@/components/base/Text'
-import { theme } from '@/constants/theme'
 import { useMinuteNow } from '@/hooks/useMinuteNow'
 import { useUserPreferences } from '@/hooks/useUserPreferences'
 import { FriendRow } from '@/modules/profile/components/FriendRow'
@@ -19,7 +18,9 @@ export function RecentRiders({
   const { distanceUnit } = useUserPreferences()
   return (
     <View testID="recent-riders">
-      <Text style={styles.section}>Recently nearby</Text>
+      <Text variant="section" tone="secondary">
+        Recently nearby
+      </Text>
       {riders.map((rider, index) => (
         <FriendRow
           key={rider.accountId}
@@ -34,12 +35,3 @@ export function RecentRiders({
     </View>
   )
 }
-
-const styles = StyleSheet.create({
-  section: {
-    color: theme.neutral.textSecondary,
-    fontSize: 11,
-    fontWeight: '700',
-    textTransform: 'uppercase',
-  },
-})

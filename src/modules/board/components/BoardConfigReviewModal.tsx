@@ -12,7 +12,8 @@ import { Button } from '@/components/base/Button'
 import { Text } from '@/components/base/Text'
 import { FadeCardModal } from '@/components/modals/FadeCardModal'
 import { theme } from '@/constants/theme'
-import { useResolvedNeutralColors } from '@/hooks/useTheme'
+import { createThemedStyles } from '@/hooks/createThemedStyles'
+import { ConfigBadge } from '@/modules/board/components/ConfigBadge'
 import type {
   BoardConfigReviewEntry,
   BoardConfigReviewSource,
@@ -72,7 +73,7 @@ export function BoardConfigReviewModal({
   onConfirm,
   onCancel,
 }: BoardConfigReviewModalProps) {
-  const neutral = useResolvedNeutralColors()
+  const styles = useStyles()
   const meta = SOURCE_META[source]
   const riskyCount = entries.filter((entry) => entry.risk === 'risky').length
   const rebootEntries = entries.filter((entry) => entry.rebootNote != null)
@@ -115,13 +116,17 @@ export function BoardConfigReviewModal({
       }
     >
       <View style={styles.body}>
-        <Text style={styles.subtitle}>
+        <Text variant="detail" weight="600" tone="secondary">
           {boardName
             ? `${entries.length} ${entries.length === 1 ? 'change' : 'changes'} for ${boardName}`
             : `${entries.length} ${entries.length === 1 ? 'change' : 'changes'} to write`}
         </Text>
 
-        {contextLabel ? <Text style={styles.contextLabel}>{contextLabel}</Text> : null}
+        {contextLabel ? (
+          <Text variant="hint" tone="muted">
+            {contextLabel}
+          </Text>
+        ) : null}
 
         {contextWarning ? <Banner variant="warning" message={contextWarning} /> : null}
 
@@ -156,31 +161,35 @@ export function BoardConfigReviewModal({
 
         <View style={styles.list}>
           {entries.map((entry) => {
-            const isRisky = entry.risk === 'risky'
             return (
               <View
                 key={entry.fieldId}
-                style={[styles.entryRow, { borderBottomColor: neutral.border }]}
+                style={styles.entryRow}
                 testID={`board-config-review-row-${entry.fieldId}`}
               >
                 <View style={styles.entryHeader}>
-                  <Text style={styles.entryLabel}>{entry.label}</Text>
-                  {isRisky ? (
-                    <View style={styles.riskBadge}>
-                      <WarningIcon size={12} color={theme.status.warning.text} weight="duotone" />
-                      <Text style={styles.riskBadgeText}>Risky</Text>
-                    </View>
+                  <Text variant="body" weight="700" style={styles.entryLabel}>
+                    {entry.label}
+                  </Text>
+                  {entry.risk === 'risky' ? (
+                    <ConfigBadge label="Risky" icon={WarningIcon} hue={theme.status.warning} />
                   ) : null}
                 </View>
-                <Text style={styles.diffLine}>
-                  <Text style={styles.diffOld}>{entry.oldFormatted}</Text>
+                <Text variant="detail" weight="600" tone="secondary" style={styles.diffLine}>
+                  <Text tone="error" weight="700">
+                    {entry.oldFormatted}
+                  </Text>
                   {' → '}
-                  <Text style={styles.diffNew}>{entry.newFormatted}</Text>
+                  <Text tone="green" weight="700">
+                    {entry.newFormatted}
+                  </Text>
                 </Text>
                 {entry.rebootNote ? (
                   <View style={styles.rebootLine}>
                     <InfoIcon size={12} color={theme.palette.sky.color} weight="duotone" />
-                    <Text style={styles.rebootText}>{entry.rebootNote}</Text>
+                    <Text variant="caption" weight="600" tone="sky" style={styles.rebootText}>
+                      {entry.rebootNote}
+                    </Text>
                   </View>
                 ) : null}
               </View>
@@ -190,22 +199,25 @@ export function BoardConfigReviewModal({
 
         {skippedFields.length > 0 ? (
           <View style={styles.skippedSection}>
-            <Text style={styles.skippedTitle}>{`Skipped (${skippedFields.length})`}</Text>
+            <Text variant="section">{`Skipped (${skippedFields.length})`}</Text>
             {missingInSavedCount > 0 ? (
-              <View style={[styles.skippedRow, { borderBottomColor: neutral.border }]}>
-                <Text style={styles.skippedLabel}>
+              <View style={styles.skippedRow}>
+                <Text variant="detail" weight="600" tone="secondary">
                   {`${missingInSavedCount} newer firmware ${missingInSavedCount === 1 ? 'field' : 'fields'}`}
                 </Text>
-                <Text style={styles.skippedReason}>Not in saved revision (kept as current)</Text>
+                <Text variant="hint" tone="muted">
+                  Not in saved revision (kept as current)
+                </Text>
               </View>
             ) : null}
             {detailedSkippedFields.map((skipped) => (
-              <View
-                key={skipped.fieldId}
-                style={[styles.skippedRow, { borderBottomColor: neutral.border }]}
-              >
-                <Text style={styles.skippedLabel}>{skipped.label ?? skipped.fieldId}</Text>
-                <Text style={styles.skippedReason}>{skipped.reason}</Text>
+              <View key={skipped.fieldId} style={styles.skippedRow}>
+                <Text variant="detail" weight="600" tone="secondary">
+                  {skipped.label ?? skipped.fieldId}
+                </Text>
+                <Text variant="hint" tone="muted">
+                  {skipped.reason}
+                </Text>
               </View>
             ))}
           </View>
@@ -217,21 +229,12 @@ export function BoardConfigReviewModal({
 
 const EMPTY_SKIPPED: BoardConfigSkippedField[] = []
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((t) => ({
   card: {
     maxWidth: 420,
   },
   body: {
     gap: 12,
-  },
-  subtitle: {
-    color: theme.neutral.textSecondary,
-    fontSize: 13,
-    fontWeight: '600',
-  },
-  contextLabel: {
-    color: theme.neutral.textMuted,
-    fontSize: 12,
   },
   list: {
     gap: 2,
@@ -239,6 +242,7 @@ const styles = StyleSheet.create({
   entryRow: {
     paddingVertical: 9,
     borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: t.neutral.border,
     gap: 4,
   },
   entryHeader: {
@@ -249,39 +253,9 @@ const styles = StyleSheet.create({
   },
   entryLabel: {
     flex: 1,
-    color: theme.neutral.textPrimary,
-    fontSize: 14,
-    fontWeight: '700',
-  },
-  riskBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 7,
-    paddingVertical: 2,
-    borderRadius: 6,
-    borderWidth: 1,
-    backgroundColor: theme.status.warning.bg,
-    borderColor: theme.status.warning.border,
-  },
-  riskBadgeText: {
-    color: theme.status.warning.text,
-    fontSize: 11,
-    fontWeight: '700',
   },
   diffLine: {
-    color: theme.neutral.textSecondary,
-    fontSize: 13,
-    fontWeight: '600',
     fontVariant: ['tabular-nums'],
-  },
-  diffOld: {
-    color: theme.status.error.text,
-    fontWeight: '700',
-  },
-  diffNew: {
-    color: theme.palette.green.text,
-    fontWeight: '700',
   },
   rebootLine: {
     flexDirection: 'row',
@@ -291,35 +265,16 @@ const styles = StyleSheet.create({
   },
   rebootText: {
     flex: 1,
-    color: theme.palette.sky.text,
-    fontSize: 11,
-    fontWeight: '600',
-    lineHeight: 15,
   },
   skippedSection: {
     marginTop: 4,
     gap: 4,
   },
-  skippedTitle: {
-    color: theme.neutral.textMuted,
-    fontSize: 12,
-    fontWeight: '700',
-    textTransform: 'uppercase',
-    letterSpacing: 0.4,
-  },
   skippedRow: {
     paddingVertical: 6,
     borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: t.neutral.border,
     gap: 2,
-  },
-  skippedLabel: {
-    color: theme.neutral.textSecondary,
-    fontSize: 13,
-    fontWeight: '600',
-  },
-  skippedReason: {
-    color: theme.neutral.textMuted,
-    fontSize: 12,
   },
   footer: {
     flexDirection: 'row',
@@ -328,4 +283,4 @@ const styles = StyleSheet.create({
   footerButton: {
     flex: 1,
   },
-})
+}))

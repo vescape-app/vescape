@@ -27,7 +27,9 @@ export function SectionHeader({
     <View style={[styles.container, centered && styles.containerCentered]}>
       <View style={[styles.row, centered && styles.rowCentered]}>
         <HeaderIcon size={20} color={color} weight="duotone" />
-        <Text style={styles.title}>{title}</Text>
+        <Text variant="title" style={styles.title}>
+          {title}
+        </Text>
         {right ? <View style={styles.right}>{right}</View> : null}
       </View>
       {description ? (
@@ -58,12 +60,7 @@ const styles = StyleSheet.create({
   rowCentered: {
     justifyContent: 'center',
   },
-  title: {
-    color: theme.neutral.textPrimary,
-    fontSize: 18,
-    fontWeight: '700',
-    letterSpacing: 0.2,
-  },
+  title: { letterSpacing: 0.2 },
   right: {
     marginLeft: 'auto',
   },

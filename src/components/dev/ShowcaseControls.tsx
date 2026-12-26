@@ -1,10 +1,10 @@
-import { StyleSheet, View } from 'react-native'
+import { View } from 'react-native'
 import { Switch } from '@/components/controls/Switch'
 import { Text } from '@/components/base/Text'
 import { Touchable } from '@/components/base/Touchable'
 
 import { Button } from '@/components/base/Button'
-import { theme } from '@/constants/theme'
+import { createThemedStyles } from '@/hooks/createThemedStyles'
 
 interface ToggleRowProps {
   label: string
@@ -13,9 +13,12 @@ interface ToggleRowProps {
 }
 
 export function ToggleRow({ label, value, onToggle }: ToggleRowProps) {
+  const styles = useStyles()
   return (
     <View style={styles.toggleRow}>
-      <Text style={styles.label}>{label}</Text>
+      <Text variant="caption" tone="secondary" weight="700" style={styles.label}>
+        {label}
+      </Text>
       <Switch value={value} onValueChange={onToggle} />
     </View>
   )
@@ -29,9 +32,12 @@ interface ChipRowProps {
 }
 
 export function ChipRow({ label, options, selected, onSelect }: ChipRowProps) {
+  const styles = useStyles()
   return (
     <View style={styles.chipRow}>
-      <Text style={styles.label}>{label}</Text>
+      <Text variant="caption" tone="secondary" weight="700" style={styles.label}>
+        {label}
+      </Text>
       <View style={styles.chips}>
         {options.map((o) => (
           <Touchable
@@ -40,7 +46,14 @@ export function ChipRow({ label, options, selected, onSelect }: ChipRowProps) {
             style={[styles.chip, o === selected && styles.chipActive]}
             onPress={() => onSelect(o)}
           >
-            <Text style={[styles.chipText, o === selected && styles.chipTextActive]}>{o}</Text>
+            <Text
+              variant="micro"
+              tone={o === selected ? 'primary' : 'muted'}
+              weight="700"
+              style={styles.label}
+            >
+              {o}
+            </Text>
           </Touchable>
         ))}
       </View>
@@ -54,10 +67,15 @@ interface ValueRowProps {
 }
 
 export function ValueRow({ label, value }: ValueRowProps) {
+  const styles = useStyles()
   return (
     <View style={styles.toggleRow}>
-      <Text style={styles.label}>{label}</Text>
-      <Text style={styles.valueDisplay}>{value}</Text>
+      <Text variant="caption" tone="secondary" weight="700" style={styles.label}>
+        {label}
+      </Text>
+      <Text variant="detail" weight="700" style={styles.label}>
+        {value}
+      </Text>
     </View>
   )
 }
@@ -71,19 +89,14 @@ export function OpenButton({ label = 'Open Modal', onPress }: OpenButtonProps) {
   return <Button label={label} onPress={onPress} size="sm" />
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((t) => ({
   toggleRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     minHeight: 28,
   },
-  label: {
-    color: theme.neutral.textSecondary,
-    fontSize: 11,
-    fontWeight: '700',
-    fontFamily: 'monospace',
-  },
+  label: { fontFamily: 'monospace' },
   chipRow: {
     flexDirection: 'row',
     alignItems: 'flex-start',
@@ -101,27 +114,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     paddingVertical: 3,
     borderRadius: 6,
-    backgroundColor: theme.neutral.surfaceDeep,
+    backgroundColor: t.neutral.surfaceDeep,
     borderWidth: 1,
-    borderColor: theme.neutral.border,
+    borderColor: t.neutral.border,
   },
   chipActive: {
-    backgroundColor: theme.palette.sky.border,
-    borderColor: theme.palette.sky.color,
+    backgroundColor: t.palette.sky.border,
+    borderColor: t.palette.sky.color,
   },
-  chipText: {
-    color: theme.neutral.textMuted,
-    fontSize: 10,
-    fontWeight: '700',
-    fontFamily: 'monospace',
-  },
-  chipTextActive: {
-    color: theme.neutral.textPrimary,
-  },
-  valueDisplay: {
-    color: theme.neutral.textPrimary,
-    fontSize: 13,
-    fontWeight: '700',
-    fontFamily: 'monospace',
-  },
-})
+}))

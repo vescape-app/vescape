@@ -9,7 +9,6 @@ import { ShowcaseCard } from '@/components/dev/ShowcaseCard'
 import { ToggleRow } from '@/components/dev/ShowcaseControls'
 import { EdgeDrawer } from '@/components/overlays/EdgeDrawer'
 import { useOverlay } from '@/components/overlays/useOverlay'
-import { theme } from '@/constants/theme'
 import { BoardConfigChangeNoticeModalView } from '@/modules/board/components/BoardConfigChangeNoticeModal'
 import { BoardConfigOptionsSheetView } from '@/modules/board/components/BoardConfigOptionsSheet'
 
@@ -73,7 +72,7 @@ export function BoardConfigChangeNoticeShowcase() {
       }
     >
       <View style={styles.body}>
-        <Text style={styles.summary}>
+        <Text variant="hint" tone="secondary">
           {DEMO_DIFFS.length} shown · {ignoredFields.length} ignored
         </Text>
         <View style={styles.actions}>
@@ -122,10 +121,6 @@ export function BoardConfigChangeNoticeShowcase() {
 const styles = StyleSheet.create({
   body: {
     gap: 10,
-  },
-  summary: {
-    color: theme.neutral.textSecondary,
-    fontSize: 12,
   },
   actions: {
     gap: 8,

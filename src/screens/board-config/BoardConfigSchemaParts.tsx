@@ -23,6 +23,7 @@ import { InfoModal } from '@/components/modals/InfoModal'
 import { SettingsCard } from '@/components/settings/SettingsCard'
 import { SettingsSectionTitle } from '@/components/settings/SettingsSectionTitle'
 import { theme } from '@/constants/theme'
+import { useResolvedNeutralColors } from '@/hooks/useTheme'
 import { BoardConfigFieldEditor } from '@/modules/board/components/BoardConfigFieldEditor'
 import {
   boardConfigTabColor,
@@ -253,8 +254,9 @@ export const BoardConfigTabBar = memo(function BoardConfigTabBar({
   scrollProgress?: SharedValue<number>
   onSelect: (tabId: string) => void
 }) {
+  const { bg } = useResolvedNeutralColors()
   return (
-    <View style={styles.tabs}>
+    <View style={[styles.tabs, { backgroundColor: bg }]}>
       <PillSelector
         activeId={activeId}
         progress={scrollProgress}
@@ -306,7 +308,11 @@ export function BoardConfigSearchBody({
 }) {
   if (hasSchema) {
     if (schemaSearchResults.length === 0) {
-      return <Text style={styles.noResults}>{emptySearchMessage}</Text>
+      return (
+        <Text variant="body" tone="secondary" style={styles.noResults}>
+          {emptySearchMessage}
+        </Text>
+      )
     }
     return schemaSearchResults.map((result) => {
       const titleIcon = boardConfigTabIcon(result.tabId)
@@ -329,7 +335,11 @@ export function BoardConfigSearchBody({
     })
   }
   if (fallbackSearchResults.length === 0) {
-    return <Text style={styles.noResults}>{emptySearchMessage}</Text>
+    return (
+      <Text variant="body" tone="secondary" style={styles.noResults}>
+        {emptySearchMessage}
+      </Text>
+    )
   }
   return fallbackSearchResults.map((group) =>
     renderReadOnlyGroup(group, boardConfigTabIcon(group.tabId)),
@@ -427,8 +437,8 @@ export function BoardConfigActiveTabBody({
 
 const styles = StyleSheet.create({
   headerActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  tabs: { backgroundColor: theme.neutral.bg, paddingVertical: 2 },
-  noResults: { color: theme.neutral.textSecondary, fontSize: 14, textAlign: 'center' },
+  tabs: { paddingVertical: 2 },
+  noResults: { textAlign: 'center' },
   schemaSections: { gap: 18 },
   schemaSection: { gap: 6 },
 })

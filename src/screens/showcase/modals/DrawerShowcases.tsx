@@ -1,4 +1,4 @@
-import { StyleSheet, View } from 'react-native'
+import { View } from 'react-native'
 import { Text } from '@/components/base/Text'
 import { useEffect, useState } from 'react'
 
@@ -11,7 +11,7 @@ import { ShowcaseCard } from '@/components/dev/ShowcaseCard'
 import { OpenButton } from '@/components/dev/ShowcaseControls'
 import { ToggleRow } from '@/components/dev/ShowcaseControls'
 import { HistoryTabs } from '@/modules/history/components/HistoryTabs'
-import { theme } from '@/constants/theme'
+import { createThemedStyles } from '@/hooks/createThemedStyles'
 
 interface EdgeDrawerPositionShowcaseProps {
   edge: 'top' | 'bottom'
@@ -24,6 +24,7 @@ export function EdgeDrawerPositionShowcase({
   name,
   description,
 }: EdgeDrawerPositionShowcaseProps) {
+  const styles = useStyles()
   const drawer = useOverlay()
   const [allowClose, setAllowClose] = useState(true)
   const dragInstruction =
@@ -36,7 +37,9 @@ export function EdgeDrawerPositionShowcase({
       name={name}
       controls={<OpenButton label={`Open ${edge}`} onPress={() => drawer.open()} />}
     >
-      <Text style={styles.previewHint}>{description}</Text>
+      <Text variant="hint" tone="dim" style={styles.previewHint}>
+        {description}
+      </Text>
       <EdgeDrawer
         {...drawer.props}
         edge={edge}
@@ -46,10 +49,14 @@ export function EdgeDrawerPositionShowcase({
       >
         <ToggleRow label="Allow dismissal" value={allowClose} onToggle={setAllowClose} />
         <View style={styles.tile}>
-          <Text style={styles.tileText}>{dragInstruction}</Text>
+          <Text variant="body" tone="secondary">
+            {dragInstruction}
+          </Text>
         </View>
         <View style={styles.tile}>
-          <Text style={styles.tileText}>Release early to test spring-back.</Text>
+          <Text variant="body" tone="secondary">
+            Release early to test spring-back.
+          </Text>
         </View>
       </EdgeDrawer>
     </ShowcaseCard>
@@ -92,6 +99,7 @@ const LONG_CONTENT_ARTICLE = Array.from({ length: LONG_CONTENT_PASSES }, (_pass,
 ).flat()
 
 export function EdgeDrawerLongContentShowcase() {
+  const styles = useStyles()
   const drawer = useOverlay()
 
   return (
@@ -99,18 +107,22 @@ export function EdgeDrawerLongContentShowcase() {
       name="EdgeDrawer: long scrolling content"
       controls={<OpenButton label="Open long content" onPress={() => drawer.open()} />}
     >
-      <Text style={styles.previewHint}>
+      <Text variant="hint" tone="dim" style={styles.previewHint}>
         Regular text scrolls first; a drag at the end moves the complete drawer out.
       </Text>
       <EdgeDrawer {...drawer.props} title="Gesture guide">
         <View style={styles.article}>
-          <Text style={styles.articleLead}>
+          <Text variant="title" weight="600" style={styles.articleLead}>
             Scroll this full article, then continue the same motion at the end.
           </Text>
           {LONG_CONTENT_ARTICLE.map((section) => (
             <View key={section.key} style={styles.articleSection}>
-              <Text style={styles.articleTitle}>{section.title}</Text>
-              <Text style={styles.articleBody}>{section.body}</Text>
+              <Text variant="heading" style={styles.articleTitle}>
+                {section.title}
+              </Text>
+              <Text variant="label" tone="secondary" weight="500" style={styles.articleBody}>
+                {section.body}
+              </Text>
             </View>
           ))}
         </View>
@@ -125,6 +137,7 @@ const VIRTUALIZED_ROWS = Array.from({ length: 100 }, (_, index) => ({
 }))
 
 export function EdgeDrawerResizeShowcase({ edge }: { edge: 'top' | 'bottom' }) {
+  const styles = useStyles()
   const drawer = useOverlay()
   const [page, setPage] = useState<'Long' | 'Short' | 'Empty'>('Long')
   const rows =
@@ -143,7 +156,7 @@ export function EdgeDrawerResizeShowcase({ edge }: { edge: 'top' | 'bottom' }) {
         />
       }
     >
-      <Text style={styles.previewHint}>
+      <Text variant="hint" tone="dim" style={styles.previewHint}>
         Swap long, short, and empty pages while open. Scroll the list, pull a little to spring back,
         or drag the grabber to close. The header and close button stay reachable.
       </Text>
@@ -169,10 +182,14 @@ export function EdgeDrawerResizeShowcase({ edge }: { edge: 'top' | 'bottom' }) {
         stickyFooter={<Button label="Close controls" onPress={() => drawer.close()} />}
         virtualizedContent={{
           data: rows,
-          empty: <Text style={styles.tileText}>No rows on this page</Text>,
+          empty: (
+            <Text variant="body" tone="secondary">
+              No rows on this page
+            </Text>
+          ),
           getItemLayout: (_data, index) => ({ index, length: 72, offset: index * 80 }),
           keyExtractor: (item) => (item as (typeof VIRTUALIZED_ROWS)[number]).id,
-          renderItem: renderVirtualizedRow,
+          renderItem: ({ item }) => <VirtualizedRow item={item} />,
           separator: VirtualizedRowSeparator,
         }}
       />
@@ -180,15 +197,19 @@ export function EdgeDrawerResizeShowcase({ edge }: { edge: 'top' | 'bottom' }) {
   )
 }
 
-function renderVirtualizedRow({ item }: { item: unknown }) {
+function VirtualizedRow({ item }: { item: unknown }) {
+  const styles = useStyles()
   return (
     <View style={[styles.tile, { height: 72 }]}>
-      <Text style={styles.tileText}>{(item as (typeof VIRTUALIZED_ROWS)[number]).label}</Text>
+      <Text variant="body" tone="secondary">
+        {(item as (typeof VIRTUALIZED_ROWS)[number]).label}
+      </Text>
     </View>
   )
 }
 
 export function EdgeDrawerVirtualizedShowcase() {
+  const styles = useStyles()
   const drawer = useOverlay()
   const [customHeader, setCustomHeader] = useState(true)
   const [footer, setFooter] = useState(false)
@@ -207,7 +228,7 @@ export function EdgeDrawerVirtualizedShowcase() {
         </>
       }
     >
-      <Text style={styles.previewHint}>
+      <Text variant="hint" tone="dim" style={styles.previewHint}>
         Opens at row 80 outside the initial render window. Tabs stay mounted while content swaps.
         Header, grabber, and footer stay on screen; drag the grabber toward the edge to close. The
         star tab holds 5 rows: switching to it and back must leave the drawer fully opaque.
@@ -227,7 +248,7 @@ export function EdgeDrawerVirtualizedShowcase() {
           initialFocus: { offset: focusedIndex * 80, height: 72 },
           getItemLayout: (_data, index) => ({ index, length: 72, offset: index * 80 }),
           keyExtractor: (item) => (item as (typeof VIRTUALIZED_ROWS)[number]).id,
-          renderItem: renderVirtualizedRow,
+          renderItem: ({ item }) => <VirtualizedRow item={item} />,
           separator: VirtualizedRowSeparator,
         }}
       />
@@ -236,6 +257,7 @@ export function EdgeDrawerVirtualizedShowcase() {
 }
 
 function VirtualizedRowSeparator() {
+  const styles = useStyles()
   return <View style={styles.virtualizedSeparator} />
 }
 
@@ -243,6 +265,7 @@ const LATE_ROWS = VIRTUALIZED_ROWS.slice(0, 3)
 const LATE_ROW_INTERVAL_MS = 120
 
 export function EdgeDrawerLateRowsShowcase() {
+  const styles = useStyles()
   const drawer = useOverlay()
   const [tab, setTab] = useState<'history' | 'favorites'>('history')
   const [loaded, setLoaded] = useState(0)
@@ -261,7 +284,7 @@ export function EdgeDrawerLateRowsShowcase() {
       name="EdgeDrawer: late rows"
       controls={<OpenButton label="Open short list" onPress={() => drawer.open()} />}
     >
-      <Text style={styles.previewHint}>
+      <Text variant="hint" tone="dim" style={styles.previewHint}>
         Three rows arrive one by one after opening; the star tab is empty. The drawer must open
         fully opaque and stay so after switching tabs.
       </Text>
@@ -274,7 +297,7 @@ export function EdgeDrawerLateRowsShowcase() {
           data: tab === 'history' ? LATE_ROWS.slice(0, loaded) : [],
           getItemLayout: (_data, index) => ({ index, length: 72, offset: index * 80 }),
           keyExtractor: (item) => (item as (typeof VIRTUALIZED_ROWS)[number]).id,
-          renderItem: renderVirtualizedRow,
+          renderItem: ({ item }) => <VirtualizedRow item={item} />,
           separator: VirtualizedRowSeparator,
         }}
       />
@@ -283,6 +306,7 @@ export function EdgeDrawerLateRowsShowcase() {
 }
 
 export function EdgeDrawerGrowingContentShowcase() {
+  const styles = useStyles()
   const drawer = useOverlay()
   const [expanded, setExpanded] = useState(false)
 
@@ -307,7 +331,7 @@ export function EdgeDrawerGrowingContentShowcase() {
         </View>
       }
     >
-      <Text style={styles.previewHint}>
+      <Text variant="hint" tone="dim" style={styles.previewHint}>
         A long bottom drawer keeps row 1 inside the visible area while rows arrive below it.
         Automatic close remains committed if another gesture reaches the drawer while it is moving.
       </Text>
@@ -329,7 +353,8 @@ export function EdgeDrawerGrowingContentShowcase() {
               <View key={index} style={[styles.tile, focused && styles.focusedTile]}>
                 <Text
                   testID={focused ? 'edge-drawer-focused-row' : undefined}
-                  style={styles.tileText}
+                  variant="body"
+                  tone="secondary"
                 >
                   {focused ? 'Selected row 1' : `Row ${index + 1}`}
                 </Text>
@@ -343,6 +368,7 @@ export function EdgeDrawerGrowingContentShowcase() {
 }
 
 export function OverlayHandoffShowcase() {
+  const styles = useStyles()
   const drawer = useOverlay()
   const card = useOverlay<string>()
 
@@ -351,7 +377,7 @@ export function OverlayHandoffShowcase() {
       name="Overlay handoff"
       controls={<OpenButton label="Open first overlay" onPress={() => drawer.open()} />}
     >
-      <Text style={styles.previewHint}>
+      <Text variant="hint" tone="dim" style={styles.previewHint}>
         A row closes the drawer and opens a card. The card starts only after the drawer is gone.
       </Text>
       <EdgeDrawer {...drawer.props} title="First overlay" icon={UsersThreeIcon}>
@@ -373,38 +399,23 @@ export function OverlayHandoffShowcase() {
   )
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((t) => ({
   article: { gap: 28, paddingHorizontal: 10, paddingBottom: 24 },
-  articleBody: {
-    color: theme.neutral.textSecondary,
-    fontSize: 15,
-    lineHeight: 24,
-  },
-  articleLead: {
-    color: theme.neutral.textPrimary,
-    fontSize: 18,
-    lineHeight: 27,
-    fontWeight: '600',
-  },
+  articleBody: { lineHeight: 24 },
+  articleLead: { lineHeight: 27 },
   articleSection: { gap: 8 },
-  articleTitle: {
-    color: theme.neutral.textPrimary,
-    fontSize: 16,
-    lineHeight: 22,
-    fontWeight: '700',
-  },
+  articleTitle: { lineHeight: 22 },
   focusList: { gap: 8 },
   pageControls: { flexDirection: 'row', gap: 8, justifyContent: 'center' },
-  focusedTile: { borderColor: theme.palette.sky.color },
-  previewHint: { color: theme.neutral.textDim, fontSize: 12, fontStyle: 'italic' },
+  focusedTile: { borderColor: t.palette.sky.color },
+  previewHint: { fontStyle: 'italic' },
   tile: {
-    backgroundColor: theme.neutral.surfaceDeep,
-    borderColor: theme.neutral.border,
+    backgroundColor: t.neutral.surfaceDeep,
+    borderColor: t.neutral.border,
     borderWidth: 1,
     borderRadius: 14,
     padding: 16,
   },
-  tileText: { color: theme.neutral.textSecondary, fontSize: 14 },
   trigger: { alignSelf: 'flex-start' },
   virtualizedSeparator: { height: 8 },
-})
+}))

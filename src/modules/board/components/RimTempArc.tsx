@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import { Pressable, StyleSheet, View } from 'react-native'
+import { StyleSheet, View } from 'react-native'
 import { Canvas, Group, Path } from '@shopify/react-native-skia'
 import {
   useAnimatedReaction,
@@ -10,6 +10,7 @@ import {
 
 import { Text } from '@/components/base/Text'
 import { MonoReadout, MonoText } from '@/components/base/MonoValue'
+import { Touchable } from '@/components/base/Touchable'
 import { GAUGE_FOOTER_TEXT } from '@/components/charts/LinearGauge'
 import { interaction, theme, type AlphaLevel } from '@/constants/theme'
 import { DASH } from '@/helpers/format'
@@ -103,12 +104,7 @@ export function RimTempArc({ side, metric, value, radius, onPress, testID }: Rim
   const valueTop = radius * VALUE_Y - VALUE_SIZE / 2
 
   return (
-    <Pressable
-      style={({ pressed }) => [pressed && styles.pressed]}
-      android_ripple={interaction.rippleBorderless}
-      onPress={onPress}
-      testID={testID}
-    >
+    <Touchable android_ripple={interaction.rippleBorderless} onPress={onPress} testID={testID}>
       <View style={{ width: radius, height: radius }}>
         <Canvas style={StyleSheet.absoluteFill}>
           <Group transform={[{ scale }]}>
@@ -157,14 +153,11 @@ export function RimTempArc({ side, metric, value, radius, onPress, testID }: Rim
       <Text style={[styles.label, { textAlign: isLeft ? 'right' : 'left' }]} numberOfLines={1}>
         {metric.shortLabel}
       </Text>
-    </Pressable>
+    </Touchable>
   )
 }
 
 const styles = StyleSheet.create({
-  pressed: {
-    opacity: interaction.pressedOpacity,
-  },
   label: {
     ...GAUGE_FOOTER_TEXT,
     marginTop: FOOTER_GAP,

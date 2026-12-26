@@ -1,9 +1,10 @@
 import { GpsFixIcon, GpsSlashIcon } from 'phosphor-react-native'
-import { Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native'
+import { View, type StyleProp, type ViewStyle } from 'react-native'
 
 import { Text } from '@/components/base/Text'
+import { Touchable } from '@/components/base/Touchable'
 import { theme } from '@/constants/theme'
-import { useResolvedNeutralColors } from '@/hooks/useTheme'
+import { createThemedStyles } from '@/hooks/createThemedStyles'
 import type { GpsStatusBadge } from '@/modules/location/lib/gpsStatusBadge'
 
 export function GpsStatusPill({
@@ -15,16 +16,12 @@ export function GpsStatusPill({
   style?: StyleProp<ViewStyle>
   onPress?: () => void
 }) {
-  const neutral = useResolvedNeutralColors()
-  const pillStyle = {
-    borderColor: neutral.border,
-    backgroundColor: theme.alpha(neutral.bg, 0.85),
-  }
+  const styles = useStyles()
   const Icon = badge.kind === 'off' || badge.kind === 'blocked' ? GpsSlashIcon : GpsFixIcon
   const content = (
     <>
-      <Icon size={13} color={neutral.textMuted} weight="bold" />
-      <Text style={[styles.label, { color: neutral.textSecondary }]} numberOfLines={1}>
+      <Icon size={13} color={theme.neutral.textMuted} weight="bold" />
+      <Text variant="caption" tone="secondary" weight="600" numberOfLines={1}>
         {badge.label}
       </Text>
     </>
@@ -33,27 +30,21 @@ export function GpsStatusPill({
   if (!onPress) {
     return (
       <View pointerEvents="none" style={[styles.row, style]}>
-        <View style={[styles.pill, pillStyle]}>{content}</View>
+        <View style={styles.pill}>{content}</View>
       </View>
     )
   }
 
   return (
     <View pointerEvents="box-none" style={[styles.row, style]}>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={badge.label}
-        hitSlop={8}
-        onPress={onPress}
-        style={({ pressed }) => [styles.pill, pillStyle, pressed && styles.pillPressed]}
-      >
+      <Touchable accessibilityLabel={badge.label} hitSlop={8} onPress={onPress} style={styles.pill}>
         {content}
-      </Pressable>
+      </Touchable>
     </View>
   )
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((t) => ({
   row: {
     alignItems: 'center',
   },
@@ -65,12 +56,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     borderRadius: 14,
     borderWidth: 1,
+    borderColor: t.neutral.border,
+    backgroundColor: t.alpha(t.neutral.bg, 0.85),
   },
-  pillPressed: {
-    opacity: 0.6,
-  },
-  label: {
-    fontFamily: theme.font('600'),
-    fontSize: 11,
-  },
-})
+}))

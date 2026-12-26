@@ -10,7 +10,6 @@ import { Button } from '@/components/base/Button'
 import { Card } from '@/components/base/Card'
 import { Text } from '@/components/base/Text'
 import { SettingsSectionTitle } from '@/components/settings/SettingsSectionTitle'
-import { theme } from '@/constants/theme'
 import { useBoardStore } from '@/modules/board/store/boardStore'
 import { EMPTY_WARNINGS, useBoardWarningsStore } from '@/modules/board/store/boardWarningsStore'
 
@@ -79,7 +78,7 @@ export function BoardWarningProbe() {
               <Text variant="detail" weight="700">
                 {warning.kind} · {warning.severity}
               </Text>
-              <Text style={styles.warningRowPayload} numberOfLines={1}>
+              <Text variant="caption" tone="dim" style={styles.warningRowPayload} numberOfLines={1}>
                 {warning.payloadJson}
               </Text>
             </View>
@@ -113,9 +112,5 @@ const styles = StyleSheet.create({
     marginTop: 12,
     gap: 2,
   },
-  warningRowPayload: {
-    color: theme.neutral.textDim,
-    fontSize: 11,
-    fontFamily: 'monospace',
-  },
+  warningRowPayload: { fontFamily: 'monospace' },
 })

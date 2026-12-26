@@ -75,7 +75,9 @@ export function RideTogetherLiveBadge({
   return (
     <View pointerEvents="none" style={[styles.live, { left, top, width }]}>
       <View style={[styles.liveDot, { backgroundColor: dotColor }]} />
-      <Text style={[styles.status, { color: textColor }]}>LIVE</Text>
+      <Text variant="micro" weight="700" style={[styles.status, { color: textColor }]}>
+        LIVE
+      </Text>
     </View>
   )
 }
@@ -101,9 +103,9 @@ export function RideTogetherAudienceCopy({
         : 'Will share location with '
 
   return (
-    <Text style={[styles.audienceCopy, { color: textColor }]}>
+    <Text variant="note" style={[styles.audienceCopy, { color: textColor }]}>
       {verb}
-      <Text style={[styles.audienceHighlight, { color: highlightColor }]}>
+      <Text variant="hint" weight="600" style={{ color: highlightColor }}>
         {visibility === 'friends' ? 'friends only' : 'everyone nearby'}
       </Text>
       {visibility === 'everyone' ? ' & friends' : null}
@@ -130,13 +132,6 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   liveDot: { width: 6, height: 6, borderRadius: 3 },
-  status: { fontSize: 10, fontWeight: '700', letterSpacing: 0.8 },
-  audienceCopy: {
-    fontSize: 12,
-    lineHeight: 16,
-    textAlign: 'center',
-    paddingHorizontal: 8,
-    marginBottom: 4,
-  },
-  audienceHighlight: { fontSize: 12, fontWeight: '600' },
+  status: { letterSpacing: 0.8 },
+  audienceCopy: { textAlign: 'center', paddingHorizontal: 8, marginBottom: 4 },
 })

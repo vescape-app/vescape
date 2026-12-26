@@ -111,10 +111,12 @@ export function AddBoardWizard({ wizard }: { wizard: UseAddBoardWizard }) {
 function WizardTitle({ title, caption }: { title: string; caption: string }) {
   return (
     <View style={styles.heading}>
-      <Text style={styles.title} numberOfLines={1}>
+      <Text variant="heading" numberOfLines={1}>
         {title}
       </Text>
-      <Text style={styles.caption}>{caption}</Text>
+      <Text variant="hint" tone="secondary" weight="600">
+        {caption}
+      </Text>
     </View>
   )
 }
@@ -136,18 +138,6 @@ function SkipAlerts({ onPress }: { onPress: () => void }) {
 const styles = StyleSheet.create({
   heading: {
     alignItems: 'center',
-  },
-  title: {
-    color: theme.neutral.textPrimary,
-    fontSize: 16,
-    fontWeight: '700',
-    lineHeight: 21,
-  },
-  caption: {
-    color: theme.neutral.textSecondary,
-    fontSize: 12,
-    fontWeight: '600',
-    lineHeight: 16,
   },
   progress: {
     paddingHorizontal: 16,

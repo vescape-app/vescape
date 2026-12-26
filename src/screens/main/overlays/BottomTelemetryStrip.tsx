@@ -1,4 +1,4 @@
-import { Platform, Pressable, StyleSheet, View, useWindowDimensions } from 'react-native'
+import { Platform, View, useWindowDimensions } from 'react-native'
 import { router } from 'expo-router'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { GestureDetector, type GestureType } from 'react-native-gesture-handler'
@@ -11,12 +11,14 @@ import Animated, {
   type SharedValue,
 } from 'react-native-reanimated'
 
+import { Touchable } from '@/components/base/Touchable'
 import { BAR_H, BAR_H_COMPACT } from '@/components/charts/LinearGaugeBar'
 import { BatteryIndicator } from '@/modules/board/components/BatteryIndicator'
 import { RimTempArc } from '@/modules/board/components/RimTempArc'
-import { interaction, theme } from '@/constants/theme'
+import { interaction } from '@/constants/theme'
 import { HUD_ARC_EDGE_INSET, telemetry } from '@/modules/board/constants/telemetry'
 import { routes } from '@/navigation/routes'
+import { createThemedStyles } from '@/hooks/createThemedStyles'
 import { useRenderRateWarning } from '@/hooks/useRenderRateWarning'
 import { useBleStore } from '@/modules/board/store/bleStore'
 import { useBoardStore } from '@/modules/board/store/boardStore'
@@ -99,6 +101,7 @@ export function BottomTelemetryStrip({
   onOpenPanel,
 }: BottomTelemetryStripProps) {
   useRenderRateWarning('BottomTelemetryStrip')
+  const styles = useStyles()
   const insets = useSafeAreaInsets()
   const { height } = useWindowDimensions()
   const bleStatus = useBleStore((s) => s.status)
@@ -144,12 +147,11 @@ export function BottomTelemetryStrip({
           />
           <View style={styles.center}>
             <View style={[styles.upperRow, { height: radius - barHeight }]}>
-              <Pressable
-                style={({ pressed }) => [styles.sideIcon, pressed && styles.cellPressed]}
+              <Touchable
+                style={styles.sideIcon}
                 hitSlop={SIDE_ICON_HIT_SLOP}
                 android_ripple={interaction.rippleBorderless}
                 onPress={() => router.push(routes.controlImu)}
-                accessibilityRole="button"
                 accessibilityLabel="Board pitch and roll"
                 testID="telemetry-attitude-cell"
               >
@@ -161,19 +163,18 @@ export function BottomTelemetryStrip({
                   railColorId={personalization?.railColorId}
                   testID="telemetry-attitude-indicator"
                 />
-              </Pressable>
-              <Pressable
-                style={({ pressed }) => [styles.handleHit, pressed && styles.cellPressed]}
+              </Touchable>
+              <Touchable
+                style={styles.handleHit}
                 hitSlop={SIDE_ICON_HIT_SLOP}
                 onPress={onOpenPanel}
-                accessibilityRole="button"
                 accessibilityLabel="Open live telemetry"
                 testID="telemetry-panel-handle"
               >
                 <View style={styles.handle} />
-              </Pressable>
-              <Pressable
-                style={({ pressed }) => [styles.sideIcon, pressed && styles.cellPressed]}
+              </Touchable>
+              <Touchable
+                style={styles.sideIcon}
                 hitSlop={SIDE_ICON_HIT_SLOP}
                 android_ripple={interaction.rippleBorderless}
                 onPress={() => router.push(routes.controlFootpad)}
@@ -186,7 +187,7 @@ export function BottomTelemetryStrip({
                   threshold2={footpad2Threshold}
                   testID="telemetry-footpad-indicator"
                 />
-              </Pressable>
+              </Touchable>
             </View>
             <BatteryIndicator transparent compact={compact} containerStyle={styles.battery} />
           </View>
@@ -204,7 +205,7 @@ export function BottomTelemetryStrip({
   )
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((t) => ({
   wrap: {
     position: 'absolute',
     left: 0,
@@ -245,7 +246,7 @@ const styles = StyleSheet.create({
     width: 40,
     height: 5,
     borderRadius: 3,
-    backgroundColor: theme.neutral.border,
+    backgroundColor: t.neutral.border,
   },
   sideIcon: {
     width: 56,
@@ -253,7 +254,4 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  cellPressed: {
-    opacity: interaction.pressedOpacity,
-  },
-})
+}))

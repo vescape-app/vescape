@@ -56,7 +56,9 @@ function Cell({ label, children }: { label: string; children: React.ReactNode })
   return (
     <View style={styles.cell}>
       {children}
-      <Text style={styles.cellLabel}>{label}</Text>
+      <Text variant="micro" tone="muted" style={styles.cellLabel}>
+        {label}
+      </Text>
     </View>
   )
 }
@@ -77,12 +79,14 @@ export function SwitchShowcase() {
 
   return (
     <ShowcaseCard name="Switch">
-      <Text style={styles.note}>
+      <Text variant="hint" tone="secondary" style={styles.note}>
         Tap or drag. Three rest positions: off, on, and centre for &quot;not known yet&quot;; a
         write in flight spins at centre.
       </Text>
 
-      <Text style={styles.group}>Live</Text>
+      <Text variant="section" style={styles.group}>
+        Live
+      </Text>
       <View style={styles.row}>
         <Cell label="local write">
           <Switch value={local} onValueChange={setLocal} accessibilityLabel="Local write" />
@@ -95,7 +99,9 @@ export function SwitchShowcase() {
         </Cell>
       </View>
 
-      <Text style={styles.group}>Every state</Text>
+      <Text variant="section" style={styles.group}>
+        Every state
+      </Text>
       <View style={styles.row}>
         {STATES.map((state) => (
           <Cell key={state.label} label={state.label}>
@@ -111,7 +117,9 @@ export function SwitchShowcase() {
         ))}
       </View>
 
-      <Text style={styles.group}>Accents</Text>
+      <Text variant="section" style={styles.group}>
+        Accents
+      </Text>
       <View style={styles.row}>
         {ACCENTS.map((sample) => (
           <AccentSample key={sample.label} {...sample} />
@@ -122,18 +130,8 @@ export function SwitchShowcase() {
 }
 
 const styles = StyleSheet.create({
-  note: {
-    color: theme.neutral.textSecondary,
-    fontSize: 12,
-    marginBottom: 4,
-  },
-  group: {
-    color: theme.neutral.textMuted,
-    fontSize: 11,
-    fontWeight: '800',
-    textTransform: 'uppercase',
-    marginTop: 8,
-  },
+  note: { marginBottom: 4 },
+  group: { marginTop: 8 },
   row: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -144,9 +142,5 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     minWidth: 78,
   },
-  cellLabel: {
-    color: theme.neutral.textMuted,
-    fontSize: 10,
-    textAlign: 'center',
-  },
+  cellLabel: { textAlign: 'center' },
 })

@@ -5,7 +5,6 @@ import { StyleSheet, View } from 'react-native'
 import { Button } from '@/components/base/Button'
 import { Text } from '@/components/base/Text'
 import { DateField } from '@/components/forms/DateField'
-import { theme } from '@/constants/theme'
 import { useAsyncRead } from '@/hooks/useAsyncRead'
 import { WeatherFilterGrid } from '@/modules/history/components/WeatherFilterGrid'
 import { useBoardStore } from '@/modules/board/store/boardStore'
@@ -88,7 +87,7 @@ export function HistoryFilterPanel({
 
   return (
     <View style={styles.content} testID="history-filter-panel">
-      <Text style={styles.heading}>Date</Text>
+      <Text variant="heading">Date</Text>
       <View style={styles.chips}>
         {DATE_PRESETS.map(({ preset, label }) => (
           <Button
@@ -125,12 +124,12 @@ export function HistoryFilterPanel({
         </View>
       ) : null}
 
-      <Text style={styles.heading}>Weather</Text>
+      <Text variant="heading">Weather</Text>
       <WeatherFilterGrid value={draft.weather} onToggle={toggleWeather} />
 
       {boards.length > 1 ? (
         <>
-          <Text style={styles.heading}>Board</Text>
+          <Text variant="heading">Board</Text>
           <View style={styles.chips}>
             {boards.map((board) => (
               <Button
@@ -171,11 +170,6 @@ const styles = StyleSheet.create({
   content: {
     gap: 12,
     paddingVertical: 8,
-  },
-  heading: {
-    color: theme.neutral.textPrimary,
-    fontSize: 16,
-    fontWeight: '700',
   },
   chips: {
     flexDirection: 'row',

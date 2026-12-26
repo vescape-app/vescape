@@ -9,14 +9,17 @@ import {
   XIcon,
 } from 'phosphor-react-native'
 import { useMemo, useState } from 'react'
-import { Modal, Pressable, StyleSheet, View, useWindowDimensions } from 'react-native'
+import { Modal, StyleSheet, View, useWindowDimensions } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import type { MapPointMediaAsset } from '@/modules/map-points/store/mapPointPhotoFiles'
 
 import { IconButton } from '@/components/base/IconButton'
+import { InlineError } from '@/components/base/InlineError'
 import { Text } from '@/components/base/Text'
+import { Touchable } from '@/components/base/Touchable'
 import { theme } from '@/constants/theme'
+import { createThemedStyles } from '@/hooks/createThemedStyles'
 
 const GRID_COLUMNS = 4
 const GRID_GAP = 6
@@ -34,9 +37,9 @@ function MapPointVideoAsset({ asset }: { asset: MapPointMediaAsset }) {
         nativeControls
         contentFit="contain"
         surfaceType="textureView"
-        style={styles.media}
+        style={StyleSheet.absoluteFill}
       />
-      {unavailable ? <Text style={styles.mediaUnavailable}>Video unavailable</Text> : null}
+      {unavailable ? <InlineError message="Video unavailable" /> : null}
     </>
   )
 }
@@ -48,10 +51,10 @@ function MapPointPhotoAsset({ asset }: { asset: MapPointMediaAsset }) {
       <Image
         source={asset.uri}
         contentFit="contain"
-        style={styles.media}
+        style={StyleSheet.absoluteFill}
         onError={() => setUnavailable(true)}
       />
-      {unavailable ? <Text style={styles.mediaUnavailable}>Photo unavailable</Text> : null}
+      {unavailable ? <InlineError message="Photo unavailable" /> : null}
     </>
   )
 }
@@ -65,6 +68,7 @@ function MapPointMediaViewer({
   initialAssetId: string
   onClose: () => void
 }) {
+  const styles = useStyles()
   const insets = useSafeAreaInsets()
   const orderedAssets = useMemo(
     () => [...assets].sort((a, b) => a.id.localeCompare(b.id)),
@@ -105,7 +109,11 @@ function MapPointMediaViewer({
               disabled={index === orderedAssets.length - 1}
               style={styles.next}
             />
-            <Text style={[styles.position, { bottom: Math.max(insets.bottom, 12) }]}>
+            <Text
+              variant="hint"
+              weight="800"
+              style={[styles.position, { bottom: Math.max(insets.bottom, 12) }]}
+            >
               {index + 1} / {orderedAssets.length}
             </Text>
           </>
@@ -122,6 +130,7 @@ export function MapPointMediaPreview({
   assets: readonly MapPointMediaAsset[]
   onRemove?: (asset: MapPointMediaAsset) => void
 }) {
+  const styles = useStyles()
   const { width } = useWindowDimensions()
   const [openAssetId, setOpenAssetId] = useState<string | null>(null)
   const tileSize = Math.max(
@@ -133,7 +142,9 @@ export function MapPointMediaPreview({
     return (
       <View style={styles.empty}>
         <ImagesSquareIcon size={24} color={theme.neutral.textMuted} weight="duotone" />
-        <Text style={styles.emptyText}>Add photos and videos for this feature.</Text>
+        <Text variant="hint" tone="secondary" weight="600" style={styles.emptyText}>
+          Add photos and videos for this feature.
+        </Text>
       </View>
     )
   }
@@ -142,36 +153,30 @@ export function MapPointMediaPreview({
     <>
       <View style={styles.grid}>
         {assets.map((asset) => (
-          <Pressable
+          <Touchable
             key={asset.id}
-            accessibilityRole="button"
             accessibilityLabel={`Open ${asset.mediaType}`}
             onPress={() => setOpenAssetId(asset.id)}
             onLongPress={onRemove ? () => onRemove(asset) : undefined}
-            style={({ pressed }) => [
-              styles.tile,
-              { width: tileSize, height: tileSize },
-              pressed && styles.tilePressed,
-            ]}
+            style={[styles.tile, { width: tileSize, height: tileSize }]}
           >
             <Image source={asset.uri} contentFit="cover" style={styles.thumbnail} />
             {asset.mediaType === 'video' ? (
-              <View style={styles.videoBadge}>
+              <View style={[styles.badge, styles.videoBadge]}>
                 <PlayIcon size={10} color={theme.palette.purple.text} weight="fill" />
               </View>
             ) : null}
             {onRemove ? (
-              <Pressable
-                accessibilityRole="button"
+              <Touchable
                 accessibilityLabel={`Remove ${asset.mediaType}`}
                 hitSlop={8}
                 onPress={() => onRemove(asset)}
-                style={({ pressed }) => [styles.removeBadge, pressed && styles.tilePressed]}
+                style={[styles.badge, styles.removeBadge]}
               >
                 <XIcon size={10} color={theme.status.error.text} weight="bold" />
-              </Pressable>
+              </Touchable>
             ) : null}
-          </Pressable>
+          </Touchable>
         ))}
       </View>
       {openAssetId ? (
@@ -185,7 +190,7 @@ export function MapPointMediaPreview({
   )
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((t) => ({
   empty: {
     alignItems: 'center',
     gap: 8,
@@ -193,9 +198,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
   },
   emptyText: {
-    color: theme.neutral.textSecondary,
-    fontSize: 12,
-    fontWeight: '600',
     textAlign: 'center',
   },
   grid: {
@@ -204,36 +206,36 @@ const styles = StyleSheet.create({
     gap: GRID_GAP,
   },
   tile: {
-    borderRadius: 8,
+    borderRadius: theme.radius.sm,
     overflow: 'hidden',
-    backgroundColor: theme.neutral.surfaceDeep,
-  },
-  tilePressed: {
-    opacity: 0.55,
+    backgroundColor: t.neutral.surfaceDeep,
   },
   thumbnail: {
     width: '100%',
     height: '100%',
   },
-  videoBadge: {
+  badge: {
     position: 'absolute',
-    right: 4,
-    bottom: 4,
     width: 16,
     height: 16,
     borderRadius: 8,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: theme.alpha(theme.neutral.surfaceDeep, 0.6),
+    backgroundColor: t.alpha(t.neutral.surfaceDeep, 0.8),
+  },
+  videoBadge: {
+    right: 4,
+    bottom: 4,
+  },
+  removeBadge: {
+    left: 4,
+    top: 4,
   },
   viewerContainer: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: theme.neutral.surfaceDeep,
-  },
-  media: {
-    ...StyleSheet.absoluteFill,
+    backgroundColor: t.neutral.surfaceDeep,
   },
   close: {
     position: 'absolute',
@@ -251,26 +253,6 @@ const styles = StyleSheet.create({
   },
   position: {
     position: 'absolute',
-    bottom: 12,
-    color: theme.neutral.textPrimary,
-    fontSize: 12,
-    fontWeight: '800',
     fontVariant: ['tabular-nums'],
   },
-  mediaUnavailable: {
-    color: theme.status.error.text,
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  removeBadge: {
-    position: 'absolute',
-    left: 4,
-    top: 4,
-    width: 16,
-    height: 16,
-    borderRadius: 8,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: theme.alpha(theme.neutral.surfaceDeep, 0.8),
-  },
-})
+}))

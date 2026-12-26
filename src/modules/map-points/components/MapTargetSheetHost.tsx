@@ -2,7 +2,6 @@ import { ArrowClockwiseIcon, CheckIcon, NavigationArrowIcon, XIcon } from 'phosp
 import type { MapPoint, MapPointPatch, NavigationProfile, NavigationStatus } from 'vescape-core'
 
 import { theme, type ThemeColor } from '@/constants/theme'
-import { useColoredAction, useResolvedAccentColors } from '@/hooks/useTheme'
 import { ActiveNavigationSheet } from '@/modules/map-points/components/ActiveNavigationSheet'
 import { MapTargetSheet } from '@/modules/map-points/components/MapTargetSheet'
 import { NavigationProfileSelector } from '@/modules/map/components/NavigationProfileSelector'
@@ -15,7 +14,6 @@ interface MapTargetSheetHostProps {
   bottom: number
   editingMapPointId: string | null
   actionColor: ThemeColor
-  actionTextColor: ThemeColor
   onBeginEdit: (id: string) => void
   onEndEdit: () => void
   onNavigateSelected: () => void
@@ -50,7 +48,6 @@ export function MapTargetSheetHost({
   bottom,
   editingMapPointId,
   actionColor,
-  actionTextColor,
   onBeginEdit,
   onEndEdit,
   onNavigateSelected,
@@ -77,16 +74,6 @@ export function MapTargetSheetHost({
   onFocusTarget,
   requireAccount,
 }: MapTargetSheetHostProps) {
-  const accents = useResolvedAccentColors()
-  const confirmSurface = useColoredAction(actionColor)
-  const cancelSurface = useColoredAction(accents.red.light)
-  const actionColors = {
-    color: actionColor,
-    textColor: actionColor,
-    borderColor: actionColor,
-    bgColor: confirmSurface,
-  }
-
   if (selectedTarget) {
     const isMapPoint = selectedTarget.type === 'mapPoint'
     const editing = isMapPoint && editingMapPointId === selectedTarget.id
@@ -100,14 +87,12 @@ export function MapTargetSheetHost({
         bottom={bottom}
         mode={editing ? 'edit' : 'select'}
         action={{
-          ...actionColors,
           label: 'Navigate',
           accessibilityLabel: 'Navigate to target',
-          Icon: NavigationArrowIcon,
+          icon: NavigationArrowIcon,
+          accent: actionColor,
           onPress: onNavigateSelected,
         }}
-        targetColor={actionColor}
-        targetTextColor={actionTextColor}
         onAddFeature={onAddFeature}
         onSavePlace={() => onSavePlace(selectedTarget)}
         onEditPlace={
@@ -154,52 +139,39 @@ export function MapTargetSheetHost({
         remainingDistanceMeters={navigationRemainingDistanceMeters}
         durationSeconds={navigationRemainingDurationSeconds ?? 0}
         targetColor={actionColor}
-        targetTextColor={actionTextColor}
-        accentColor={accents.purple.light}
-        cancelColor={accents.red.light}
-        cancelBackgroundColor={cancelSurface}
         onOpen={onEditActiveNavigation}
         onCancel={onCancelNavigation}
       />
     )
   }
 
-  const cancelAction = {
-    color: accents.red.light,
-    textColor: accents.red.light,
-    borderColor: accents.red.light,
-    bgColor: cancelSurface,
-    label: 'Cancel',
-    accessibilityLabel: 'Cancel navigation',
-    Icon: XIcon,
-    onPress: onCancelNavigation,
-  }
   const failureNotice = navigationStatus ? NAVIGATION_FAILURE_NOTICES[navigationStatus] : null
-  const confirmAction = {
-    ...actionColors,
-    label: 'Ride it',
-    accessibilityLabel: 'Accept path and return to ride view',
-    Icon: CheckIcon,
-    onPress: onConfirmNavigation,
-  }
-  const recomputeAction = {
-    ...NAVIGATION_ACTION_COLORS.recompute,
-    label: failureNotice ? 'Retry' : 'Recompute',
-    accessibilityLabel: failureNotice ? 'Retry path to target' : 'Recompute path from here',
-    Icon: ArrowClockwiseIcon,
-    onPress: onRecomputeNavigation,
-  }
-
   return (
     <MapTargetSheet
       key={activeTarget.id}
       target={activeTarget}
       bottom={bottom}
       mode="navigation"
-      action={confirmAction}
-      sideActions={[recomputeAction, cancelAction]}
-      targetColor={actionColor}
-      targetTextColor={actionTextColor}
+      action={{
+        label: 'Ride it',
+        accessibilityLabel: 'Accept path and return to ride view',
+        icon: CheckIcon,
+        accent: actionColor,
+        onPress: onConfirmNavigation,
+      }}
+      sideActions={[
+        {
+          accessibilityLabel: failureNotice ? 'Retry path to target' : 'Recompute path from here',
+          icon: ArrowClockwiseIcon,
+          onPress: onRecomputeNavigation,
+        },
+        {
+          accessibilityLabel: 'Cancel navigation',
+          icon: XIcon,
+          accent: theme.palette.red.light,
+          onPress: onCancelNavigation,
+        },
+      ]}
       notice={failureNotice}
       path={navigationPath}
       computing={navigationComputing}
@@ -216,15 +188,6 @@ export function MapTargetSheetHost({
     />
   )
 }
-
-const NAVIGATION_ACTION_COLORS = {
-  recompute: {
-    color: theme.control.textMuted,
-    textColor: theme.control.textMuted,
-    borderColor: theme.control.border,
-    bgColor: theme.alpha(theme.control.background, 0.85),
-  },
-} as const
 
 const NAVIGATION_FAILURE_NOTICES: Record<NavigationStatus, string | null> = {
   ready: null,

@@ -1,7 +1,8 @@
 import type { RefObject } from 'react'
-import { Pressable, StyleSheet, View } from 'react-native'
+import { StyleSheet, View } from 'react-native'
 import type { SharedValue } from 'react-native-reanimated'
 
+import { Touchable } from '@/components/base/Touchable'
 import { MapOrientationSelector } from '@/modules/map/components/MapOrientationSelector'
 import { MapStyleSwitch } from '@/modules/map/components/MapStyleSwitch'
 import type { MapOrientationMode, MapStyleKey } from '@/modules/map/constants/mapStyles'
@@ -40,8 +41,8 @@ export function MapControls({
   return (
     <View pointerEvents="box-none" style={styles.mapControlsLayer}>
       {selectorOpen ? (
-        <Pressable
-          accessibilityRole="button"
+        <Touchable
+          feedback="none"
           accessibilityLabel="Close map selector"
           style={styles.mapSelectorDismissLayer}
           onPress={() => setMapSelector(null)}

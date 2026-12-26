@@ -1,7 +1,7 @@
 import { presentQuantity } from '@/helpers/units'
 import { useUserPreferences } from '@/hooks/useUserPreferences'
 import { useState } from 'react'
-import { StyleSheet, TouchableOpacity, View } from 'react-native'
+import { StyleSheet, View } from 'react-native'
 import {
   ChatTextIcon,
   PlusIcon,
@@ -13,11 +13,14 @@ import {
 } from 'phosphor-react-native'
 
 import { Button } from '@/components/base/Button'
+import { IconButton } from '@/components/base/IconButton'
+import { IconTile } from '@/components/base/IconTile'
+import { InlineError } from '@/components/base/InlineError'
 import { Text } from '@/components/base/Text'
+import { Touchable } from '@/components/base/Touchable'
 import { ConfirmModal } from '@/components/modals/ConfirmModal'
 import { useOverlay } from '@/components/overlays/useOverlay'
 import { theme } from '@/constants/theme'
-import { useResolvedNeutralColors } from '@/hooks/useTheme'
 import type { DerivedBatteryConfig } from '@/modules/battery/lib/types'
 import { AlertFormSheet } from '@/modules/alerts/components/AlertFormSheet'
 import type { DraftAlertRule } from '@/modules/alerts/lib/customAlertRules'
@@ -81,12 +84,12 @@ export function AlertRuleList({
       ))}
 
       {rules.length === 0 && !metric ? (
-        <Text style={styles.emptyHintText}>
+        <Text variant="hint" tone="muted">
           No alerts yet. Get notified when this crosses a threshold
         </Text>
       ) : null}
 
-      {error ? <Text style={styles.errorText}>{error}</Text> : null}
+      <InlineError message={error} />
 
       <View style={styles.addButtonRow}>
         <Button
@@ -140,7 +143,6 @@ function AlertRuleRow({
   onToggle: () => void
   onDelete: () => void
 }) {
-  const neutral = useResolvedNeutralColors()
   const preferences = useUserPreferences()
   const metric = telemetryByControlId[rule.controlId]
   const format = (value: number) =>
@@ -161,62 +163,43 @@ function AlertRuleRow({
     .join(' · ')
 
   return (
-    <TouchableOpacity style={styles.ruleRow} onPress={onEdit} activeOpacity={0.7}>
-      <View style={[styles.ruleTypeIcon, { backgroundColor: neutral.surface }]}>
-        <TypeIcon
-          size={18}
-          color={rule.enabled ? theme.palette.orange.color : theme.neutral.textDim}
-          weight="duotone"
-        />
-      </View>
-
+    <Touchable style={styles.ruleRow} onPress={onEdit}>
+      <IconTile
+        icon={TypeIcon}
+        color={rule.enabled ? theme.palette.orange.color : theme.neutral.textDim}
+      />
       <View style={styles.ruleContent}>
-        <Text style={[styles.ruleThreshold, !rule.enabled && styles.ruleTextDisabled]}>
+        <Text variant="body" tone={rule.enabled ? 'primary' : 'dim'}>
           {isGeiger
             ? `${format(rule.threshold)} – ${format(rule.thresholdMax!)}`
             : format(rule.threshold)}
         </Text>
         {spokenText != null && (
-          <Text
-            style={[styles.ruleTtsTemplate, !rule.enabled && styles.ruleTextDisabled]}
-            numberOfLines={1}
-          >
+          <Text variant="hint" tone={rule.enabled ? 'muted' : 'dim'} numberOfLines={1}>
             {spokenText}
           </Text>
         )}
         {detail ? (
-          <Text style={[styles.ruleDetail, !rule.enabled && styles.ruleTextDisabled]}>
+          <Text variant="caption" tone="dim">
             {detail}
           </Text>
         ) : null}
       </View>
-
-      <TouchableOpacity
-        onPress={(e) => {
-          e.stopPropagation()
-          onToggle()
-        }}
-        hitSlop={8}
-        style={styles.ruleAction}
-      >
-        {rule.enabled ? (
-          <SpeakerHighIcon size={16} color={theme.palette.orange.color} />
-        ) : (
-          <SpeakerSlashIcon size={16} color={theme.neutral.textDim} />
-        )}
-      </TouchableOpacity>
-
-      <TouchableOpacity
-        onPress={(e) => {
-          e.stopPropagation()
-          onDelete()
-        }}
-        hitSlop={8}
-        style={styles.ruleAction}
-      >
-        <TrashIcon size={15} color={theme.status.error.color} />
-      </TouchableOpacity>
-    </TouchableOpacity>
+      <IconButton
+        icon={rule.enabled ? SpeakerHighIcon : SpeakerSlashIcon}
+        variant="ghost"
+        iconColor={rule.enabled ? theme.palette.orange.color : theme.neutral.textDim}
+        accessibilityLabel={rule.enabled ? 'Mute alert' : 'Unmute alert'}
+        onPress={onToggle}
+      />
+      <IconButton
+        icon={TrashIcon}
+        variant="ghost"
+        iconColor={theme.status.error.color}
+        accessibilityLabel="Delete alert"
+        onPress={onDelete}
+      />
+    </Touchable>
   )
 }
 
@@ -232,51 +215,12 @@ const styles = StyleSheet.create({
     gap: 10,
     paddingVertical: 6,
   },
-  ruleTypeIcon: {
-    width: 32,
-    height: 32,
-    borderRadius: 8,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   ruleContent: {
     flex: 1,
-  },
-  ruleThreshold: {
-    color: theme.neutral.textPrimary,
-    fontSize: 14,
-    fontWeight: '500',
-  },
-  ruleTtsTemplate: {
-    color: theme.neutral.textMuted,
-    fontSize: 12,
-    fontWeight: '500',
-    marginTop: 1,
-  },
-  ruleDetail: {
-    color: theme.neutral.textDim,
-    fontSize: 11,
-    fontWeight: '500',
-    marginTop: 1,
-  },
-  ruleTextDisabled: {
-    color: theme.neutral.textDim,
-  },
-  ruleAction: {
-    padding: 6,
+    gap: 1,
   },
   addButtonRow: {
     alignItems: 'center',
     marginTop: 2,
-  },
-  emptyHintText: {
-    color: theme.neutral.textMuted,
-    fontSize: 12,
-    fontWeight: '500',
-  },
-  errorText: {
-    color: theme.status.error.color,
-    fontSize: 12,
-    fontWeight: '500',
   },
 })

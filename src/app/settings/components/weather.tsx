@@ -14,7 +14,6 @@ import { IconHero } from '@/components/settings/IconHero'
 import { ShowcaseCard } from '@/components/dev/ShowcaseCard'
 import { ChipRow, ToggleRow } from '@/components/dev/ShowcaseControls'
 import { weatherIconColor } from '@/modules/weather/lib/weather'
-import { theme } from '@/constants/theme'
 import { SHOWCASE_ICONS } from '@/screens/showcase/showcaseIcons'
 
 const ICONS: WeatherIconSlug[] = [
@@ -129,8 +128,12 @@ export default function WeatherPage() {
         <View style={styles.iconPreview}>
           <WeatherIcon icon={icon} size={48} color={iconColor} weight="duotone" />
           <View>
-            <Text style={styles.metaPrimary}>{icon}</Text>
-            <Text style={styles.metaSecondary}>{LABELS[icon]}</Text>
+            <Text variant="hint" tone="secondary" weight="600">
+              {icon}
+            </Text>
+            <Text variant="caption" tone="dim">
+              {LABELS[icon]}
+            </Text>
           </View>
         </View>
       </ShowcaseCard>
@@ -203,8 +206,6 @@ export default function WeatherPage() {
 
 const styles = StyleSheet.create({
   iconPreview: { flexDirection: 'row', gap: 16, alignItems: 'center', paddingVertical: 8 },
-  metaPrimary: { color: theme.neutral.textSecondary, fontSize: 12, fontWeight: '600' },
-  metaSecondary: { color: theme.neutral.textDim, fontSize: 11 },
   statPreview: { flexDirection: 'row', gap: 24, alignItems: 'center', paddingVertical: 8 },
   pillPreview: { alignItems: 'flex-start', paddingVertical: 8 },
   stripPreview: { marginHorizontal: -14, paddingVertical: 8 },

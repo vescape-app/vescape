@@ -1,11 +1,11 @@
 import { useCallback, useState } from 'react'
 import { router } from 'expo-router'
-import { StyleSheet, View } from 'react-native'
+import { View } from 'react-native'
 import type { Favorite, HistoryGpsSample, HistoryMarker } from 'vescape-core'
 
-import { Text } from '@/components/base/Text'
+import { InlineError } from '@/components/base/InlineError'
 import { ConfirmModal } from '@/components/modals/ConfirmModal'
-import { theme } from '@/constants/theme'
+import { createThemedStyles } from '@/hooks/createThemedStyles'
 import { HistoryEmptyState } from '@/modules/history/components/HistoryEmptyState'
 import { HistorySessionSheet } from '@/modules/history/components/HistorySessionSheet'
 import { MediaHistoryViewer } from '@/modules/history/components/MediaHistoryViewer'
@@ -95,6 +95,7 @@ export function HistoryOverlay({
   panelHeight,
   onPanelHeightChange,
 }: HistoryOverlayProps) {
+  const styles = useStyles()
   const [removeConfirmVisible, setRemoveConfirmVisible] = useState(false)
   const [listTab, setListTab] = useState<HistoryTab | null>(null)
   const listFavoriteMode = (listTab ?? history.historyTab) === 'favorites'
@@ -187,9 +188,7 @@ export function HistoryOverlay({
 
       {visible && (history.historyError ?? history.favoritesError) ? (
         <View style={[styles.historyError, { bottom: aboveStripBottom }]}>
-          <Text style={styles.historyErrorText} selectable>
-            {history.historyError ?? history.favoritesError}
-          </Text>
+          <InlineError message={history.historyError ?? history.favoritesError} selectable />
         </View>
       ) : null}
 
@@ -222,7 +221,7 @@ export function HistoryOverlay({
   )
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((t) => ({
   historyError: {
     position: 'absolute',
     left: 12,
@@ -230,13 +229,6 @@ const styles = StyleSheet.create({
     zIndex: 25,
     borderRadius: 10,
     padding: 10,
-    backgroundColor: theme.status.error.bg,
-    borderWidth: 1,
-    borderColor: theme.status.error.bg,
+    backgroundColor: t.status.error.bg,
   },
-  historyErrorText: {
-    color: theme.status.error.text,
-    fontSize: 12,
-    fontWeight: '700',
-  },
-})
+}))

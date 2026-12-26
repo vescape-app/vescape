@@ -118,22 +118,28 @@ export function LiveMetricCard({ lines, windowMs, peaks, onPress, testID }: Live
           <View style={styles.titleRow}>
             {lines.map((line, index) => (
               <View key={line.metric.label} style={styles.titleSegment}>
-                <Text style={styles.title} numberOfLines={1}>
+                <Text variant="micro" tone="muted" style={styles.title} numberOfLines={1}>
                   {lineTitle(line)}
                 </Text>
                 {extremes[index] == null ? null : (
-                  <Text style={styles.peakLabel} numberOfLines={1}>
+                  <Text
+                    variant="micro"
+                    weight="400"
+                    tone="dim"
+                    style={styles.peakLabel}
+                    numberOfLines={1}
+                  >
                     {peaks === 'range' ? (
                       <>
                         min{' '}
-                        <Text style={[styles.peak, { color: line.metric.color }]}>
+                        <Text variant="detail" weight="600" style={{ color: line.metric.color }}>
                           {extremes[index].min}
                         </Text>
                         {'  '}
                       </>
                     ) : null}
                     max{' '}
-                    <Text style={[styles.peak, { color: line.metric.color }]}>
+                    <Text variant="detail" weight="600" style={{ color: line.metric.color }}>
                       {extremes[index].max}
                     </Text>
                   </Text>
@@ -252,20 +258,11 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   peakLabel: {
-    color: theme.neutral.textDim,
-    fontSize: 10,
     fontFamily: 'monospace',
-  },
-  peak: {
-    fontSize: 13,
-    fontWeight: '600',
   },
   title: {
     flexShrink: 1,
-    color: theme.neutral.textMuted,
-    fontSize: 10,
     fontFamily: 'monospace',
-    fontWeight: '600',
     textTransform: 'uppercase',
   },
   line: {

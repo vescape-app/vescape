@@ -264,7 +264,9 @@ export function TuneProfileMetadataModalShowcase() {
         style={[styles.profilePreview, { borderColor: color.border, backgroundColor: color.bg }]}
       >
         <TuneProfileIcon icon={value.icon} size={20} color={color.color} />
-        <Text style={[styles.profilePreviewText, { color: color.color }]}>{value.name}</Text>
+        <Text variant="detail" weight="800" style={{ color: color.color }}>
+          {value.name}
+        </Text>
       </View>
       <TuneProfileMetadataModal
         visible={open}
@@ -300,10 +302,6 @@ const styles = StyleSheet.create({
     borderRadius: 19,
     borderWidth: 1,
     paddingHorizontal: 14,
-  },
-  profilePreviewText: {
-    fontSize: 13,
-    fontWeight: '800',
   },
 })
 

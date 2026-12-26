@@ -12,6 +12,7 @@ import {
   useResolvedNeutralColors,
   useThemeStore,
 } from '@/hooks/useTheme'
+import { createThemedStyles } from '@/hooks/createThemedStyles'
 
 interface ExpandableCircleMenuOption<Key extends string> {
   key: Key
@@ -84,6 +85,7 @@ export function ExpandableCircleMenu<Key extends string>({
   onToggle,
   onSelect,
 }: ExpandableCircleMenuProps<Key>) {
+  const styles = useStyles()
   const resolvedActiveColor = useAccentColor(activeColor, 'text', 'control')
   const resolvedActiveBorder = useAccentColor(activeColor, 'icon', 'control')
   const coloredBackground = useColoredAction(activeColor)
@@ -234,6 +236,7 @@ function CircleMenuOptionButton({
   metrics,
   onPress,
 }: CircleMenuOptionButtonProps) {
+  const styles = useStyles()
   const style = useAnimatedStyle(
     () => ({
       width: withTiming(getOptionWidth(metrics, expanded, selected), ANIMATION),
@@ -356,12 +359,12 @@ function getOptionBorder(
   return expanded && selected ? activeBorder : inactiveBorder
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((t) => ({
   container: {
     overflow: 'hidden',
-    backgroundColor: theme.control.background,
+    backgroundColor: t.control.background,
     borderWidth: 1,
-    borderColor: theme.control.border,
+    borderColor: t.control.border,
   },
   options: {
     position: 'absolute',
@@ -404,4 +407,4 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     fontFamily: theme.font('600'),
   },
-})
+}))

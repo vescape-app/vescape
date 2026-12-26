@@ -3,7 +3,6 @@ import { StyleSheet, View } from 'react-native'
 
 import { Button } from '@/components/base/Button'
 import { IconButton } from '@/components/base/IconButton'
-import { theme } from '@/constants/theme'
 
 export function MapPointMediaActions({
   loading,
@@ -31,14 +30,12 @@ export function MapPointMediaActions({
         loading={loading}
         onPress={onCapturePhoto}
         accessibilityLabel="Take photo"
-        style={styles.iconButton}
       />
       <IconButton
         icon={VideoCameraIcon}
         loading={loading}
         onPress={onCaptureVideo}
         accessibilityLabel="Record video"
-        style={styles.iconButton}
       />
     </View>
   )
@@ -53,12 +50,5 @@ const styles = StyleSheet.create({
   addButton: {
     flex: 1,
     minWidth: 0,
-  },
-  iconButton: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: theme.neutral.surface,
-    borderColor: theme.neutral.border,
   },
 })

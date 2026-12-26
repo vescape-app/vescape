@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { Pressable, StyleSheet, View } from 'react-native'
+import { View } from 'react-native'
 import {
   ArrowsClockwiseIcon,
   BatteryChargingIcon,
@@ -11,18 +11,21 @@ import {
   TrashIcon,
   WarningDiamondIcon,
   WrenchIcon,
+  type Icon,
 } from 'phosphor-react-native'
 import type { BoardLink } from 'vescape-core'
 
 import { Button } from '@/components/base/Button'
+import { Card } from '@/components/base/Card'
 import { InlineError } from '@/components/base/InlineError'
 import { Text } from '@/components/base/Text'
+import { Touchable } from '@/components/base/Touchable'
 import { IconHero } from '@/components/settings/IconHero'
 import { SettingsCard } from '@/components/settings/SettingsCard'
 import { SettingsRow } from '@/components/settings/SettingsRow'
 import { SettingsSectionTitle } from '@/components/settings/SettingsSectionTitle'
 import { interaction, theme } from '@/constants/theme'
-import { useResolvedNeutralColors } from '@/hooks/useTheme'
+import { createThemedStyles } from '@/hooks/createThemedStyles'
 import type { BoardAlertRowSummary } from '@/modules/alerts/hooks/useBoardAlertsEditor'
 import type { AlertPresetMetric } from '@/modules/alerts/lib/alertPresets'
 import { AnimatedBoardPreview } from '@/modules/board/components/add-board-wizard/AnimatedBoardPreview'
@@ -95,21 +98,18 @@ export function EditBoardSettings({
   onUnlink,
   onRemove,
 }: EditBoardSettingsProps) {
-  const neutral = useResolvedNeutralColors()
+  const styles = useStyles()
   const batteryHint = batterySummary.hint
     ? `${batterySummary.value} · ${batterySummary.hint}`
     : batterySummary.value
-  const hasActiveWarnings = warningCounts.active > 0
-  const hasFaults = faultCount > 0
 
   return (
     <>
       <IconHero
         media={
-          <Pressable
+          <Touchable
             style={styles.modelPreview}
             onPress={onOpenAppearance}
-            accessibilityRole="button"
             accessibilityLabel="Edit board appearance"
             testID="edit-board-appearance-button"
           >
@@ -121,7 +121,7 @@ export function EditBoardSettings({
             <View style={styles.editBadge}>
               <PencilSimpleIcon size={18} color={theme.neutral.textPrimary} weight="duotone" />
             </View>
-          </Pressable>
+          </Touchable>
         }
       >
         <BoardNameField
@@ -138,79 +138,33 @@ export function EditBoardSettings({
         ) : null}
       </IconHero>
 
-      <View
-        style={[
-          styles.healthStrip,
-          { backgroundColor: neutral.surfaceDeep, borderColor: neutral.border },
-        ]}
-      >
-        <View style={styles.healthCell}>
-          <Pressable
-            style={({ pressed }) => [
-              styles.healthButton,
-              pressed && { backgroundColor: neutral.surface },
-            ]}
-            android_ripple={interaction.ripple}
-            onPress={onOpenWarnings}
-            testID="edit-board-warnings-row"
-          >
-            <EngineIcon
-              size={18}
-              color={hasActiveWarnings ? theme.status.caution.color : theme.neutral.textMuted}
-              weight="duotone"
-            />
-            <Text style={styles.healthLabel}>Warnings</Text>
-            <Text style={styles.healthValue} numberOfLines={1}>
-              {formatWarningCounts(warningCounts)}
-            </Text>
-          </Pressable>
-        </View>
-        <View style={[styles.healthDivider, { backgroundColor: neutral.border }]} />
-        <View style={styles.healthCell}>
-          <Pressable
-            style={({ pressed }) => [
-              styles.healthButton,
-              pressed && { backgroundColor: neutral.surface },
-            ]}
-            android_ripple={interaction.ripple}
-            onPress={onOpenFaults}
-            testID="edit-board-faults-row"
-          >
-            <WarningDiamondIcon
-              size={18}
-              color={hasFaults ? theme.status.caution.color : theme.neutral.textMuted}
-              weight="duotone"
-            />
-            <Text style={styles.healthLabel}>VESC faults</Text>
-            <Text style={styles.healthValue} numberOfLines={1}>
-              {faultCount > 0 ? `${faultCount} recorded` : 'None recorded'}
-            </Text>
-          </Pressable>
-        </View>
-        <View style={[styles.healthDivider, { backgroundColor: neutral.border }]} />
-        <View style={styles.healthCell}>
-          <Pressable
-            style={({ pressed }) => [
-              styles.healthButton,
-              pressed && { backgroundColor: neutral.surface },
-            ]}
-            android_ripple={interaction.ripple}
-            onPress={onOpenConfig}
-            testID="board-config-button"
-          >
-            <WrenchIcon size={18} color={theme.neutral.textMuted} weight="duotone" />
-            <Text style={styles.healthLabel}>Board config</Text>
-            <Text style={styles.healthValue} numberOfLines={1}>
-              {(link?.refloatVersion && formatRefloatVersion(link.refloatVersion)) ??
-                (link?.refloatBaseVersion
-                  ? `Refloat ${link.refloatBaseVersion}`
-                  : link
-                    ? 'Read & edit'
-                    : 'Not linked')}
-            </Text>
-          </Pressable>
-        </View>
-      </View>
+      <Card style={styles.healthStrip}>
+        <HealthCell
+          icon={EngineIcon}
+          label="Warnings"
+          value={formatWarningCounts(warningCounts)}
+          alarmed={warningCounts.active > 0}
+          onPress={onOpenWarnings}
+          testID="edit-board-warnings-row"
+        />
+        <View style={styles.healthDivider} />
+        <HealthCell
+          icon={WarningDiamondIcon}
+          label="VESC faults"
+          value={faultCount > 0 ? `${faultCount} recorded` : 'None recorded'}
+          alarmed={faultCount > 0}
+          onPress={onOpenFaults}
+          testID="edit-board-faults-row"
+        />
+        <View style={styles.healthDivider} />
+        <HealthCell
+          icon={WrenchIcon}
+          label="Board config"
+          value={configSummary(link)}
+          onPress={onOpenConfig}
+          testID="board-config-button"
+        />
+      </Card>
 
       <SettingsSectionTitle>Setup</SettingsSectionTitle>
       <SettingsCard>
@@ -287,15 +241,63 @@ export function EditBoardSettings({
         ))}
       </SettingsCard>
 
-      <Pressable
-        style={({ pressed }) => [styles.removeSection, pressed && styles.removeSectionPressed]}
-        android_ripple={interaction.ripple}
+      <Button
+        label="Remove board"
+        variant="link"
+        size="lg"
+        accent={theme.status.error.color}
+        icon={TrashIcon}
         onPress={onRemove}
-      >
-        <TrashIcon size={14} color={theme.status.error.text} weight="bold" />
-        <Text style={styles.removeLabel}>Remove board</Text>
-      </Pressable>
+        style={styles.remove}
+      />
     </>
+  )
+}
+
+function HealthCell({
+  icon: CellIcon,
+  label,
+  value,
+  alarmed = false,
+  onPress,
+  testID,
+}: {
+  icon: Icon
+  label: string
+  value: string
+  alarmed?: boolean
+  onPress: () => void
+  testID: string
+}) {
+  const styles = useStyles()
+  return (
+    <Touchable
+      feedback="row"
+      android_ripple={interaction.ripple}
+      style={styles.healthCell}
+      onPress={onPress}
+      testID={testID}
+    >
+      <CellIcon
+        size={18}
+        color={alarmed ? theme.status.caution.color : theme.neutral.textMuted}
+        weight="duotone"
+      />
+      <Text variant="detail" weight="600">
+        {label}
+      </Text>
+      <Text variant="caption" tone="muted" numberOfLines={1}>
+        {value}
+      </Text>
+    </Touchable>
+  )
+}
+
+function configSummary(link: BoardLink | null): string {
+  if (!link) return 'Not linked'
+  return (
+    (link.refloatVersion && formatRefloatVersion(link.refloatVersion)) ??
+    (link.refloatBaseVersion ? `Refloat ${link.refloatBaseVersion}` : 'Read & edit')
   )
 }
 
@@ -306,7 +308,7 @@ function formatWarningCounts(counts: { active: number; dismissed: number }): str
   return parts.length > 0 ? parts.join(' · ') : 'None'
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((t) => ({
   modelPreview: {
     width: 260,
     height: 150,
@@ -325,14 +327,8 @@ const styles = StyleSheet.create({
   },
   healthStrip: {
     flexDirection: 'row',
-    borderRadius: 12,
-    borderWidth: 1,
-    overflow: 'hidden',
   },
   healthCell: {
-    flex: 1,
-  },
-  healthButton: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
@@ -342,17 +338,9 @@ const styles = StyleSheet.create({
   },
   healthDivider: {
     width: 1,
+    backgroundColor: t.neutral.border,
   },
-  healthLabel: {
-    color: theme.neutral.textPrimary,
-    fontSize: 13,
-    fontWeight: '600',
-  },
-  healthValue: {
-    color: theme.neutral.textMuted,
-    fontSize: 11,
-    fontWeight: '500',
-  },
+  remove: { marginTop: 8 },
   linkError: { paddingHorizontal: 14, paddingBottom: 12 },
   linkActions: {
     flexDirection: 'row',
@@ -364,21 +352,4 @@ const styles = StyleSheet.create({
   linkAction: {
     flex: 1,
   },
-  removeSection: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    paddingVertical: 14,
-    marginTop: 8,
-    borderRadius: 12,
-  },
-  removeSectionPressed: {
-    backgroundColor: interaction.pressedBg,
-  },
-  removeLabel: {
-    color: theme.status.error.text,
-    fontSize: 14,
-    fontWeight: '600',
-  },
-})
+}))

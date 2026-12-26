@@ -35,7 +35,7 @@ const surfaceComponentFiles = new Set([
 ])
 
 const directControlForegroundUses: Record<string, number> = {
-  'src/app/settings/components/theme.tsx': 4,
+  'src/app/settings/components/theme.tsx': 1,
   'src/components/controls/PillSelector.tsx': 2,
   'src/components/controls/RadioIndicator.tsx': 1,
   'src/components/controls/SegmentedToggle.tsx': 2,
@@ -45,17 +45,15 @@ const directControlForegroundUses: Record<string, number> = {
   'src/components/forms/DropdownOptionList.tsx': 1,
   'src/components/forms/Input.tsx': 2,
   'src/components/forms/SearchInput.tsx': 2,
-  'src/modules/board/components/BoardAppearanceEditorSheet.tsx': 2,
   'src/modules/board/components/BoardConfigFieldEditor.tsx': 4,
   'src/modules/board/components/BoardPill.tsx': 1,
   'src/modules/board/components/BrandPills.tsx': 1,
   'src/modules/board/components/FloatingBar.tsx': 3,
   'src/modules/diagnostics/DiagnosticErrorBoundary.tsx': 1,
   'src/modules/history/components/HistoryMetricTabs.tsx': 2,
-  'src/modules/map-points/components/MapTargetSheetHost.tsx': 2,
   'src/modules/profile/components/CountryPicker.tsx': 3,
   'src/modules/ride-together/components/BroadcastGlyph.tsx': 1,
-  'src/screens/main/history/HistoryStatsBar.tsx': 2,
+  'src/screens/main/history/HistoryStatsBar.tsx': 1,
   'src/screens/main/overlays/ActiveNavigationTopBar.tsx': 2,
   'src/screens/showcase/controls/ButtonShowcases.tsx': 2,
 }

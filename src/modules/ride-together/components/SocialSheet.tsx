@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import { StyleSheet, View } from 'react-native'
+import { View } from 'react-native'
 import { useRouter } from 'expo-router'
 import { CaretRightIcon, WarningIcon } from 'phosphor-react-native'
 import type { PublicRideStatus } from 'vescape-core'
@@ -16,7 +16,7 @@ import {
   publicRidePresetEnds,
   publicRideTimeLeft,
 } from '@/modules/ride-together/lib/publicRide'
-import { theme } from '@/constants/theme'
+import { createThemedStyles } from '@/hooks/createThemedStyles'
 import { PublicRideManualAction } from '@/modules/ride-together/components/PublicRideManualAction'
 import { PublicRideSelector } from '@/modules/ride-together/components/PublicRideSelector'
 import { AccountPill } from '@/modules/profile/components/AccountPill'
@@ -26,6 +26,7 @@ import { routes } from '@/navigation/routes'
 import { SocialRiderPanel, type SocialRiderPanelProps } from './SocialRiderPanel'
 
 export function SocialSheet(props: SocialRiderPanelProps) {
+  const styles = useStyles()
   return (
     <View testID="social-sheet" style={styles.list}>
       <PublicRideWidget onNavigate={props.onNavigate} />
@@ -43,6 +44,7 @@ const ENDED: Record<NonNullable<PublicRideStatus['reason']>, string> = {
 }
 
 function PublicRideWidget({ onNavigate }: { onNavigate?: () => void }) {
+  const styles = useStyles()
   useRenderRateWarning('PublicRideWidget')
   const router = useRouter()
   const connection = useRideTogetherStore((s) => s.connection)
@@ -149,16 +151,16 @@ function PublicRideWidget({ onNavigate }: { onNavigate?: () => void }) {
   )
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((t) => ({
   card: {
     gap: 10,
     padding: 14,
     borderRadius: 16,
-    backgroundColor: theme.neutral.surfaceDeep,
+    backgroundColor: t.neutral.surfaceDeep,
   },
   publicRide: { gap: 10 },
   blockedAction: { alignSelf: 'flex-end' },
   list: {
     gap: 12,
   },
-})
+}))

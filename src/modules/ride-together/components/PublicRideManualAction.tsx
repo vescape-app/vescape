@@ -34,7 +34,9 @@ export function PublicRideManualAction({
   return (
     <View style={styles.actions}>
       {!sharing ? (
-        <Text style={styles.waiting}>Sharing starts when your board connects.</Text>
+        <Text tone="warning" style={styles.waiting}>
+          Sharing starts when your board connects.
+        </Text>
       ) : null}
       <Button
         label={sharing ? 'Wait for my board' : 'Share my location without a board'}
@@ -49,5 +51,5 @@ export function PublicRideManualAction({
 
 const styles = StyleSheet.create({
   actions: { alignItems: 'center', gap: 10 },
-  waiting: { color: theme.status.warning.color, textAlign: 'center' },
+  waiting: { textAlign: 'center' },
 })

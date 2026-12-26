@@ -1,9 +1,10 @@
 import { LineLayer, ShapeSource } from '@rnmapbox/maps'
 import { EyeIcon, EyeSlashIcon } from 'phosphor-react-native'
-import { Pressable, StyleSheet, View } from 'react-native'
+import { StyleSheet, View } from 'react-native'
 
 import { Text } from '@/components/base/Text'
-import { interaction, theme } from '@/constants/theme'
+import { Touchable } from '@/components/base/Touchable'
+import { theme } from '@/constants/theme'
 import { useResolvedAccentColors } from '@/hooks/useTheme'
 import { riderMapColor } from '@/modules/ride-together/lib/riderColor'
 import { useRodeWithStore } from '@/modules/ride-together/store/rodeWithStore'
@@ -64,17 +65,19 @@ export function RodeWithRow() {
   if (riders.length === 0) return null
   const ToggleIcon = hidden ? EyeSlashIcon : EyeIcon
   return (
-    <Pressable
+    <Touchable
       testID="history-rode-with"
       accessibilityRole="switch"
-      accessibilityState={{ checked: !hidden }}
+      checked={!hidden}
       accessibilityLabel={hidden ? 'Show riders on the map' : 'Hide riders on the map'}
       onPress={toggleHidden}
-      android_ripple={interaction.ripple}
+      feedback="control"
       style={styles.row}
     >
       <ToggleIcon size={14} color={theme.neutral.textPrimary} weight="bold" />
-      <Text style={styles.label}>Rode with</Text>
+      <Text variant="micro" tone="muted" weight="700" style={styles.label}>
+        Rode with
+      </Text>
       <View style={styles.riders}>
         {riders.map((rider) => (
           <View key={rider.accountId} style={styles.rider}>
@@ -86,13 +89,13 @@ export function RodeWithRow() {
                 },
               ]}
             />
-            <Text style={styles.nick} numberOfLines={1}>
+            <Text variant="hint" weight="700" numberOfLines={1}>
               {rider.nick}
             </Text>
           </View>
         ))}
       </View>
-    </Pressable>
+    </Touchable>
   )
 }
 
@@ -104,12 +107,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 4,
   },
-  label: {
-    color: theme.neutral.textMuted,
-    fontSize: 8,
-    fontWeight: '700',
-    textTransform: 'uppercase',
-  },
+  label: { textTransform: 'uppercase' },
   riders: {
     flex: 1,
     flexDirection: 'row',
@@ -127,10 +125,5 @@ const styles = StyleSheet.create({
     width: 8,
     height: 8,
     borderRadius: 4,
-  },
-  nick: {
-    color: theme.neutral.textPrimary,
-    fontSize: 12,
-    fontWeight: '700',
   },
 })

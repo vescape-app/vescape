@@ -11,6 +11,14 @@ import {
 
 const REPEAT_INTERVAL_CHOICES = [5, 10, 30, 60] as const
 
+export function FieldLabel({ children }: { children: string }) {
+  return (
+    <Text variant="micro" tone="muted" style={styles.fieldLabel}>
+      {children}
+    </Text>
+  )
+}
+
 export function RepeatField({
   value,
   onChange,
@@ -20,7 +28,7 @@ export function RepeatField({
 }) {
   return (
     <View style={styles.dialField}>
-      <Text style={styles.fieldLabel}>REPEAT</Text>
+      <FieldLabel>REPEAT</FieldLabel>
       <PillChoiceRow
         options={[
           { value: null, label: 'Off' },
@@ -30,7 +38,7 @@ export function RepeatField({
         onChange={onChange}
         accent={theme.palette.green.color}
       />
-      <Text style={styles.fieldHint}>
+      <Text variant="caption" tone="muted">
         {value == null
           ? 'Announces once, then again only after it drops back down'
           : `Keeps announcing every ${value}s while past the threshold`}
@@ -48,7 +56,7 @@ export function SeverityField({
 }) {
   return (
     <View style={styles.dialField}>
-      <Text style={styles.fieldLabel}>SEVERITY</Text>
+      <FieldLabel>SEVERITY</FieldLabel>
       <PillChoiceRow
         options={ALERT_SEVERITIES.map((severity) => ({
           value: severity,
@@ -58,7 +66,9 @@ export function SeverityField({
         onChange={onChange}
         accent={theme.palette.green.color}
       />
-      <Text style={styles.fieldHint}>Plays the {value} sound, then speaks the message</Text>
+      <Text variant="caption" tone="muted">
+        Plays the {value} sound, then speaks the message
+      </Text>
     </View>
   )
 }
@@ -68,14 +78,6 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   fieldLabel: {
-    color: theme.neutral.textMuted,
-    fontSize: 10,
-    fontWeight: '600',
     letterSpacing: 0.5,
-  },
-  fieldHint: {
-    color: theme.neutral.textMuted,
-    fontSize: 11,
-    fontWeight: '500',
   },
 })
