@@ -4,25 +4,48 @@ import Foundation
 struct WatchMapSceneState {
   let navigation: WatchMapNavigation?
   var hasNavigation: Bool { navigation != nil }
+  let nearTarget: Bool
+  var drawRoute: Bool { hasNavigation && !nearTarget }
   let notice: WatchRouteNotice?
   let drawMap: Bool
   let drawStreetMap: Bool
+  let destinationPin: WatchMapPosition?
+  let destinationPinFailed: Bool
   let target: WatchMapTarget
   private let telemetryTrailEnabled: Bool
   private let telemetryGroupEnabled: Bool
   private let telemetryRouteEnabled: Bool
   private let mapGaugesAlpha: Double
 
-  init(frame: WatchFrame, routeId: UInt32?, routeStatus: WatchRouteStatus?, group: WatchRideTogether?, ambient: Bool, telemetryTrailEnabled: Bool, telemetryGroupEnabled: Bool, telemetryRouteEnabled: Bool, streetMapEnabled: Bool, mapGaugesPercent: Int) {
+  init(
+    frame: WatchFrame,
+    routeId: UInt32?,
+    routeStatus: WatchRouteStatus?,
+    group: WatchRideTogether?,
+    ambient: Bool,
+    telemetryTrailEnabled: Bool,
+    telemetryGroupEnabled: Bool,
+    telemetryRouteEnabled: Bool,
+    streetMapEnabled: Bool,
+    mapGaugesPercent: Int,
+    directionPoint: WatchDirectionPoint? = nil
+  ) {
     let hasNavigation = frame.navBearingDeg != nil && frame.navDistanceM != nil && routeStatus?.canDraw(receivedRouteId: routeId) != false
     if hasNavigation, let bearing = frame.navBearingDeg, let distance = frame.navDistanceM {
       navigation = WatchMapNavigation(bearingDeg: bearing, distanceM: distance)
     } else {
       navigation = nil
     }
+    nearTarget = directionPoint?.nearTarget == true
     notice = routeStatus?.notice(receivedRouteId: routeId, hasPosition: frame.navBearingDeg != nil && frame.navDistanceM != nil && frame.riderEastM != nil && frame.riderNorthM != nil)
     drawMap = !ambient
     drawStreetMap = drawMap && streetMapEnabled
+    destinationPin = if drawMap, frame.mapPosition != nil, let directionPoint {
+      WatchMapPosition(latitude: directionPoint.latitude, longitude: directionPoint.longitude)
+    } else {
+      nil
+    }
+    destinationPinFailed = routeStatus?.phase == .failed
     self.telemetryTrailEnabled = telemetryTrailEnabled
     self.telemetryGroupEnabled = telemetryGroupEnabled
     self.telemetryRouteEnabled = telemetryRouteEnabled

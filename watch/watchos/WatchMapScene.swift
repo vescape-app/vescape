@@ -9,6 +9,7 @@ struct WatchMapScene<Gauges: View, Readouts: View>: View {
   let awayFocus: Double
   let route: WatchRoute?
   let routeStatus: WatchRouteStatus?
+  var directionPoint: WatchDirectionPoint? = nil
   let rideTogether: WatchRideTogether?
   let navArrowEnabled: Bool
   let telemetryTrailEnabled: Bool
@@ -26,7 +27,8 @@ struct WatchMapScene<Gauges: View, Readouts: View>: View {
   private var scene: WatchMapSceneState {
     WatchMapSceneState(frame: frame, routeId: route?.routeId, routeStatus: routeStatus, group: rideTogether,
       ambient: ambient.active, telemetryTrailEnabled: telemetryTrailEnabled, telemetryGroupEnabled: telemetryGroupEnabled,
-      telemetryRouteEnabled: telemetryRouteEnabled, streetMapEnabled: streetMapEnabled, mapGaugesPercent: mapGaugesPercent)
+      telemetryRouteEnabled: telemetryRouteEnabled, streetMapEnabled: streetMapEnabled, mapGaugesPercent: mapGaugesPercent,
+      directionPoint: directionPoint)
   }
   private var navStackAlpha: Double { fadeOut(awayFocus) }
   private var tiltColor: Color { (muted || ambient.active) ? Palette.dimText : Palette.tilt }
@@ -38,7 +40,7 @@ struct WatchMapScene<Gauges: View, Readouts: View>: View {
           .opacity(navStackAlpha * scene.mapAlpha(navFocus: navFocus))
       }
 
-      if scene.hasNavigation, scene.drawMap {
+      if scene.drawRoute, scene.drawMap {
         NavRoute(
           route: route,
           frame: frame,
@@ -53,6 +55,16 @@ struct WatchMapScene<Gauges: View, Readouts: View>: View {
       if scene.drawMap {
         RiderTrail(points: frame.trail, mapView: mapView, mapMoving: mapMoving, color: muted ? Palette.dimText : Palette.trail)
           .opacity(navStackAlpha * scene.trailAlpha(navFocus: navFocus))
+      }
+
+      if let pin = scene.destinationPin {
+        DestinationPin(
+          target: pin,
+          mapView: mapView,
+          mapMoving: mapMoving,
+          color: muted ? Palette.dimText : (scene.destinationPinFailed ? Palette.warning : Palette.nav)
+        )
+        .opacity(navStackAlpha * scene.routeAlpha(navFocus: navFocus))
       }
 
       if let rideTogether, scene.drawMap {
