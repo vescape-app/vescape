@@ -1674,7 +1674,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
     }
 
     private fun triggerBoardConfigRead(session: BoardSession) {
-        if (!isCurrentBoardSession(session)) return
+        if (!isCurrentBoardSession(session) || powerOffCoordinator.isPending) return
         configController.consumeRead(
             PendingConfigRead(
                 onSuccess = { requestMotorConfig(session) },

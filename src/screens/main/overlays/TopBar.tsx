@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { AccessibilityInfo, StyleSheet, useWindowDimensions, View } from 'react-native'
+import { AccessibilityInfo, Platform, StyleSheet, useWindowDimensions, View } from 'react-native'
 import {
   ArrowFatLinesUpIcon,
   ArrowsClockwiseIcon,
@@ -100,7 +100,9 @@ export function TopBar({
 
   const handlePowerOffFeedback = useCallback((feedback: BoardPowerOffFeedback) => {
     setPowerOffFeedback(feedback)
-    AccessibilityInfo.announceForAccessibility(feedback.message)
+    if (Platform.OS === 'ios') {
+      AccessibilityInfo.announceForAccessibility(feedback.message)
+    }
     if (powerOffTimerRef.current) clearTimeout(powerOffTimerRef.current)
     powerOffTimerRef.current = setTimeout(() => {
       powerOffTimerRef.current = null

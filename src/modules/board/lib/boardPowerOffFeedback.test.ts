@@ -12,7 +12,7 @@ describe('boardPowerOffFeedback', () => {
 
   test('maps did-not-power-off and refusal outcomes to error messages', () => {
     expect(boardPowerOffFeedback('did-not-power-off')).toEqual({
-      message: 'Board did not power off',
+      message: 'Board did not power off. Restart before riding.',
       variant: 'error',
     })
     expect(boardPowerOffFeedback('not-idle').variant).toBe('error')

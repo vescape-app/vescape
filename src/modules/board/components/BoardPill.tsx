@@ -148,7 +148,7 @@ export const BoardPill = forwardRef<View, BoardPillProps>(function BoardPill(
   )
 })
 
-const POWER_OFF_HOLD_GRACE_MS = 180
+const POWER_OFF_HOLD_GRACE_MS = 300
 const POWER_OFF_HOLD_DURATION_MS = 1000
 const POWER_OFF_RING_DIM = 30
 

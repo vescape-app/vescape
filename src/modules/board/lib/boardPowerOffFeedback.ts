@@ -10,7 +10,7 @@ export function boardPowerOffFeedback(outcome: BoardPowerOffOutcome): BoardPower
     case 'powered-off':
       return { message: 'Board powered off', variant: 'success' }
     case 'did-not-power-off':
-      return { message: 'Board did not power off', variant: 'error' }
+      return { message: 'Board did not power off. Restart before riding.', variant: 'error' }
     case 'not-idle':
       return { message: 'Stop the board to power off', variant: 'error' }
     case 'not-trusted':

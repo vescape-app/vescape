@@ -1748,7 +1748,7 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `triggerBoardConfigRead`
   private func triggerBoardConfigRead(_ session: BoardSession) {
-    guard session === self.session, session.isActive else { return }
+    guard session === self.session, session.isActive, !powerOffCoordinator.isPending else { return }
     configController.consumeRead(
       onSuccess: { [weak self, weak session] _ in
         guard let self, let session else { return }

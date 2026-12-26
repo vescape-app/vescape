@@ -15,9 +15,16 @@ public enum BoardPowerOffOutcome: String, Equatable, Sendable {
 
 private let powerOffMinVescMajor = 6
 private let powerOffMinVescMinor = 5
-private let powerOffUboxMinVescMajor = 7
+private let powerOffV7MinVescMajor = 7
 public let powerOffMaxAbsErpm = 100
 public let powerOffConfirmTimeoutMs: Int64 = 10_000
+
+private let supportedUboxV605Prefixes: [String] = [
+  "uboxv2100",
+  "uboxsingle100",
+  "uboxsingle80",
+  "uboxsingle85200",
+]
 
 private let supportedHwExact: Set<String> = [
   "60",
@@ -105,7 +112,11 @@ public func supportsBoardPowerOff(_ vescFirmwareVersion: String?) -> Bool {
   let hwName = parts[1].trimmingCharacters(in: .whitespacesAndNewlines)
   guard !hwName.isEmpty else { return false }
   let normalized = normalizeHardwareName(hwName)
-  if normalized.hasPrefix("ubox") { return major >= powerOffUboxMinVescMajor }
+  if normalized.hasPrefix("ubox") {
+    return major >= powerOffV7MinVescMajor ||
+      supportedUboxV605Prefixes.contains { normalized.hasPrefix($0) }
+  }
+  if normalized.hasPrefix("maximp") { return major >= powerOffV7MinVescMajor }
   if normalized.hasPrefix("ennoid"), normalized.contains("mk8") { return true }
   if supportedHwExact.contains(normalized) { return true }
   return supportedHwPrefixes.contains { normalized.hasPrefix($0) }

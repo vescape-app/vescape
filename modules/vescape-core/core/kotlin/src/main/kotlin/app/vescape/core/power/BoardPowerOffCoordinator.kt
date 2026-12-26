@@ -27,11 +27,18 @@ enum class BoardPowerOffOutcome(val wireValue: String) {
 
 private const val POWER_OFF_MIN_VESC_MAJOR = 6
 private const val POWER_OFF_MIN_VESC_MINOR = 5
-private const val POWER_OFF_UBOX_MIN_VESC_MAJOR = 7
+private const val POWER_OFF_V7_MIN_VESC_MAJOR = 7
 const val POWER_OFF_MAX_ABS_ERPM = 100
 const val POWER_OFF_CONFIRM_TIMEOUT_MS = 10_000L
 
 private val FW_VERSION_REGEX = Regex("""^FW\s+(\d+)\.(\d+)$""", RegexOption.IGNORE_CASE)
+
+private val SUPPORTED_UBOX_V605_PREFIXES = listOf(
+    "uboxv2100",
+    "uboxsingle100",
+    "uboxsingle80",
+    "uboxsingle85200",
+)
 
 private val SUPPORTED_HW_EXACT = setOf(
     "60",
@@ -104,7 +111,11 @@ fun supportsBoardPowerOff(vescFirmwareVersion: String?): Boolean {
     }
     val hwName = parts.getOrNull(1)?.trim()?.takeIf { it.isNotEmpty() } ?: return false
     val normalized = normalizeHardwareName(hwName)
-    if (normalized.startsWith("ubox")) return major >= POWER_OFF_UBOX_MIN_VESC_MAJOR
+    if (normalized.startsWith("ubox")) {
+        return major >= POWER_OFF_V7_MIN_VESC_MAJOR ||
+            SUPPORTED_UBOX_V605_PREFIXES.any { normalized.startsWith(it) }
+    }
+    if (normalized.startsWith("maximp")) return major >= POWER_OFF_V7_MIN_VESC_MAJOR
     if (normalized.startsWith("ennoid") && normalized.contains("mk8")) return true
     if (normalized in SUPPORTED_HW_EXACT) return true
     return SUPPORTED_HW_PREFIXES.any { normalized.startsWith(it) }
