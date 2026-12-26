@@ -15,22 +15,21 @@ public enum BoardPowerOffOutcome: String, Equatable, Sendable {
 
 private let powerOffMinVescMajor = 6
 private let powerOffMinVescMinor = 5
+private let powerOffUboxMinVescMajor = 7
 public let powerOffMaxAbsErpm = 100
-public let powerOffConfirmTimeoutMs: Int64 = 5_000
+public let powerOffConfirmTimeoutMs: Int64 = 10_000
 
 private let supportedHwExact: Set<String> = [
   "60",
-  "hd",
   "hd60",
-  "hd60t",
-  "veschd",
+  "hd75",
   "edu",
-  "vescedu",
   "m600",
   "mk8",
   "g300",
   "bm60",
   "bm75",
+  "z500",
 ]
 
 private let supportedHwPrefixes: [String] = [
@@ -38,7 +37,6 @@ private let supportedHwPrefixes: [String] = [
   "thor301",
   "thor400",
   "lightning400",
-  "ubox",
   "littlefocerv4",
   "littlefocer4",
   "60mk",
@@ -53,16 +51,10 @@ private let supportedHwPrefixes: [String] = [
   "stormcore100d",
   "stormcore100s",
   "mksesc75100v2",
-  "75100v2",
   "mksesc75200v2",
-  "75200v2",
   "mksesc84100hp",
-  "84100hp",
   "mksesc84200hp",
-  "84200hp",
   "mksesc100300hp",
-  "100300hp",
-  "fsesc6",
   "flipsky6",
   "classic",
   "duet",
@@ -71,7 +63,6 @@ private let supportedHwPrefixes: [String] = [
   "pronto",
   "str365",
   "lunam600",
-  "ennoidmk8",
   "dv6pro",
   "gofocdv6pro",
   "gofocg300",
@@ -114,6 +105,8 @@ public func supportsBoardPowerOff(_ vescFirmwareVersion: String?) -> Bool {
   let hwName = parts[1].trimmingCharacters(in: .whitespacesAndNewlines)
   guard !hwName.isEmpty else { return false }
   let normalized = normalizeHardwareName(hwName)
+  if normalized.hasPrefix("ubox") { return major >= powerOffUboxMinVescMajor }
+  if normalized.hasPrefix("ennoid"), normalized.contains("mk8") { return true }
   if supportedHwExact.contains(normalized) { return true }
   return supportedHwPrefixes.contains { normalized.hasPrefix($0) }
 }

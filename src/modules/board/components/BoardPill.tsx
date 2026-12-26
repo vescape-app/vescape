@@ -166,7 +166,7 @@ function BoardPillPowerButton({
   const [holding, setHolding] = useState(false)
   const graceTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const completeTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const holdCompleted = useRef(false)
+  const swallowNextPress = useRef(false)
 
   const clearTimers = () => {
     if (graceTimer.current) {
@@ -179,10 +179,18 @@ function BoardPillPowerButton({
     }
   }
 
+  const activeHolding = holding && Boolean(onPowerOff) && !poweringOff
+
   useEffect(() => clearTimers, [])
 
   useEffect(() => {
-    if (holding) {
+    if (!onPowerOff || poweringOff) {
+      clearTimers()
+    }
+  }, [onPowerOff, poweringOff])
+
+  useEffect(() => {
+    if (activeHolding) {
       holdProgress.set(
         withTiming(1, {
           duration: POWER_OFF_HOLD_DURATION_MS,
@@ -193,20 +201,21 @@ function BoardPillPowerButton({
       cancelAnimation(holdProgress)
       holdProgress.set(0)
     }
-  }, [holdProgress, holding])
+  }, [activeHolding, holdProgress])
 
   const handlePressIn = () => {
+    swallowNextPress.current = false
     if (!onPowerOff || poweringOff) return
     clearTimers()
     setHolding(false)
-    holdCompleted.current = false
     graceTimer.current = setTimeout(() => {
       graceTimer.current = null
+      swallowNextPress.current = true
       setHolding(true)
     }, POWER_OFF_HOLD_GRACE_MS)
     completeTimer.current = setTimeout(() => {
       completeTimer.current = null
-      holdCompleted.current = true
+      swallowNextPress.current = true
       clearTimers()
       setHolding(false)
       void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium)
@@ -215,15 +224,14 @@ function BoardPillPowerButton({
   }
 
   const handlePressOut = () => {
-    if (!onPowerOff) return
     clearTimers()
     setHolding(false)
   }
 
   const handlePress = () => {
     if (poweringOff) return
-    if (holdCompleted.current) {
-      holdCompleted.current = false
+    if (swallowNextPress.current) {
+      swallowNextPress.current = false
       return
     }
     onDisconnect()
@@ -247,9 +255,17 @@ function BoardPillPowerButton({
           accessibilityRole="button"
           accessibilityLabel="Disconnect board"
           accessibilityHint={onPowerOff ? 'Hold to power off controller' : undefined}
+          accessibilityActions={
+            onPowerOff ? [{ name: 'powerOff', label: 'Power off controller' }] : undefined
+          }
+          onAccessibilityAction={(event) => {
+            if (event.nativeEvent.actionName === 'powerOff' && onPowerOff && !poweringOff) {
+              onPowerOff()
+            }
+          }}
           accessibilityState={{ disabled: poweringOff, busy: poweringOff }}
         >
-          {holding && !poweringOff ? (
+          {activeHolding ? (
             <View pointerEvents="none" style={styles.holdRing}>
               <ProgressRing
                 dim={POWER_OFF_RING_DIM}

@@ -21,27 +21,29 @@ final class BoardPowerOffCoordinatorTests: XCTestCase {
       "FW 6.05 · Thor 301",
       "FW 6.05 · Thor_400",
       "FW 7.00 · Lightning400",
-      "FW 6.05 · Ubox_75_100",
-      "FW 6.05 · Ubox_100_100",
-      "FW 6.05 · Ubox_126",
+      "FW 7.00 · Z500",
+      "FW 7.00 · UBOX_SINGLE_75_100",
+      "FW 7.00 · Ubox_100_100",
+      "FW 7.00 · Ubox_126",
       "FW 6.05 · Little_FOCer_V4",
       "FW 6.05 · 60",
+      "FW 6.05 · 60_MK6",
       "FW 6.05 · 60_75",
       "FW 6.05 · 60_100",
       "FW 6.05 · 75_300_MKIV",
       "FW 6.05 · 100_250_MKIII",
-      "FW 6.05 · HD",
+      "FW 6.05 · HD60",
+      "FW 6.05 · HD75",
       "FW 6.05 · STR500",
       "FW 6.05 · EDU",
       "FW 6.05 · Stormcore_60D",
       "FW 6.05 · Stormcore_100D",
       "FW 6.05 · Stormcore_100S",
       "FW 6.05 · MKSESC_75_100_V2",
-      "FW 6.05 · 75_200_V2",
-      "FW 6.05 · 84_100_HP",
-      "FW 6.05 · 84_200_HP",
-      "FW 6.05 · 100_300_HP",
-      "FW 6.05 · FSESC6",
+      "FW 6.05 · MKSESC_75_200_V2",
+      "FW 6.05 · MKSESC_84_100_HP",
+      "FW 6.05 · MKSESC_84_200_HP",
+      "FW 6.05 · MKSESC_100_300_HP",
       "FW 6.05 · Classic+",
       "FW 6.05 · Duet XS",
       "FW 6.05 · Maxim+",
@@ -49,7 +51,7 @@ final class BoardPowerOffCoordinatorTests: XCTestCase {
       "FW 6.05 · Pronto",
       "FW 6.05 · STR365",
       "FW 6.05 · Luna_M600",
-      "FW 6.05 · ENNOID_MK8",
+      "FW 6.05 · ENNOID_150V_mk8",
       "FW 6.05 · GO-FOC_DV6_Pro",
       "FW 6.05 · G300",
       "FW 6.05 · JetFleet_F6",
@@ -70,6 +72,8 @@ final class BoardPowerOffCoordinatorTests: XCTestCase {
       "FW 6.04 · 60",
       "FW 5.03 · Stormcore_100D",
       "FW 6.05",
+      "FW 6.05 · UBOX_SINGLE_75_100",
+      "FW 6.05 · 75_100_V2",
       "FW 6.05 · Little_FOCer_V3",
       "FW 6.05 · Little_FOCer_V3_1",
       "FW 6.05 · ADV500",
@@ -85,96 +89,80 @@ final class BoardPowerOffCoordinatorTests: XCTestCase {
   func testRequestPowerOffEnforcesGatesAndConfirmsOnLinkDrop() {
     let scheduler = TestScheduler()
     let coordinator = BoardPowerOffCoordinator(scheduler: scheduler)
-    let idle = BoardRideState(state: 0, switchState: 0, receivedAtMs: 1_000)
+    let now: Int64 = 10_000
+    let idle = BoardRideState(state: 0, switchState: 0, receivedAtMs: now)
     var outcomes: [BoardPowerOffOutcome] = []
     var sent: [[UInt8]] = []
 
-    coordinator.requestPowerOff(
-      phase: .idle,
-      firmwareVersion: "FW 6.05 · Thor300",
-      commandsTrusted: true,
-      transport: .direct,
-      configWriteInFlight: false,
-      rideState: idle,
-      erpm: 0,
-      nowMs: 1_000,
-      send: { sent.append($0); return true },
-      onComplete: { outcomes.append($0) }
-    )
+    func request(
+      phase: BoardPhase = .connected,
+      firmwareVersion: String? = "FW 6.05 · Thor300",
+      commandsTrusted: Bool = true,
+      transport: BoardTransport? = .direct,
+      configWriteInFlight: Bool = false,
+      rideState: BoardRideState? = idle,
+      erpm: Int? = 0,
+      sendResult: Bool = true
+    ) {
+      coordinator.requestPowerOff(
+        phase: phase,
+        firmwareVersion: firmwareVersion,
+        commandsTrusted: commandsTrusted,
+        transport: transport,
+        configWriteInFlight: configWriteInFlight,
+        rideState: rideState,
+        erpm: erpm,
+        nowMs: now,
+        send: { sent.append($0); return sendResult },
+        onComplete: { outcomes.append($0) }
+      )
+    }
+
+    request(phase: .idle)
     XCTAssertEqual(outcomes.popLast(), .notConnected)
 
-    coordinator.requestPowerOff(
-      phase: .connected,
-      firmwareVersion: "FW 6.05 · ADV500",
-      commandsTrusted: true,
-      transport: .direct,
-      configWriteInFlight: false,
-      rideState: idle,
-      erpm: 0,
-      nowMs: 1_000,
-      send: { sent.append($0); return true },
-      onComplete: { outcomes.append($0) }
-    )
+    request(firmwareVersion: "FW 6.05 · ADV500")
     XCTAssertEqual(outcomes.popLast(), .notSupported)
 
-    coordinator.requestPowerOff(
-      phase: .connected,
-      firmwareVersion: "FW 6.05 · Thor300",
-      commandsTrusted: false,
-      transport: .direct,
-      configWriteInFlight: false,
-      rideState: idle,
-      erpm: 0,
-      nowMs: 1_000,
-      send: { sent.append($0); return true },
-      onComplete: { outcomes.append($0) }
-    )
+    request(commandsTrusted: false)
     XCTAssertEqual(outcomes.popLast(), .notTrusted)
 
-    coordinator.requestPowerOff(
-      phase: .connected,
-      firmwareVersion: "FW 6.05 · Thor300",
-      commandsTrusted: true,
-      transport: .direct,
-      configWriteInFlight: true,
-      rideState: idle,
-      erpm: 0,
-      nowMs: 1_000,
-      send: { sent.append($0); return true },
-      onComplete: { outcomes.append($0) }
-    )
+    request(configWriteInFlight: true)
     XCTAssertEqual(outcomes.popLast(), .busy)
 
-    coordinator.requestPowerOff(
-      phase: .connected,
-      firmwareVersion: "FW 6.05 · Thor300",
-      commandsTrusted: true,
-      transport: .direct,
-      configWriteInFlight: false,
-      rideState: idle,
-      erpm: 150,
-      nowMs: 1_000,
-      send: { sent.append($0); return true },
-      onComplete: { outcomes.append($0) }
-    )
+    request(rideState: nil)
     XCTAssertEqual(outcomes.popLast(), .notIdle)
-    XCTAssertTrue(sent.isEmpty)
 
-    coordinator.requestPowerOff(
-      phase: .connected,
-      firmwareVersion: "FW 6.05 · Thor300",
-      commandsTrusted: true,
-      transport: .can(98),
-      configWriteInFlight: false,
-      rideState: idle,
-      erpm: 0,
-      nowMs: 1_000,
-      send: { sent.append($0); return true },
-      onComplete: { outcomes.append($0) }
-    )
+    request(rideState: BoardRideState(state: 0, switchState: 0, receivedAtMs: now - BoardSessionEngine.telemetryStaleMs - 1))
+    XCTAssertEqual(outcomes.popLast(), .notIdle)
+
+    request(rideState: BoardRideState(state: 1, switchState: 0, receivedAtMs: now))
+    XCTAssertEqual(outcomes.popLast(), .notIdle)
+
+    request(rideState: BoardRideState(state: 0, switchState: 0x08, receivedAtMs: now))
+    XCTAssertEqual(outcomes.popLast(), .notIdle)
+
+    request(erpm: nil)
+    XCTAssertEqual(outcomes.popLast(), .notIdle)
+
+    request(erpm: 101)
+    XCTAssertEqual(outcomes.popLast(), .notIdle)
+
+    request(erpm: -101)
+    XCTAssertEqual(outcomes.popLast(), .notIdle)
+
+    request(sendResult: false)
+    XCTAssertEqual(outcomes.popLast(), .sendFailed)
+    XCTAssertEqual(sent.count, 1)
+    sent.removeAll()
+
+    request(transport: .can(98), erpm: -100)
     XCTAssertTrue(coordinator.isPending)
     XCTAssertEqual(sent.count, 1)
     XCTAssertEqual(sent[0], [UInt8(COMM_FORWARD_CAN), 98, UInt8(COMM_SHUTDOWN), 0, 0])
+
+    request()
+    XCTAssertEqual(outcomes.popLast(), .busy)
 
     XCTAssertTrue(coordinator.consumeExpectedDisconnect())
     XCTAssertFalse(coordinator.isPending)
@@ -184,11 +172,30 @@ final class BoardPowerOffCoordinatorTests: XCTestCase {
     XCTAssertEqual(outcomes, [.poweredOff])
   }
 
-  func testRequestPowerOffReportsDidNotPowerOffWhenLinkStaysUp() {
+  func testRequestPowerOffReportsDidNotPowerOffWhenLinkStaysUpAndSupportsCancel() {
     let scheduler = TestScheduler()
     let coordinator = BoardPowerOffCoordinator(scheduler: scheduler)
     let idle = BoardRideState(state: 0, switchState: 0, receivedAtMs: 1_000)
     var outcomes: [BoardPowerOffOutcome] = []
+
+    coordinator.requestPowerOff(
+      phase: .connected,
+      firmwareVersion: "FW 6.05 · Thor300",
+      commandsTrusted: true,
+      transport: .direct,
+      configWriteInFlight: false,
+      rideState: idle,
+      erpm: 100,
+      nowMs: 1_000,
+      send: { _ in true },
+      onComplete: { outcomes.append($0) }
+    )
+    XCTAssertTrue(coordinator.isPending)
+
+    scheduler.advance(powerOffConfirmTimeoutMs)
+    XCTAssertFalse(coordinator.isPending)
+    XCTAssertEqual(outcomes, [.didNotPowerOff])
+    XCTAssertFalse(coordinator.consumeExpectedDisconnect())
 
     coordinator.requestPowerOff(
       phase: .connected,
@@ -203,10 +210,11 @@ final class BoardPowerOffCoordinatorTests: XCTestCase {
       onComplete: { outcomes.append($0) }
     )
     XCTAssertTrue(coordinator.isPending)
-
-    scheduler.advance(powerOffConfirmTimeoutMs)
+    coordinator.cancel()
     XCTAssertFalse(coordinator.isPending)
-    XCTAssertEqual(outcomes, [.didNotPowerOff])
-    XCTAssertFalse(coordinator.consumeExpectedDisconnect())
+    XCTAssertEqual(outcomes, [.didNotPowerOff, .notConnected])
+
+    scheduler.advance(powerOffConfirmTimeoutMs + 1_000)
+    XCTAssertEqual(outcomes.count, 2)
   }
 }

@@ -504,8 +504,7 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
       erpm: latestTelemetry?.erpm,
       nowMs: nowMs(),
       send: { [weak self] payload in
-        guard let self else { return false }
-        return self.sendPayloadWithRetry(payload, session: self.session)
+        self?.engine.sendPayload(payload, tag: "power_off") ?? false
       },
       onComplete: { [weak self] outcome in
         if outcome == .didNotPowerOff {
@@ -1550,23 +1549,27 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
     )
   }
 
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `completePendingPowerOffIfExpected`
+  private func completePendingPowerOffIfExpected() -> Bool {
+    guard powerOffCoordinator.consumeExpectedDisconnect() else { return false }
+    recordConnectionDiagnostic(
+      "board_powered_off",
+      operation: "power_off",
+      message: "Board powered off"
+    )
+    if let boardId = config?.appBoardId {
+      ManualBoardStop.suppressAutoStart(boardId: boardId)
+    }
+    endSession(phase: .idle, error: nil)
+    return true
+  }
+
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `onTransportDisconnected`
   func onTransportDisconnected(intentional: Bool, status: Int?, message: String?) {
     if intentional { return }
     guard session != nil, let config else { return }
     engine.onLinkDropped()
-    if powerOffCoordinator.consumeExpectedDisconnect() {
-      recordConnectionDiagnostic(
-        "board_powered_off",
-        operation: "power_off",
-        message: "Board powered off"
-      )
-      if !config.appBoardId.isEmpty {
-        UserDefaults.standard.set(config.appBoardId, forKey: ManualBoardStop.suppressedBoardKey)
-      }
-      endSession(phase: .idle, error: nil)
-      return
-    }
+    if completePendingPowerOffIfExpected() { return }
     let connecting = !connectSettled
     let lost = connecting ? "Device disconnected during connect" : "Board disconnected unexpectedly"
     recordConnectionDiagnostic(
@@ -2723,6 +2726,7 @@ extension BoardSessionController: BoardSessionEngineListener {
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `handleTelemetryStale`
   func onTelemetryStale(lastTelemetryAtMs: Int64?) {
+    if completePendingPowerOffIfExpected() { return }
     guard config?.autoReconnect == true else {
       fail(code: "TELEMETRY_STALE", message: "Telemetry stale")
       return

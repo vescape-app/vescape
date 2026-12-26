@@ -1310,13 +1310,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
             if (!intentional) configController.onSessionTerminated("Board disconnected during Refloat config op")
             if (intentional) {
                 return
-            } else if (powerOffCoordinator.consumeExpectedDisconnect()) {
-                captureDiagnostic(
-                    "board_powered_off",
-                    diagnosticProperties(boardConfig, "power_off"),
-                )
-                ManualDisconnectAutoStartGate.suppress(service.applicationContext, boardConfig?.appBoardId)
-                stopCurrentBoardSession(emitDisconnected = true)
+            } else if (completePendingPowerOffIfExpected()) {
                 return
             } else if (wasConnecting != null) {
                 if (
@@ -2002,12 +1996,25 @@ internal class BoardSessionController(private val service: CoreForegroundService
 
     /** @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `onTelemetryStale` */
     private fun handleTelemetryStale() {
+        if (completePendingPowerOffIfExpected()) return
         val session = boardConfig ?: return
         if (!session.autoReconnect) {
             failSessionTerminal("TELEMETRY_STALE", "Telemetry stale")
             return
         }
         scheduleAutoReconnect(session, null, "telemetry stale")
+    }
+
+    /** @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `completePendingPowerOffIfExpected` */
+    private fun completePendingPowerOffIfExpected(): Boolean {
+        if (!powerOffCoordinator.consumeExpectedDisconnect()) return false
+        captureDiagnostic(
+            "board_powered_off",
+            diagnosticProperties(boardConfig, "power_off"),
+        )
+        ManualDisconnectAutoStartGate.suppress(service.applicationContext, boardConfig?.appBoardId)
+        stopCurrentBoardSession(emitDisconnected = true)
+        return true
     }
 
     private fun handleBoardReady() {
@@ -2222,7 +2229,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
             rideState = rideState,
             erpm = telemetry?.erpm,
             nowMs = System.currentTimeMillis(),
-            send = { payload -> sendPayloadWithRetry(payload) },
+            send = { payload -> sendPayload(payload, "power_off") },
             onComplete = { outcome ->
                 if (outcome == BoardPowerOffOutcome.DidNotPowerOff) {
                     captureDiagnostic(
