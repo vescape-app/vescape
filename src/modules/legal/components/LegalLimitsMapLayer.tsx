@@ -43,6 +43,8 @@ export function LegalLimitsMapLayer({
     if (code) onSelectCountry(code)
   }
 
+  if (policies.length === 0) return null
+
   return (
     <>
       <VectorSource

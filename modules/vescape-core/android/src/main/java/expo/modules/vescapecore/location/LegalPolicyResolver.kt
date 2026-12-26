@@ -27,7 +27,7 @@ internal class LegalPolicyResolver(private val context: Context) {
         }
         val rawCode = address?.countryCode
         val document = LegalPolicyCoordinator.get(context).current
-        if (document.policies.isEmpty() || rawCode == null) LegalPolicyResolution.Unavailable
+        if (document.countryCodesWithSpeeds.isEmpty() || rawCode == null) LegalPolicyResolution.Unavailable
         else LegalPolicyResolution.Resolved(normalizeCountryCode(rawCode, document.countryCodesWithSpeeds))
     }
 }

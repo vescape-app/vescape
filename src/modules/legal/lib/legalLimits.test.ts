@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import type { LegalPolicy } from 'vescape-core'
 
-import bundled from '../../../../shared/data/legal-policies.json'
+import published from '../../../../shared/legal-policies.json'
 import {
   legalCountryFilterExpression,
   legalLimitLabelShape,
@@ -9,7 +9,7 @@ import {
   legalStatusColorExpression,
 } from '@/modules/legal/lib/legalLimits'
 
-const policies = bundled.policies as unknown as readonly LegalPolicy[]
+const policies = published.policies as unknown as readonly LegalPolicy[]
 const colors = {
   likelyLegal: 'green',
   restricted: 'amber',

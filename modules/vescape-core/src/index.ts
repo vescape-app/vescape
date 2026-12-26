@@ -2432,10 +2432,6 @@ export interface ServiceConfigEvent {
 
 export type LegalRoadStatus = 'likelyLegal' | 'restricted' | 'notRoadLegal' | 'unknown'
 
-/**
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/location/LegalPolicyDocument.kt `LegalPolicyDetails`
- * @parity /modules/vescape-core/ios/location/LegalPolicyDocument.swift `LegalPolicyDetails`
- */
 export interface LegalPolicyDetails {
   vehicleScope: string
   where: string
@@ -2444,10 +2440,6 @@ export interface LegalPolicyDetails {
   notes: string
 }
 
-/**
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/location/LegalPolicyDocument.kt `LegalPolicy`
- * @parity /modules/vescape-core/ios/location/LegalPolicyDocument.swift `LegalPolicy`
- */
 export interface LegalPolicy {
   name: string
   code: string
@@ -2470,7 +2462,6 @@ export interface LegalPolicy {
  * @parity /modules/vescape-core/ios/location/LegalPolicyDocument.swift `LegalPolicyDocument`
  */
 export interface LegalPolicyDocument {
-  revision: number
   policies: readonly LegalPolicy[]
 }
 
@@ -2478,8 +2469,8 @@ export interface LegalPolicyDocument {
  * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeSettingsModule.kt `onLegalPolicies`
  * @parity /modules/vescape-core/ios/VescapeSettingsModule.swift `sendLegalPolicies`
  */
-export interface LegalPoliciesEvent {
-  document: LegalPolicyDocument
+interface LegalPoliciesEvent {
+  json: string
 }
 
 /**
@@ -2991,7 +2982,7 @@ type VescapeSettingsNativeModule = NativeEventEmitter<VescapeSettingsEvents> & {
   ): Promise<void>
   getAppStatus(): AppStatus | null
   getServiceConfig(): ServiceConfig
-  getLegalPolicies(): LegalPolicyDocument
+  getLegalPolicies(): string
   getWeather(): Weather | null
   refreshWeather(): void
   getWeatherAlertThresholds(): WeatherAlertThresholds
@@ -3601,7 +3592,7 @@ export function getServiceConfig(): ServiceConfig {
 }
 
 export function getLegalPolicies(): LegalPolicyDocument {
-  return settingsNative.getLegalPolicies()
+  return JSON.parse(settingsNative.getLegalPolicies()) as LegalPolicyDocument
 }
 
 export function getWeather(): Weather | null {
@@ -4762,9 +4753,11 @@ export function addServiceConfigListener(
 }
 
 export function addLegalPoliciesListener(
-  cb: (event: LegalPoliciesEvent) => void,
+  cb: (document: LegalPolicyDocument) => void,
 ): EventSubscription {
-  return settingsNative.addListener('onLegalPolicies', cb)
+  return settingsNative.addListener('onLegalPolicies', (event) =>
+    cb(JSON.parse(event.json) as LegalPolicyDocument),
+  )
 }
 
 export function addWeatherListener(cb: (event: WeatherEvent) => void): EventSubscription {

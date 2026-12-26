@@ -295,7 +295,7 @@ The jurisdiction rules currently applicable across Boards, including the Legal S
 _Avoid_: Legal Mode policy, legal settings
 
 **Legal Policy Document**:
-The published set of **Legal Policies** for all supported countries, with one revision that only grows. The app starts from a bundled copy and replaces it with a newer published one; the map and **Legal Mode** always use the same active document.
+The published set of **Legal Policies** for all supported countries, with a version that changes with its content. The app downloads it when App Status reports another version and keeps the last one for offline use; the map and **Legal Mode** always use the same active document.
 _Avoid_: Legal catalog, policy file, legal limits data
 
 **Legal Mode**:

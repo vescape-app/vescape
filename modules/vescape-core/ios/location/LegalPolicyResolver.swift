@@ -28,7 +28,7 @@ internal final class LegalPolicyResolver {
     do {
       let rawCode = try await countryLookup(latitude, longitude)
       let active = document()
-      guard !active.policies.isEmpty, let rawCode else {
+      guard !active.countryCodesWithSpeeds.isEmpty, let rawCode else {
         return .unavailable
       }
       return .resolved(Self.normalizeCountryCode(rawCode, supported: active.countryCodesWithSpeeds))

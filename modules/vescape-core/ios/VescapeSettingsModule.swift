@@ -18,7 +18,7 @@ public class VescapeSettingsModule: VescapeModuleBase, AnyModule {
     case "onServiceConfig":
       sendEvent("onServiceConfig", ["config": ServiceConfigCoordinator.shared.current.toMap()])
     case "onLegalPolicies":
-      sendEvent("onLegalPolicies", ["document": LegalPolicyCoordinator.shared.current.toMap()])
+      sendEvent("onLegalPolicies", ["json": LegalPolicyCoordinator.shared.current.json])
     case "onNavigation":
       sendEvent("onNavigation", [
         "navigation": NavigationController.shared.current?.toMap(),
@@ -258,8 +258,8 @@ public class VescapeSettingsModule: VescapeModuleBase, AnyModule {
     }
 
     // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeSettingsModule.kt `getLegalPolicies`
-    Function("getLegalPolicies") { () -> [String: Any?] in
-      LegalPolicyCoordinator.shared.current.toMap()
+    Function("getLegalPolicies") { () -> String in
+      LegalPolicyCoordinator.shared.current.json
     }
 
     // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeSettingsModule.kt `getWeather`
@@ -312,7 +312,7 @@ public class VescapeSettingsModule: VescapeModuleBase, AnyModule {
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeSettingsModule.kt `OnCreate`
   /// @parity /modules/vescape-core/src/index.ts `LegalPoliciesEvent`
   private func sendLegalPolicies(_ document: LegalPolicyDocument) {
-    emitIfObserved("onLegalPolicies", ["document": document.toMap()])
+    emitIfObserved("onLegalPolicies", ["json": document.json])
   }
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeSettingsModule.kt `attachNavigationCallbacks`

@@ -83,9 +83,9 @@ class VescapeCoreModule : VescapeModuleBase() {
 
     OnCreate {
       FrontendOwner.shared.attach(this@VescapeCoreModule, ::attachSharedCallbacks)
+      LegalPolicyCoordinator.get(context)
       AppStatusCoordinator.get(context).refresh()
       ServiceConfigCoordinator.get(context).refresh()
-      LegalPolicyCoordinator.get(context).refresh()
       RiderStatsSender.get(context).foreground()
       MaintenanceRunner.start(appCtx)
       SyncCoordinator.get(appCtx).start()
@@ -98,7 +98,6 @@ class VescapeCoreModule : VescapeModuleBase() {
       BoardSessionHost.setAppVisible(appCtx, true)
       AppStatusCoordinator.get(context).refresh()
       ServiceConfigCoordinator.get(context).refresh()
-      LegalPolicyCoordinator.get(context).refresh()
       SyncCoordinator.get(context).requestPull()
       RiderStatsSender.get(context).foreground()
       RideNotices.expireNow()

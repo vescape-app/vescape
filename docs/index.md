@@ -28,7 +28,7 @@ Domain vocabulary lives in [GLOSSARY.md](../GLOSSARY.md); hard-to-reverse archit
 - [history.md](./history.md): two-stream Ride History, Maintenance Jobs, Ride weather, bucket route previews, Favorite Media span rules, exports
 - [sync.md](./sync.md): cloud sync architecture, Sync Tiers, SyncCoordinator/SyncEngine, Sync Cursors & Sync Actions, Sync Binding, phone-local preferences, bridge contract
 - [alerts.md](./alerts.md): native alerts, sound/voice packs, Geiger mode, re-arm semantics, Announcement Queue, Weather Alerts, Alert Presets
-- [legal-policies.md](./legal-policies.md): how to publish a Legal Policy, which document is active, download rules
+- [legal-policies.md](./legal-policies.md): how to publish a Legal Policy, how the app downloads it
 - [tune.md](./tune.md): Tune Preview physical model, Basic slider formulas, Refloat config/runtime protocols, Board Move, version compatibility
 - [remote-tilt.md](./remote-tilt.md): Remote Tilt gesture ownership, wrist stick, single native arbiter rules
 - [ios.md](./ios.md): iOS Live Activity, critical-alert notifications, background ride recording & OS limits

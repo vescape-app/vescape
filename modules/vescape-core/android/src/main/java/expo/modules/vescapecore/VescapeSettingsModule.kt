@@ -39,7 +39,7 @@ class VescapeSettingsModule : VescapeModuleBase() {
         "onServiceConfig" -> sendEvent("onServiceConfig", mapOf("config" to ServiceConfigCoordinator.get(context).current.toMap()))
         "onLegalPolicies" -> sendEvent(
           "onLegalPolicies",
-          mapOf("document" to LegalPolicyCoordinator.get(context).current.toMap()),
+          mapOf("json" to LegalPolicyCoordinator.get(context).current.json),
         )
         "onNavigation" -> sendEvent(
           "onNavigation",
@@ -74,7 +74,7 @@ class VescapeSettingsModule : VescapeModuleBase() {
       // @parity /modules/vescape-core/src/index.ts `LegalPoliciesEvent`
       legalPoliciesUnsub?.invoke()
       legalPoliciesUnsub = LegalPolicyCoordinator.get(context).addChangeListener { document ->
-        emitIfObserved("onLegalPolicies", mapOf("document" to document.toMap()))
+        emitIfObserved("onLegalPolicies", mapOf("json" to document.json))
       }
       // @parity /modules/vescape-core/ios/VescapeSettingsModule.swift `sendWeather`
       // @parity /modules/vescape-core/src/index.ts `WeatherEvent`
@@ -260,7 +260,7 @@ class VescapeSettingsModule : VescapeModuleBase() {
     Function("getServiceConfig") { ServiceConfigCoordinator.get(context).current.toMap() }
 
     // @parity /modules/vescape-core/ios/VescapeSettingsModule.swift `getLegalPolicies`
-    Function("getLegalPolicies") { LegalPolicyCoordinator.get(context).current.toMap() }
+    Function("getLegalPolicies") { LegalPolicyCoordinator.get(context).current.json }
 
     // @parity /modules/vescape-core/ios/VescapeSettingsModule.swift `getWeather`
     Function("getWeather") { WeatherCoordinator.get().current?.toMap() }

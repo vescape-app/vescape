@@ -1,13 +1,13 @@
 import { describe, expect, test } from 'bun:test'
 import type { LegalPolicy } from 'vescape-core'
 
-import bundled from '../../../../shared/data/legal-policies.json'
+import published from '../../../../shared/legal-policies.json'
 import {
   legalPolicyFromReference,
   normalizeLegalPolicyReference,
 } from '@/modules/legal/lib/legalMode'
 
-const policies = bundled.policies as unknown as readonly LegalPolicy[]
+const policies = published.policies as unknown as readonly LegalPolicy[]
 
 describe('Legal Policy derivation', () => {
   test('resolves the stored country reference through the given policies', () => {
