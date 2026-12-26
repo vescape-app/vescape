@@ -46,7 +46,7 @@ export function RiderLiveRide({
     },
     {
       key: 'controller',
-      label: telemetry.controllerTemp.shortLabel,
+      label: 'Controller',
       value: ctrl.value,
       icon: telemetryIcons.controllerTemp,
       accent:

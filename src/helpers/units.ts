@@ -292,9 +292,9 @@ export function formatRounded(value: number, decimals: number): string {
 export function formatReadout(
   value: number | null,
   presentation: QuantityPresentation,
-  empty = DASH,
+  empty?: string,
 ): string {
   'worklet'
-  if (value == null) return empty
+  if (value == null) return empty ?? DASH
   return formatRounded(toDisplayValue(value, presentation), presentation.decimals)
 }
