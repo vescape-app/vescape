@@ -2,6 +2,7 @@ import { StyleSheet } from 'react-native'
 import { dismissRideNotice } from 'vescape-core'
 
 import { theme } from '@/constants/theme'
+import { useLocationStore } from '@/modules/location/store/locationStore'
 import { PinKindBadge } from '@/modules/ride-together/components/PinKindBadge'
 import {
   type PinKindInfo,
@@ -14,17 +15,19 @@ import {
   type RideNoticeLook,
 } from '@/modules/ride-notices/components/RideNoticeCard'
 import { useRideNoticesStore } from '@/modules/ride-notices/store/rideNoticesStore'
+import type { MapRef } from '@/screens/main/mainMode'
+import { focusMapCoordinate } from '@/screens/main/map/mapTargets'
 
 interface RideNoticeOverlayProps {
   top: number
-  ownLocation: { latitude: number; longitude: number } | null
-  onShowOnMap: (location: { latitude: number; longitude: number }) => void
+  mapRef: MapRef
 }
 
-export function RideNoticeOverlay({ top, ownLocation, onShowOnMap }: RideNoticeOverlayProps) {
+export function RideNoticeOverlay({ top, mapRef }: RideNoticeOverlayProps) {
   const notices = useRideNoticesStore((s) => s.notices)
   const pins = useRideTogetherStore((s) => s.publicPins)
-  const notice = notices[0]
+  const notice = notices.at(0)
+  const ownLocation = useLocationStore((s) => (notice && s.liveLocationHistory.at(-1)) ?? null)
   if (!notice) return null
 
   return (
@@ -33,7 +36,9 @@ export function RideNoticeOverlay({ top, ownLocation, onShowOnMap }: RideNoticeO
       moreCount={notices.length - 1}
       ownLocation={ownLocation}
       onDismiss={dismissRideNotice}
-      onShowOnMap={onShowOnMap}
+      onShowOnMap={(location) =>
+        focusMapCoordinate([location.longitude, location.latitude], mapRef)
+      }
       look={signalLook(notice.key, pins)}
       style={[styles.position, { top }]}
     />

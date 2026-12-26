@@ -314,10 +314,4 @@ export const useHistoryStore = create<HistoryStore>((set, get) => ({
   },
 }))
 
-export type {
-  HistoryGpsSample,
-  HistoryMarker,
-  HistorySession,
-  TelemetryMinuteBucket,
-  TelemetrySample,
-}
+export type { HistoryGpsSample, HistoryMarker, HistorySession, TelemetrySample }
