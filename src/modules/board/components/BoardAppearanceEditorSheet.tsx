@@ -53,6 +53,7 @@ export function BoardAppearanceEditorSheet({
       visible={visible}
       triggerRef={triggerRef}
       onBack={railPage ? () => setRailPage(false) : undefined}
+      beforeClose={async () => !pending}
       onClose={() => {
         setRailPage(false)
         clearError()

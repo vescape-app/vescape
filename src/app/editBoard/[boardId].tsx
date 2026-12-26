@@ -103,6 +103,7 @@ export default function EditBoardScreen() {
   }
 
   const handleLink = () => {
+    form.clearLinkError()
     router.push({
       pathname: routes.addBoardScan,
       params: { boardId },
@@ -110,6 +111,7 @@ export default function EditBoardScreen() {
   }
 
   const handleRelink = () => {
+    form.clearLinkError()
     router.push({
       pathname: routes.editBoardLink,
       params: { boardId },

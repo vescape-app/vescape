@@ -23,6 +23,7 @@ export function ReleaseSurfaces() {
   )
   const setSetting = useSettingsStore((state) => state.set)
   const dismissal = useAsyncAction()
+  const [dismissingId, setDismissingId] = useState<string | null>(null)
 
   const surface = selectReleaseSurface({
     status,
@@ -33,6 +34,7 @@ export function ReleaseSurfaces() {
 
   const acknowledge = (id: string) => {
     const current = useSettingsStore.getState().dismissedCommunityMessageIds
+    setDismissingId(id)
     void dismissal.run(
       () => setSetting('dismissedCommunityMessageIds', acknowledgeCommunityMessage(current, id)),
       'Could not dismiss message. It will remain until it can be saved.',
@@ -94,7 +96,7 @@ export function ReleaseSurfaces() {
     return (
       <CommunityMessageModal
         message={exiting ? null : communityMessage}
-        error={dismissal.error}
+        error={communityMessage?.id === dismissingId ? dismissal.error : null}
         onDismiss={onCommunityDismiss}
         onAction={onCommunityAction}
         onExited={finishExit}

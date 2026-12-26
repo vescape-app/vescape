@@ -71,6 +71,7 @@ export function useEditBoardForm({
     nameError: nameAction.error,
     linkSaving: linkAction.pending,
     linkError: linkAction.error,
+    clearLinkError: linkAction.clearError,
     saveName,
     saveBattery,
     unlink,

@@ -308,9 +308,8 @@ export default function SoundsSettingsScreen() {
         <SettingsSectionTitle>My sounds</SettingsSectionTitle>
         <InlineError
           message={
-            loadError
-              ? 'My sounds could not be loaded. Try opening this screen again.'
-              : libraryAction.error
+            libraryAction.error ??
+            (loadError ? 'My sounds could not be loaded. Try opening this screen again.' : null)
           }
         />
         <View
