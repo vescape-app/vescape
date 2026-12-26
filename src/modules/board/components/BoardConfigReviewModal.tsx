@@ -89,7 +89,7 @@ export function BoardConfigReviewModal({
       title={meta.title}
       titleIcon={meta.icon}
       titleIconColor={theme.palette.sky.color}
-      onDismiss={onCancel}
+      onRequestClose={onCancel}
       dismissDisabled={saving}
       bodyMaxHeight={420}
       cardStyle={styles.card}

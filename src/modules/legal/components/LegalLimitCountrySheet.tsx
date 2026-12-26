@@ -1,5 +1,4 @@
-import { useRef } from 'react'
-import { View } from 'react-native'
+import { useState } from 'react'
 
 import { EdgeDrawer } from '@/components/overlays/EdgeDrawer'
 import { LEGAL_ROAD_STATUS_COLORS, type LegalLimitCountry } from '@/modules/legal/lib/legalLimits'
@@ -13,23 +12,18 @@ interface LegalLimitCountrySheetProps {
 }
 
 export function LegalLimitCountrySheet({ country, onClose }: LegalLimitCountrySheetProps) {
-  const triggerRef = useRef<View>(null)
-  const StatusIcon = country ? LEGAL_LIMIT_STATUS_ICONS[country.status] : undefined
+  const [shown, setShown] = useState(country)
+  if (country && country !== shown) setShown(country)
 
   return (
-    <>
-      <View ref={triggerRef} />
-      <EdgeDrawer
-        visible={country != null}
-        triggerRef={triggerRef}
-        edge="bottom"
-        title={country?.name}
-        icon={StatusIcon}
-        iconColor={country ? LEGAL_ROAD_STATUS_COLORS[country.status] : undefined}
-        onClose={onClose}
-      >
-        {country ? <LegalLimitCountryDetails country={country} /> : null}
-      </EdgeDrawer>
-    </>
+    <EdgeDrawer
+      visible={country != null}
+      title={shown?.name}
+      icon={shown ? LEGAL_LIMIT_STATUS_ICONS[shown.status] : undefined}
+      iconColor={shown ? LEGAL_ROAD_STATUS_COLORS[shown.status] : undefined}
+      onRequestClose={onClose}
+    >
+      {shown ? <LegalLimitCountryDetails country={shown} /> : null}
+    </EdgeDrawer>
   )
 }

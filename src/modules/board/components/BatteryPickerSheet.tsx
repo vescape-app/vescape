@@ -1,4 +1,4 @@
-import { useMemo, useState, type RefObject } from 'react'
+import { useMemo, useState } from 'react'
 import { Pressable, StyleSheet, View } from 'react-native'
 import { BatteryChargingIcon, CheckIcon } from 'phosphor-react-native'
 import type { BatteryConfig } from 'vescape-core'
@@ -49,20 +49,18 @@ interface PackDraft {
 }
 
 export interface BatteryPickerSheetProps {
-  triggerRef: RefObject<View | null>
   current: BatteryConfig | null
   suggested?: BatteryConfig | null
   onSubmit: (config: BatteryConfig) => Promise<void> | void
-  onClose: () => void
+  onClosed: () => void
   testIDPrefix: string
 }
 
 export function BatteryPickerSheet({
-  triggerRef,
   current,
   suggested = null,
   onSubmit,
-  onClose,
+  onClosed,
   testIDPrefix,
 }: BatteryPickerSheetProps) {
   const [visible, setVisible] = useState(true)
@@ -88,8 +86,8 @@ export function BatteryPickerSheet({
     <AccentProvider accent={ACCENT}>
       <EdgeDrawer
         visible={visible}
-        triggerRef={triggerRef}
-        onClose={onClose}
+        onRequestClose={() => setVisible(false)}
+        onClosed={onClosed}
         title="Battery"
         icon={BatteryChargingIcon}
         iconColor={theme.settingsIcon.battery}

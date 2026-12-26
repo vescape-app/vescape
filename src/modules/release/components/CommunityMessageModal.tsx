@@ -19,7 +19,7 @@ interface CommunityMessageModalProps {
   error?: string | null
   onDismiss: () => void
   onAction: (action: CommunityMessageAction) => void
-  onExited?: () => void
+  onClosed?: () => void
 }
 
 export function CommunityMessageModal({
@@ -27,7 +27,7 @@ export function CommunityMessageModal({
   error,
   onDismiss,
   onAction,
-  onExited,
+  onClosed,
 }: CommunityMessageModalProps) {
   const [rendered, setRendered] = useState<CommunityMessage | null>(message)
   if (message !== null && message !== rendered) setRendered(message)
@@ -40,7 +40,7 @@ export function CommunityMessageModal({
   return (
     <FadeCardModal
       visible={message !== null}
-      onDismiss={onDismiss}
+      onRequestClose={onDismiss}
       title={rendered.title ?? label}
       titleIcon={icon}
       titleIconColor={color}
@@ -56,7 +56,7 @@ export function CommunityMessageModal({
           <Button label="Dismiss" variant="secondary" onPress={onDismiss} />
         )
       }
-      onExited={onExited}
+      onClosed={onClosed}
     >
       <Markdown>{rendered.body}</Markdown>
       <InlineError message={error} />

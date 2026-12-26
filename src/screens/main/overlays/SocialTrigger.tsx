@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { router } from 'expo-router'
 import { Pressable, StyleSheet, View } from 'react-native'
 import { BroadcastIcon, MegaphoneIcon, UsersThreeIcon } from 'phosphor-react-native'
@@ -9,6 +9,7 @@ import {
   IconButtonExtensionStat,
 } from '@/components/controls/IconButtonExtension'
 import { EdgeDrawer } from '@/components/overlays/EdgeDrawer'
+import { useOverlay } from '@/components/overlays/useOverlay'
 import { interaction, theme } from '@/constants/theme'
 import { useResolvedNeutralColors } from '@/hooks/useTheme'
 import {
@@ -27,24 +28,14 @@ import { useRideTogetherStore } from '@/modules/ride-together/store/rideTogether
 import { useFriendsStore } from '@/modules/profile/store/friendsStore'
 
 export function SocialTrigger() {
-  const triggerRef = useRef<View>(null)
-  const [socialOpen, setSocialOpen] = useState(false)
-  const [signalOpen, setSignalOpen] = useState(false)
+  const socialDrawer = useOverlay()
+  const signalDrawer = useOverlay()
   const friendRiding = useFriendsStore((s) => s.friendRiding)
   const incomingRequests = useFriendsStore((s) => s.lists.incoming.length)
   const [view, setView] = useState<SocialView>(INITIAL_SOCIAL_VIEW)
-  const pendingProfile = useRef<string | null>(null)
-
-  const onSocialClose = useCallback(() => {
-    setSocialOpen(false)
-    const accountId = pendingProfile.current
-    pendingProfile.current = null
-    setView(INITIAL_SOCIAL_VIEW)
-    if (accountId) router.push(riderProfileHref(accountId))
-  }, [])
   useEffect(() => {
-    if (socialOpen) useFriendsStore.getState().acknowledgeRiding()
-  }, [socialOpen, friendRiding])
+    if (socialDrawer.visible) useFriendsStore.getState().acknowledgeRiding()
+  }, [socialDrawer.visible, friendRiding])
   const sharingOn = useRideTogetherStore((s) => s.publicRide.activation !== 'off')
   const rideActive = useRideTogetherStore((s) => s.publicRide.live)
   const neutral = useResolvedNeutralColors()
@@ -56,7 +47,7 @@ export function SocialTrigger() {
       ...INITIAL_SOCIAL_VIEW,
       tab: incomingRequests > 0 || friendRiding ? 'friends' : 'nearby',
     })
-    setSocialOpen(true)
+    socialDrawer.open()
   }
   const signalsSupported = useRideTogetherStore((s) => s.signalAvailability.supported)
   const othersSignal = useOthersSignalTakeover()
@@ -66,7 +57,7 @@ export function SocialTrigger() {
 
   return (
     <>
-      <View ref={triggerRef} collapsable={false} style={styles.trigger}>
+      <View style={styles.trigger}>
         <IconButtonExtension
           direction="down"
           blink={!showRequests && ownSignal !== null}
@@ -77,7 +68,7 @@ export function SocialTrigger() {
                   <Pressable
                     testID="rider-signal-trigger"
                     accessibilityLabel="Rider signal"
-                    onPress={() => setSignalOpen(true)}
+                    onPress={() => signalDrawer.open()}
                     hitSlop={8}
                     style={({ pressed }) => pressed && styles.pressed}
                   >
@@ -124,34 +115,24 @@ export function SocialTrigger() {
         </IconButtonExtension>
       </View>
       <EdgeDrawer
-        visible={socialOpen}
-        triggerRef={triggerRef}
+        {...socialDrawer.props}
         edge="top"
         title="Social"
         icon={UsersThreeIcon}
         backdropTestID="social-drawer-backdrop"
         keyboardShouldPersistTaps="handled"
-        onClose={onSocialClose}
       >
         <SocialSheet
           view={view}
           onViewChange={setView}
-          onOpenProfile={(accountId) => {
-            pendingProfile.current = accountId
-            setSocialOpen(false)
-          }}
-          onNavigate={() => setSocialOpen(false)}
+          onOpenProfile={(accountId) =>
+            socialDrawer.closeThen(() => router.push(riderProfileHref(accountId)))
+          }
+          onNavigate={socialDrawer.close}
         />
       </EdgeDrawer>
-      <EdgeDrawer
-        visible={signalOpen}
-        triggerRef={triggerRef}
-        edge="top"
-        title="Rider signal"
-        icon={MegaphoneIcon}
-        onClose={() => setSignalOpen(false)}
-      >
-        <RiderSignalPicker onDone={() => setSignalOpen(false)} />
+      <EdgeDrawer {...signalDrawer.props} edge="top" title="Rider signal" icon={MegaphoneIcon}>
+        <RiderSignalPicker onDone={signalDrawer.close} />
       </EdgeDrawer>
     </>
   )

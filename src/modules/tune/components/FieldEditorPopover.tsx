@@ -22,7 +22,6 @@ import type { LinkedFieldPreview } from '@/modules/tune/lib/sliderDefinitions'
 import { formatTuneValue } from '@/modules/tune/lib/fields'
 
 export interface FieldEditorTarget {
-  triggerRef: React.RefObject<View | null>
   label: string
   description?: string
   fieldId: string
@@ -46,25 +45,37 @@ interface FieldEditorPopoverProps {
 }
 
 export function FieldEditorPopover({ target, onCancel, onApply }: FieldEditorPopoverProps) {
-  if (!target) return null
+  const [shown, setShown] = useState(target)
+  if (target && target !== shown) setShown(target)
+  if (!shown) return null
 
   return (
     <FieldEditorPopoverInner
-      key={target.fieldId}
-      target={target}
+      key={shown.fieldId}
+      target={shown}
+      visible={target !== null}
       onCancel={onCancel}
       onApply={onApply}
+      onClosed={() => setShown(null)}
     />
   )
 }
 
 interface FieldEditorPopoverInnerProps {
   target: FieldEditorTarget
+  visible: boolean
   onCancel: () => void
   onApply: (value: number, linkedFieldValues?: Record<string, number>) => void
+  onClosed: () => void
 }
 
-function FieldEditorPopoverInner({ target, onCancel, onApply }: FieldEditorPopoverInnerProps) {
+function FieldEditorPopoverInner({
+  target,
+  visible,
+  onCancel,
+  onApply,
+  onClosed,
+}: FieldEditorPopoverInnerProps) {
   const [draftValue, setDraftValue] = useState(target.value)
   const [mode, setMode] = useState<'ruler' | 'manual'>('ruler')
   const [manualText, setManualText] = useState(String(target.value))
@@ -138,9 +149,9 @@ function FieldEditorPopoverInner({ target, onCancel, onApply }: FieldEditorPopov
 
   return (
     <EdgeDrawer
-      visible
-      triggerRef={target.triggerRef}
-      onClose={onCancel}
+      visible={visible}
+      onRequestClose={onCancel}
+      onClosed={onClosed}
       edge="bottom"
       title={target.label}
       icon={target.icon ?? FadersIcon}

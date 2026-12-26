@@ -178,9 +178,10 @@ test('loads and creates profiles scoped to normalized Refloat base compatibility
   )
 })
 
-test('a successful profile retry clears the previous modal error', async () => {
+test('a failed profile create rejects to the dialog and leaves the screen state alone', async () => {
   const { useTuneProfileStore } = await import('@/modules/tune/store/tuneProfileStore')
   await useTuneProfileStore.getState().loadProfiles('board-1', '1.3.0')
+  const profileCount = useTuneProfileStore.getState().profiles.length
   createProfile.mockImplementationOnce(async () => {
     throw new Error('disk unavailable')
   })
@@ -188,10 +189,8 @@ test('a successful profile retry clears the previous modal error', async () => {
   await expect(
     useTuneProfileStore.getState().createProfile('Trail', 'mountains', 'green'),
   ).rejects.toThrow('disk unavailable')
-  expect(useTuneProfileStore.getState().error).toBe('disk unavailable')
-
-  await useTuneProfileStore.getState().createProfile('Trail', 'mountains', 'green')
   expect(useTuneProfileStore.getState().error).toBeNull()
+  expect(useTuneProfileStore.getState().profiles).toHaveLength(profileCount)
 })
 
 test('clears stale same-board profiles while compatibility reloads', async () => {

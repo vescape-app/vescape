@@ -32,9 +32,6 @@
     "fontSize": 1,
     "staticColor": 1
   },
-  "src/app/settings/components/drawers.tsx": {
-    "staticColor": 1
-  },
   "src/app/settings/components/forms.tsx": {
     "fontSize": 3,
     "staticColor": 3
@@ -53,9 +50,6 @@
   "src/app/settings/components/map.tsx": {
     "fontSize": 2,
     "staticColor": 4
-  },
-  "src/app/settings/components/modals.tsx": {
-    "staticColor": 1
   },
   "src/app/settings/components/sync.tsx": {
     "fontSize": 1,
@@ -239,14 +233,7 @@
     "staticColor": 1
   },
   "src/components/modals/TextPromptModal.tsx": {
-    "pressable": 4,
-    "fontSize": 4,
-    "staticColor": 5
-  },
-  "src/components/overlays/AnchoredSheet.tsx": {
-    "pressable": 1,
-    "fontSize": 2,
-    "staticColor": 6
+    "fontSize": 1
   },
   "src/components/overlays/EdgeDrawer.tsx": {
     "pressable": 3,
@@ -690,6 +677,9 @@
     "fontSize": 3,
     "staticColor": 4
   },
+  "src/modules/profile/screens/ClerkAuthScreen.tsx": {
+    "staticColor": 1
+  },
   "src/modules/profile/screens/ClerkProfileScreen.tsx": {
     "fontSize": 1,
     "staticColor": 3
@@ -791,9 +781,9 @@
     "staticColor": 4
   },
   "src/modules/tune/components/BoardPickerModal.tsx": {
-    "pressable": 4,
-    "fontSize": 3,
-    "staticColor": 7
+    "pressable": 1,
+    "fontSize": 2,
+    "staticColor": 3
   },
   "src/modules/tune/components/DialWidget.tsx": {
     "pressable": 1,
@@ -842,9 +832,9 @@
     "staticColor": 4
   },
   "src/modules/tune/components/TuneProfileMetadataModal.tsx": {
-    "pressable": 6,
-    "fontSize": 6,
-    "staticColor": 10
+    "pressable": 2,
+    "fontSize": 2,
+    "staticColor": 3
   },
   "src/modules/tune/components/TuneProfileSelectCard.tsx": {
     "pressable": 1,

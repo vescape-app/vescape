@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useLayoutEffect } from 'react'
 import { RefreshControl, StyleSheet, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { router, useNavigation } from 'expo-router'
@@ -27,6 +27,7 @@ import { IconButton } from '@/components/base/IconButton'
 import { InlineError } from '@/components/base/InlineError'
 import { PageScrollView } from '@/components/base/PageScrollView'
 import { EdgeDrawer } from '@/components/overlays/EdgeDrawer'
+import { useOverlay } from '@/components/overlays/useOverlay'
 import { SettingsCard } from '@/components/settings/SettingsCard'
 import { SettingsRow } from '@/components/settings/SettingsRow'
 import { SettingsSectionTitle } from '@/components/settings/SettingsSectionTitle'
@@ -55,8 +56,8 @@ export default function SyncSettingsScreen() {
   const { run, pendingKeys, error } = useAsyncAction<SyncAction>()
   const wifiPending = pendingKeys.includes('wifi')
   const setSetting = useSettingsStore((s) => s.set)
-  const deleteAnchorRef = useRef<View>(null)
-  const [deleteOpen, setDeleteOpen] = useState(false)
+  const deleteDrawer = useOverlay()
+  const openDelete = deleteDrawer.open
 
   const isSignedOut = !signedIn || status?.activity === 'signedOut'
   const syncOn = status?.syncEnabled ?? true
@@ -76,19 +77,19 @@ export default function SyncSettingsScreen() {
             <IconButton
               icon={DotsThreeIcon}
               disabled={deleting}
-              onPress={() => setDeleteOpen(true)}
+              onPress={() => openDelete()}
               accessibilityLabel="Delete from server"
               testID="sync-delete-open"
             />
           ),
     })
-  }, [navigation, isSignedOut, deleting])
+  }, [navigation, isSignedOut, deleting, openDelete])
 
   const save = (key: SyncAction, write: () => Promise<SyncStatusSnapshot>, failure: string) =>
     void run(async () => setStatus(await write()), failure, key)
 
   const deleteServerCopy = (scope: SyncDeleteScope) => {
-    setDeleteOpen(false)
+    deleteDrawer.close()
     void setSetting('syncRidesBannerDismissed', true)
     save(
       'delete',
@@ -204,9 +205,7 @@ export default function SyncSettingsScreen() {
       </PageScrollView>
 
       <EdgeDrawer
-        visible={deleteOpen}
-        triggerRef={deleteAnchorRef}
-        onClose={() => setDeleteOpen(false)}
+        {...deleteDrawer.props}
         title="Delete from server"
         icon={TrashIcon}
         iconColor={theme.status.error.color}

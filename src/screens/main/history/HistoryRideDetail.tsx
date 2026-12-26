@@ -1,5 +1,5 @@
 import { useRideFormat } from '@/modules/history/hooks/useRideFormat'
-import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { StyleSheet, View } from 'react-native'
 
 import { ExportIcon, TrashIcon } from 'phosphor-react-native'
@@ -7,6 +7,7 @@ import { Button } from '@/components/base/Button'
 import { theme } from '@/constants/theme'
 import { FadeCardModal } from '@/components/modals/FadeCardModal'
 import { InfoModal } from '@/components/modals/InfoModal'
+import { useOverlay } from '@/components/overlays/useOverlay'
 import { rideExportOptions } from '@/modules/history/lib/rideExport'
 import { rideExportLabels, shareRideExport } from '@/modules/history/lib/shareRideExport'
 import { ConfirmModal } from '@/components/modals/ConfirmModal'
@@ -25,7 +26,6 @@ interface HistoryRideDetailProps {
   busy: boolean
   onRemoveSession: () => void
   onPanelHeightChange: (height: number) => void
-  listButtonRef: RefObject<View | null>
 }
 
 const NO_FAVORITE_RANGES: { startMs: number; endMs: number }[] = []
@@ -37,24 +37,13 @@ export function HistoryRideDetail({
   busy,
   onRemoveSession,
   onPanelHeightChange,
-  listButtonRef,
 }: HistoryRideDetailProps) {
   const { formatRideTime } = useRideFormat()
   const [deleteVisible, setDeleteVisible] = useState(false)
   const [trimName, setTrimName] = useState('')
-  const [actionsVisible, setActionsVisible] = useState(false)
-  const [exportError, setExportError] = useState<string | null>(null)
+  const actions = useOverlay()
+  const exportFailure = useOverlay<string>()
   const [exporting, setExporting] = useState(false)
-  const pendingAction = useRef<(() => void) | null>(null)
-  const afterActionsDismissed = () => {
-    const action = pendingAction.current
-    pendingAction.current = null
-    action?.()
-  }
-  const dismissForAction = (action: () => void) => {
-    pendingAction.current = action
-    setActionsVisible(false)
-  }
   const openFavorite = favoriteMode ? history.openFavorite : null
 
   const loadRodeWith = useRodeWithStore((s) => s.load)
@@ -136,7 +125,6 @@ export function HistoryRideDetail({
         mediaUnmatched={history.mediaHistory.unmatched}
         mediaLoading={history.mediaHistory.loading}
         mediaError={history.mediaHistory.error}
-        listButtonRef={listButtonRef}
         onPrevious={handlePrevious}
         onNext={handleNext}
         onOpenList={handleOpenList}
@@ -178,7 +166,7 @@ export function HistoryRideDetail({
         }
         onSelectTab={history.selectHistoryTab}
         onBack={history.exitHistory}
-        onOpenActions={() => setActionsVisible(true)}
+        onOpenActions={() => actions.open()}
         onCancelTrim={() => {
           setTrimName('')
           void history.cancelTrim()
@@ -189,10 +177,8 @@ export function HistoryRideDetail({
       />
 
       <FadeCardModal
-        visible={actionsVisible}
+        {...actions.props}
         title={openFavorite ? 'Favorite actions' : 'Ride actions'}
-        onDismiss={() => setActionsVisible(false)}
-        onDismissed={afterActionsDismissed}
         scrollable={false}
       >
         {(['gpx', 'csv', 'floaty'] as const).map((format) => (
@@ -204,11 +190,11 @@ export function HistoryRideDetail({
             loading={exporting}
             onPress={() => {
               const options = rideExportOptions(session, openFavorite)
-              dismissForAction(() => {
+              actions.closeThen(() => {
                 setExporting(true)
                 void shareRideExport(options, format)
                   .catch((cause: unknown) =>
-                    setExportError(
+                    exportFailure.open(
                       cause instanceof Error ? cause.message : 'Could not export ride',
                     ),
                   )
@@ -233,16 +219,15 @@ export function HistoryRideDetail({
           disabled={busy}
           testID={openFavorite ? 'favorite-delete' : 'history-delete'}
           onPress={() =>
-            dismissForAction(openFavorite ? () => setDeleteVisible(true) : onRemoveSession)
+            actions.closeThen(openFavorite ? () => setDeleteVisible(true) : onRemoveSession)
           }
         />
       </FadeCardModal>
       <InfoModal
-        visible={exportError != null}
+        {...exportFailure.props}
         title="Export failed"
-        message={exportError ?? ''}
+        message={exportFailure.value ?? ''}
         variant="danger"
-        onDismiss={() => setExportError(null)}
       />
       <ConfirmModal
         visible={deleteVisible}

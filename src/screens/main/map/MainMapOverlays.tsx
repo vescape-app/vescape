@@ -50,7 +50,7 @@ export function MainMapOverlays({
         }
         message={selectedHistoryMarker ? formatHistoryMarker(selectedHistoryMarker) : ''}
         dismissLabel="Close"
-        onDismiss={onDismissHistoryMarker}
+        onRequestClose={onDismissHistoryMarker}
       />
       <LegalLimitCountrySheet
         country={legalLimitsActive ? selectedLegalCountry : null}

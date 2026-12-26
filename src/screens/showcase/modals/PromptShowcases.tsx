@@ -97,7 +97,7 @@ export function TextPromptModalShowcase() {
           setVisible(false)
           console.log(value)
         }}
-        onDismiss={() => setVisible(false)}
+        onRequestClose={() => setVisible(false)}
       />
     </ShowcaseCard>
   )
@@ -123,7 +123,7 @@ export function TextPromptModalClearableShowcase() {
           setVisible(false)
           console.log(value)
         }}
-        onDismiss={() => setVisible(false)}
+        onRequestClose={() => setVisible(false)}
       />
     </ShowcaseCard>
   )

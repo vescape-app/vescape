@@ -54,7 +54,7 @@ export function BoardConfigChangeNoticeModalView({
       visible={visible}
       title="Board configuration changed"
       showClose={false}
-      onDismiss={onDismiss}
+      onRequestClose={onDismiss}
       footer={<Button label="Dismiss" onPress={onDismiss} />}
     >
       <Text style={styles.intro}>{boardName} was changed outside Vescape.</Text>

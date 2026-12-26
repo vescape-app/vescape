@@ -19,7 +19,7 @@ import { theme } from '@/constants/theme'
 export function FadeCardModalShowcase() {
   const [visible, setVisible] = useState(false)
   const [dismissible, setDismissible] = useState(true)
-  const [dismissedCount, setDismissedCount] = useState(0)
+  const [closedCount, setClosedCount] = useState(0)
 
   return (
     <ShowcaseCard
@@ -32,13 +32,13 @@ export function FadeCardModalShowcase() {
       }
     >
       <Text style={styles.previewHint}>
-        The shared card shell behind ConfirmModal, InfoModal and the Release surfaces. Native
-        dismissals: {dismissedCount}
+        The shared card shell behind ConfirmModal, InfoModal and the Release surfaces. Closed:{' '}
+        {closedCount}
       </Text>
       <FadeCardModal
         visible={visible}
-        onDismiss={dismissible ? () => setVisible(false) : undefined}
-        onDismissed={() => setDismissedCount((count) => count + 1)}
+        onRequestClose={dismissible ? () => setVisible(false) : undefined}
+        onClosed={() => setClosedCount((count) => count + 1)}
         title="Card title"
         titleIcon={InfoIcon}
         titleIconColor={theme.palette.sky.color}
@@ -95,7 +95,7 @@ export function InfoModalShowcase() {
         visible={visible}
         title="Motor Temperature"
         message="Measures heat at the motor stator. High temperatures reduce magnet strength and can damage winding insulation. Keep below 150°C for longevity."
-        onDismiss={() => setVisible(false)}
+        onRequestClose={() => setVisible(false)}
       />
     </ShowcaseCard>
   )

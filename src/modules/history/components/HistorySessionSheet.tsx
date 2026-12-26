@@ -1,5 +1,5 @@
 import { useRideFormat } from '@/modules/history/hooks/useRideFormat'
-import { useCallback, useMemo, useRef, useState, type RefObject } from 'react'
+import { useCallback, useMemo, useRef, useState } from 'react'
 import { Pressable, StyleSheet, View, useWindowDimensions } from 'react-native'
 import { Text } from '@/components/base/Text'
 import {
@@ -61,14 +61,14 @@ const FAVORITE_NOUN = { one: 'favorite', other: 'favorites' }
 
 interface HistorySessionSheetProps {
   visible: boolean
-  triggerRef: RefObject<View | null>
   favoriteMode: boolean
   sessions: HistorySession[]
   favorites: Favorite[]
   selectedSessionId: string | null
   hasMore: boolean
   loadingMore: boolean
-  onClose: () => void
+  onRequestClose: () => void
+  onClosed?: () => void
   onSelectSession: (session: HistorySession) => void
   onSelectTab: (tab: 'history' | 'favorites') => void
   onLoadMore: () => void
@@ -77,14 +77,14 @@ interface HistorySessionSheetProps {
 
 export function HistorySessionSheet({
   visible,
-  triggerRef,
   favoriteMode,
   sessions: listedSessions,
   favorites,
   selectedSessionId,
   hasMore,
   loadingMore,
-  onClose,
+  onRequestClose,
+  onClosed,
   onSelectSession,
   onLoadMore,
   onSelectTab,
@@ -282,7 +282,6 @@ export function HistorySessionSheet({
   return (
     <EdgeDrawer
       visible={visible}
-      triggerRef={triggerRef}
       header={
         selectActive ? (
           <RideSelectHeader
@@ -345,10 +344,11 @@ export function HistorySessionSheet({
       }
       onBack={selectActive ? exitSelect : undefined}
       contentPageKey={filterOpen ? 'filter' : favoriteMode ? 'favorites' : 'history'}
-      onClose={() => {
+      onRequestClose={onRequestClose}
+      onClosed={() => {
         setFilterOpen(false)
         exitSelect()
-        onClose()
+        onClosed?.()
       }}
       backdropTestID="history-session-sheet-backdrop"
       virtualizedContent={

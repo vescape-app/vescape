@@ -6,7 +6,6 @@ import {
   FieldEditorPopover,
   type FieldEditorTarget,
 } from '@/modules/tune/components/FieldEditorPopover'
-import { useTriggerRef } from '@/components/forms/Dropdown'
 import { TuneDial } from '@/modules/tune/components/TuneDial'
 import { widgetSurface, type WidgetSize } from '@/components/widgets/widgetSurface'
 import { theme, type ThemeColor } from '@/constants/theme'
@@ -71,12 +70,10 @@ function SquareDial({
   help = '',
   onValueChange,
 }: DialWidgetProps) {
-  const triggerRef = useTriggerRef()
   const [open, setOpen] = useState(false)
 
   const target: FieldEditorTarget | null = open
     ? {
-        triggerRef,
         label,
         fieldId: label,
         value,
@@ -92,7 +89,6 @@ function SquareDial({
   return (
     <>
       <Pressable
-        ref={triggerRef}
         style={({ pressed }) => [styles.widget, styles.square, pressed && styles.pressed]}
         onPress={() => setOpen(true)}
         accessibilityLabel={`Edit ${label}`}

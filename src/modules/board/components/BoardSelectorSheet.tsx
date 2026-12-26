@@ -15,6 +15,7 @@ import type { BoardWarningSeverity } from 'vescape-core'
 
 import { Text } from '@/components/base/Text'
 import { EdgeDrawer } from '@/components/overlays/EdgeDrawer'
+import type { Overlay } from '@/components/overlays/useOverlay'
 import { Placeholder } from '@/components/base/Placeholder'
 import { TickText } from '@/components/base/TickText'
 import type { Board } from '@/modules/board/store/boardStore'
@@ -50,9 +51,7 @@ interface BoardSelectorContentProps {
 }
 
 interface BoardSelectorSheetProps extends BoardSelectorContentProps {
-  visible: boolean
-  triggerRef: React.RefObject<View | null>
-  onClose: () => void
+  overlay: Overlay
 }
 
 const PULL_RATE_FONT_SIZE = 11
@@ -336,22 +335,15 @@ export function BoardSelectorContent({
   )
 }
 
-export function BoardSelectorSheet({
-  visible,
-  triggerRef,
-  onClose,
-  ...content
-}: BoardSelectorSheetProps) {
+export function BoardSelectorSheet({ overlay, ...content }: BoardSelectorSheetProps) {
   return (
     <EdgeDrawer
-      visible={visible}
-      triggerRef={triggerRef}
+      {...overlay.props}
       edge="top"
       title="Boards"
       icon={LightningIcon}
       iconColor={theme.palette.sky.color}
       backdropTestID="board-selector-backdrop"
-      onClose={onClose}
     >
       <BoardSelectorContent {...content} />
     </EdgeDrawer>

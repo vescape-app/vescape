@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useState } from 'react'
 import { ScrollView, StyleSheet, View } from 'react-native'
 import { ArrowRightIcon, BatteryChargingIcon } from 'phosphor-react-native'
 
@@ -24,8 +24,6 @@ import { railPreset, type RailId } from '@/modules/board/lib/railPresets'
 export function SetupStep({ wizard }: { wizard: UseAddBoardWizard }) {
   const [sheet, setSheet] = useState<'rails' | 'battery' | null>(null)
   const [railBrand, setRailBrand] = useState<RailBrand | null>(null)
-  const railsRef = useRef<View>(null)
-  const batteryRef = useRef<View>(null)
   const model = getBoardPreset(wizard.boardPresetId)
   const battery = getBatterySummary(wizard.battery)
   const named = Boolean(wizard.name.trim())
@@ -56,33 +54,29 @@ export function SetupStep({ wizard }: { wizard: UseAddBoardWizard }) {
           onRailColorChange={wizard.setRailColorId}
         />
         <SettingsCard>
-          <View ref={railsRef} collapsable={false}>
-            <SettingsRow
-              icon={OnewheelIcon}
-              iconColor={BOARD_HUE.color}
-              label={railsLabel(wizard.railId)}
-              hint={railsHint(wizard.railId, model)}
-              onPress={() => {
-                setRailBrand(null)
-                setSheet('rails')
-              }}
-              testID="add-board-rails-row"
-            />
-          </View>
-          <View ref={batteryRef} collapsable={false}>
-            <SettingsRow
-              icon={BatteryChargingIcon}
-              iconColor={wizard.battery ? theme.palette.green.color : theme.palette.amber.color}
-              label={wizard.battery ? battery.title : 'Set your battery'}
-              hint={
-                wizard.battery
-                  ? `${battery.value}${batteryOrigin(wizard, model)}`
-                  : 'Needed for battery level and alerts'
-              }
-              onPress={() => setSheet('battery')}
-              testID="add-board-battery-row"
-            />
-          </View>
+          <SettingsRow
+            icon={OnewheelIcon}
+            iconColor={BOARD_HUE.color}
+            label={railsLabel(wizard.railId)}
+            hint={railsHint(wizard.railId, model)}
+            onPress={() => {
+              setRailBrand(null)
+              setSheet('rails')
+            }}
+            testID="add-board-rails-row"
+          />
+          <SettingsRow
+            icon={BatteryChargingIcon}
+            iconColor={wizard.battery ? theme.palette.green.color : theme.palette.amber.color}
+            label={wizard.battery ? battery.title : 'Set your battery'}
+            hint={
+              wizard.battery
+                ? `${battery.value}${batteryOrigin(wizard, model)}`
+                : 'Needed for battery level and alerts'
+            }
+            onPress={() => setSheet('battery')}
+            testID="add-board-battery-row"
+          />
         </SettingsCard>
       </ScrollView>
 
@@ -107,8 +101,7 @@ export function SetupStep({ wizard }: { wizard: UseAddBoardWizard }) {
 
       <EdgeDrawer
         visible={sheet === 'rails'}
-        triggerRef={railsRef}
-        onClose={() => setSheet(null)}
+        onRequestClose={() => setSheet(null)}
         contentPageKey={railBrand ?? ''}
         stickyHeader={<RailBrandPills brand={railBrand} onChange={setRailBrand} />}
         title="Rails"
@@ -126,11 +119,10 @@ export function SetupStep({ wizard }: { wizard: UseAddBoardWizard }) {
       </EdgeDrawer>
       {sheet === 'battery' ? (
         <BatteryPickerSheet
-          triggerRef={batteryRef}
           current={wizard.battery}
           suggested={model?.batteryConfig}
           onSubmit={wizard.setBattery}
-          onClose={() => setSheet(null)}
+          onClosed={() => setSheet(null)}
           testIDPrefix="add-board-battery"
         />
       ) : null}

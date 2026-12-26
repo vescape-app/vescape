@@ -19,7 +19,8 @@ interface InfoModalProps {
   message: string
   variant?: keyof typeof ACCENTS
   dismissLabel?: string
-  onDismiss: () => void
+  onRequestClose: () => void
+  onClosed?: () => void
 }
 
 export function InfoModal({
@@ -28,20 +29,22 @@ export function InfoModal({
   message,
   variant = 'info',
   dismissLabel = 'Got it!',
-  onDismiss,
+  onRequestClose,
+  onClosed,
 }: InfoModalProps) {
   const accent = ACCENTS[variant]
 
   return (
     <FadeCardModal
       visible={visible}
-      onDismiss={onDismiss}
+      onRequestClose={onRequestClose}
+      onClosed={onClosed}
       title={title}
       titleIcon={accent.Icon}
       titleIconColor={accent.color}
       titleIconWeight="fill"
       bodyMaxHeight={280}
-      footer={<Button label={dismissLabel} onPress={onDismiss} />}
+      footer={<Button label={dismissLabel} onPress={onRequestClose} />}
     >
       <Text style={styles.message} selectable>
         {message}

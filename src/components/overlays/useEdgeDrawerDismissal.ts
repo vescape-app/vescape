@@ -5,8 +5,6 @@ import {
   useWindowDimensions,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
-  type ReactNativeElement,
-  type View,
 } from 'react-native'
 import { Gesture } from 'react-native-gesture-handler'
 import {
@@ -22,61 +20,66 @@ import {
   DRAWER_INITIAL_OPEN_FRACTION,
   edgeDrawerContentResizeOffset,
   edgeDrawerFocusOffset,
+  edgeDrawerHasCommitted,
   edgeDrawerOpaqueFloorOffset,
   edgeDrawerDragStartsAtEdge,
   edgeDrawerRestoreOffset,
+  edgeDrawerVisibleFraction,
 } from '@/components/overlays/edgeDrawerDismiss'
+import { createDrawerPresentation } from '@/components/overlays/drawerPresentation'
 import { useDrawerScrollEnd } from '@/components/overlays/edgeDrawerScrollEnd'
 import { useDrawerScrollAnimation } from '@/components/overlays/edgeDrawerScrollAnimation'
-import { measureTrigger } from '@/components/overlays/measureTrigger'
+import { useModalClosed } from '@/components/overlays/useModalClosed'
 
 const DRAWER_OPEN_DURATION = 200
 const DRAWER_CLOSE_DURATION = 170
+const PENDING_CLOSE_REVEAL_INTERVAL_MS = 100
 const DRAWER_BOTTOM_CONTENT_PADDING = 32
 
 export interface EdgeDrawerDismissalOptions {
   visible: boolean
-  edge: 'auto' | 'top' | 'bottom'
-  triggerRef: React.RefObject<View | null>
-  initialFocusRef?: React.RefObject<View | null>
+  opensFromTop: boolean
   initialFocusLayout?: { offset: number; height: number }
   virtualized?: boolean
   autoScrollOnContentExpand: boolean
   openFully?: boolean
   contentPageKey?: string
   beforeClose?: () => Promise<boolean>
-  onClose: () => void
-  onReachContentEnd?: () => void
+  onRequestClose: () => void
+  onClosed?: () => void
 }
 
 /* eslint-disable react-hooks/immutability */
 export function useEdgeDrawerDismissal({
   visible,
-  edge,
-  triggerRef,
-  initialFocusRef,
+  opensFromTop,
   initialFocusLayout,
   virtualized = false,
   autoScrollOnContentExpand,
   openFully = false,
   contentPageKey,
   beforeClose,
-  onClose,
-  onReachContentEnd,
+  onRequestClose,
+  onClosed,
 }: EdgeDrawerDismissalOptions) {
   const insets = useSafeAreaInsets()
   const { height } = useWindowDimensions()
   const [mounted, setMounted] = useState(false)
   const checkingClose = useRef(false)
-  const [closeRequested, setCloseRequested] = useState(false)
-  const [opensFromTop, setOpensFromTop] = useState(true)
+  const hiddenByGesture = useRef(false)
+  const latest = useRef({ visible, onRequestClose })
+  useEffect(() => {
+    latest.current = { visible, onRequestClose }
+  })
   const [dismissRange, setDismissRange] = useState(0)
   const [keyboardInset, setKeyboardInset] = useDrawerKeyboardInset(mounted)
   const scrollRef = useRef<ScrollView | FlatList<unknown>>(null)
   const positionedRef = useRef(false)
   const openingScrollPendingRef = useRef(false)
   const indexedFocusAppliedRef = useRef(false)
-  const openStartedRef = useRef(false)
+  const [presentation] = useState(createDrawerPresentation)
+  const pendingReveal = useRef<ReturnType<typeof setInterval>>(undefined)
+  useEffect(() => () => clearInterval(pendingReveal.current), [])
   const dismissRangeRef = useRef(0)
   const previousContentHeightRef = useRef(0)
   const scrollOffsetRef = useRef(0)
@@ -101,6 +104,7 @@ export function useEdgeDrawerDismissal({
   } = useDismissGestures(openingScrollTarget, dismissRangeRef, height, opensFromTop)
   const scrollToOffset = useDrawerScrollToOffset(scrollRef, userScrollRef)
 
+  const animateOpen = useDrawerOpenAnimation(presence)
   const scrollToContentStart = useCallback(
     (range: number) => {
       const contentStart = Math.min(scrollOffsetRef.current, height - insets.top)
@@ -125,12 +129,9 @@ export function useEdgeDrawerDismissal({
   useEffect(() => {
     if (!visible) return
 
-    const openFrom = (fromTop: boolean) => {
-      setOpensFromTop(fromTop)
+    const reset = () => {
       setMounted(true)
       setDismissRange(0)
-      checkingClose.current = false
-      setCloseRequested(false)
       dismissRangeRef.current = 0
       positionedRef.current = false
       openingScrollPendingRef.current = false
@@ -140,91 +141,115 @@ export function useEdgeDrawerDismissal({
       scrollOffsetRef.current = 0
       pinContentStartRef.current = false
       scrollOffset.value = 0
-      openStartedRef.current = false
       dismissArmed.value = false
       openingScrollTarget.value = -1
-      dismissTriggered.value = false
-      resetGestures()
       presence.value = 0
     }
 
-    if (edge !== 'auto') {
-      openFrom(edge === 'top')
-      return
+    checkingClose.current = false
+    hiddenByGesture.current = false
+    dismissTriggered.value = false
+    resetGestures()
+    if (presentation.open() === 'resume') {
+      scrollToContentStart(dismissRangeRef.current)
+      animateOpen()
+    } else {
+      reset()
     }
-
-    void measureTrigger(triggerRef).then((trigger) => {
-      openFrom(trigger.y + trigger.height / 2 < height / 2)
-    })
   }, [
+    animateOpen,
     dismissArmed,
     dismissTriggered,
-    edge,
-    height,
     presence,
+    presentation,
     openingScrollTarget,
     resetGestures,
     scrollOffset,
+    scrollToContentStart,
     setKeyboardInset,
-    triggerRef,
     visible,
   ])
 
-  const animateOpen = useDrawerOpenAnimation(openStartedRef, presence)
   const startOpen = useCallback(() => {
+    if (!presentation.nativeShown() || !latest.current.visible) return
     animateOpen()
     requestAnimationFrame(() => {
       if (positionedRef.current) scrollToOffset(scrollOffsetRef.current, false)
     })
-  }, [animateOpen, scrollToOffset])
+  }, [animateOpen, presentation, scrollToOffset])
 
   const finishClose = useCallback(() => {
-    setCloseRequested(false)
+    if (latest.current.visible) return
+    presentation.closed()
     setMounted(false)
-    setDismissRange(0)
-    onClose()
-  }, [onClose])
+  }, [presentation])
+  const reportClosed = useModalClosed(mounted, onClosed)
 
-  const closing = closeRequested || (!visible && mounted)
+  const closing = !visible && mounted
+
+  const bringIntoView = useCallback(() => {
+    hiddenByGesture.current = false
+    resetGestures()
+    scrollToContentStart(dismissRangeRef.current)
+    dismissTriggered.value = false
+  }, [dismissTriggered, resetGestures, scrollToContentStart])
+
+  const bringIntoViewIfHidden = useCallback(() => {
+    if (!latest.current.visible || dragging.value) return
+    const visibleFraction = edgeDrawerVisibleFraction({
+      offset: scrollOffset.value,
+      range: dismissRangeRef.current,
+      height,
+      opensFromTop,
+    })
+    if (dismissTriggered.value || edgeDrawerHasCommitted(visibleFraction)) bringIntoView()
+  }, [bringIntoView, dismissTriggered, dragging, height, opensFromTop, scrollOffset])
 
   const requestClose = useCallback(async () => {
-    if (checkingClose.current) return
+    if (checkingClose.current || !latest.current.visible) return
     if (beforeClose) {
       checkingClose.current = true
       Keyboard.dismiss()
       let accepted = false
+      pendingReveal.current = setInterval(bringIntoViewIfHidden, PENDING_CLOSE_REVEAL_INTERVAL_MS)
       try {
         accepted = await beforeClose()
       } finally {
+        clearInterval(pendingReveal.current)
         if (!accepted) {
           checkingClose.current = false
-          resetGestures()
-          scrollToContentStart(dismissRangeRef.current)
-          dismissTriggered.value = false
+          bringIntoView()
         }
       }
       if (!accepted) return
     }
-    setCloseRequested(true)
-  }, [beforeClose, dismissTriggered, resetGestures, scrollToContentStart])
+    latest.current.onRequestClose()
+  }, [beforeClose, bringIntoView, bringIntoViewIfHidden])
   const close = useCallback(() => {
     void requestClose()
   }, [requestClose])
+  const closeHidden = useCallback(() => {
+    hiddenByGesture.current = true
+    close()
+  }, [close])
   const finishOpeningScroll = useCallback(() => {
     openingScrollPendingRef.current = false
   }, [])
 
   useEffect(() => {
-    if (!closing || !mounted) return
+    if (!closing) return
 
     presence.value = withTiming(
       0,
-      { duration: DRAWER_CLOSE_DURATION, easing: ReanimatedEasing.in(ReanimatedEasing.quad) },
+      {
+        duration: hiddenByGesture.current ? 0 : DRAWER_CLOSE_DURATION,
+        easing: ReanimatedEasing.in(ReanimatedEasing.quad),
+      },
       (finished) => {
         if (finished) scheduleOnRN(finishClose)
       },
     )
-  }, [closing, finishClose, mounted, presence])
+  }, [closing, finishClose, presence])
 
   const restoreFullyVisible = useCallback(() => {
     const target = edgeDrawerRestoreOffset(dismissRangeRef.current, height, opensFromTop)
@@ -289,28 +314,6 @@ export function useEdgeDrawerDismissal({
             scrollToOffset(scrollOffsetRef.current, false)
           }
           if (!openingScrollPendingRef.current) dismissArmed.value = true
-          if (!initialFocusRef?.current) return
-          requestAnimationFrame(() => {
-            const nativeScrollRef = scrollRef.current?.getNativeScrollRef() as
-              ReactNativeElement | undefined
-            if (!initialFocusRef.current || !nativeScrollRef) return
-            initialFocusRef.current.measureLayout(
-              nativeScrollRef,
-              (_x, focusY, _width, focusHeight) => {
-                const focusedOffset = edgeDrawerFocusOffset({
-                  offset: focusY,
-                  itemHeight: focusHeight,
-                  range,
-                  height,
-                  opensFromTop,
-                })
-                scrollOffsetRef.current = focusedOffset
-                scrollOffset.value = focusedOffset
-                if (openingScrollPendingRef.current) openingScrollTarget.value = focusedOffset
-                scrollToOffset(focusedOffset, false)
-              },
-            )
-          })
         })
         return
       }
@@ -321,11 +324,7 @@ export function useEdgeDrawerDismissal({
       }
 
       const pinsToOwnEdge =
-        !virtualized &&
-        !opensFromTop &&
-        range !== previousRange &&
-        !initialFocusRef &&
-        !initialFocusLayout
+        !virtualized && !opensFromTop && range !== previousRange && !initialFocusLayout
       const liveOffset = openingScrollPendingRef.current
         ? scrollOffsetRef.current
         : scrollOffset.value
@@ -354,7 +353,6 @@ export function useEdgeDrawerDismissal({
       autoScrollOnContentExpand,
       dismissArmed,
       height,
-      initialFocusRef,
       initialFocusLayout,
       insets.top,
       openFully,
@@ -408,10 +406,6 @@ export function useEdgeDrawerDismissal({
     scrollToOffset,
   ])
 
-  const scrollToOpenEdge = useCallback(() => {
-    scrollToOffset(opensFromTop ? 0 : dismissRangeRef.current + height, true)
-  }, [height, opensFromTop, scrollToOffset])
-
   const { handleScrollEnd, handleScrollEndDrag } = useDrawerScrollEnd({
     closing,
     dismissRange,
@@ -425,15 +419,14 @@ export function useEdgeDrawerDismissal({
     dragging,
     flingGuard,
     close,
-    finishClose,
+    closeHidden,
     restoreFullyVisible,
-    onReachContentEnd,
   })
 
   return {
     mounted,
     closing,
-    opensFromTop,
+    reportClosed,
     scrollRef,
     nativeScrollGesture,
     backdropStyle,
@@ -443,7 +436,6 @@ export function useEdgeDrawerDismissal({
       : insets.bottom + DRAWER_BOTTOM_CONTENT_PADDING + keyboardInset,
     close,
     startOpen,
-    scrollToOpenEdge,
     scrollHandler,
     handleContentSizeChange,
     handleScrollEnd,
@@ -543,19 +535,13 @@ function useDrawerKeyboardInset(mounted: boolean) {
   return [keyboardInset, setKeyboardInset] as const
 }
 
-function useDrawerOpenAnimation(
-  openStartedRef: React.RefObject<boolean>,
-  presence: SharedValue<number>,
-) {
-  const startOpen = useCallback(() => {
-    if (openStartedRef.current) return
-    openStartedRef.current = true
+function useDrawerOpenAnimation(presence: SharedValue<number>) {
+  return useCallback(() => {
     presence.value = withTiming(1, {
       duration: DRAWER_OPEN_DURATION,
       easing: ReanimatedEasing.out(ReanimatedEasing.quad),
     })
-  }, [openStartedRef, presence])
-  return startOpen
+  }, [presence])
 }
 
 function useDrawerScrollToOffset(

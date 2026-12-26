@@ -1,6 +1,5 @@
 import { PageScrollView } from '@/components/base/PageScrollView'
-import { useLayoutEffect, useRef, useState } from 'react'
-import type { View } from 'react-native'
+import { useLayoutEffect, useState } from 'react'
 import { KeyboardAvoidingView, Platform, StyleSheet } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { router, useLocalSearchParams, useNavigation } from 'expo-router'
@@ -20,6 +19,7 @@ import { boardTopSpeedKmh } from '@/modules/alerts/lib/boardAlertSettings'
 import { ALERT_METRIC_META } from '@/modules/board/components/add-board-wizard/alertMetricMeta'
 import { EditBoardSettings } from '@/modules/board/components/EditBoardSettings'
 import { EdgeDrawer } from '@/components/overlays/EdgeDrawer'
+import { useOverlay } from '@/components/overlays/useOverlay'
 import { BoardWarningsSheet } from '@/modules/board/components/BoardWarningsSheet'
 import { VescFaultsSheet } from '@/modules/board/components/VescFaultsSheet'
 import { EMPTY_FAULTS, useVescFaultsStore } from '@/modules/board/store/vescFaultsStore'
@@ -52,18 +52,14 @@ export default function EditBoardScreen() {
   const storedWarnings = useBoardWarningsStore((s) => s.warningsByBoard[boardId] ?? EMPTY_WARNINGS)
   const warnings = boardWarningsEnabled ? storedWarnings : EMPTY_WARNINGS
   const faults = useVescFaultsStore((s) => s.faultsByBoard[boardId] ?? EMPTY_FAULTS)
-  const warningsAnchorRef = useRef<View>(null)
-  const [warningsOpen, setWarningsOpen] = useState(false)
-  const faultsAnchorRef = useRef<View>(null)
-  const [faultsOpen, setFaultsOpen] = useState(false)
+  const warningsDrawer = useOverlay()
+  const faultsDrawer = useOverlay()
+  const appearanceDrawer = useOverlay()
+  const alertsDrawer = useOverlay<AlertPresetMetric>()
+  const editingAlertMetric = alertsDrawer.value
   const [batterySheetOpen, setBatterySheetOpen] = useState(false)
-  const batteryAnchorRef = useRef<View>(null)
-  const appearanceAnchorRef = useRef<View>(null)
-  const [appearanceOpen, setAppearanceOpen] = useState(false)
   const [removeConfirmVisible, setRemoveConfirmVisible] = useState(false)
   const removal = useAsyncAction()
-  const alertsAnchorRef = useRef<View>(null)
-  const [editingAlertMetric, setEditingAlertMetric] = useState<AlertPresetMetric | null>(null)
   const { alertSummaries, controller: alertController } = useBoardAlertsEditor(
     editingBoard,
     editingAlertMetric,
@@ -155,19 +151,14 @@ export default function EditBoardScreen() {
               />
             }
             alertSummaries={alertSummaries}
-            alertsAnchorRef={alertsAnchorRef}
-            onOpenAlertMetric={setEditingAlertMetric}
+            onOpenAlertMetric={alertsDrawer.open}
             warningCounts={warningCounts}
-            warningsAnchorRef={warningsAnchorRef}
-            onOpenWarnings={() => setWarningsOpen(true)}
+            onOpenWarnings={warningsDrawer.open}
             faultCount={faults.length}
-            faultsAnchorRef={faultsAnchorRef}
-            onOpenFaults={() => setFaultsOpen(true)}
+            onOpenFaults={faultsDrawer.open}
             onOpenConfig={() => router.push({ pathname: routes.boardConfig, params: { boardId } })}
             onOpenBattery={() => setBatterySheetOpen(true)}
-            batteryAnchorRef={batteryAnchorRef}
-            appearanceAnchorRef={appearanceAnchorRef}
-            onOpenAppearance={() => setAppearanceOpen(true)}
+            onOpenAppearance={appearanceDrawer.open}
             onLink={handleLink}
             onRelink={handleRelink}
             onUnlink={form.unlink}
@@ -177,34 +168,28 @@ export default function EditBoardScreen() {
       </SafeAreaView>
 
       <EdgeDrawer
-        visible={warningsOpen}
-        triggerRef={warningsAnchorRef}
+        {...warningsDrawer.props}
         title="Warnings"
         icon={EngineIcon}
         iconColor={theme.status.caution.color}
-        onClose={() => setWarningsOpen(false)}
       >
         <BoardWarningsSheet boardId={editingBoard.id} warnings={warnings} />
       </EdgeDrawer>
 
       <EdgeDrawer
-        visible={faultsOpen}
-        triggerRef={faultsAnchorRef}
+        {...faultsDrawer.props}
         title="VESC faults"
         icon={WarningDiamondIcon}
         iconColor={theme.status.caution.color}
-        onClose={() => setFaultsOpen(false)}
       >
         <VescFaultsSheet key={editingBoard.id} boardId={editingBoard.id} faults={faults} />
       </EdgeDrawer>
 
       <EdgeDrawer
-        visible={editingAlertMetric !== null}
-        triggerRef={alertsAnchorRef}
+        {...alertsDrawer.props}
         title={editingAlertMetric ? `${ALERT_METRIC_META[editingAlertMetric].name} alerts` : ''}
         icon={editingAlertMetric ? ALERT_METRIC_META[editingAlertMetric].icon : undefined}
         iconColor={theme.palette.amber.color}
-        onClose={() => setEditingAlertMetric(null)}
       >
         {editingAlertMetric ? (
           <MetricAlerts
@@ -216,19 +201,16 @@ export default function EditBoardScreen() {
 
       {batterySheetOpen && (
         <BatteryPickerSheet
-          triggerRef={batteryAnchorRef}
           current={editingBoard.batteryConfig ?? null}
           onSubmit={form.saveBattery}
-          onClose={() => setBatterySheetOpen(false)}
+          onClosed={() => setBatterySheetOpen(false)}
           testIDPrefix="edit-board-battery"
         />
       )}
       <BoardAppearanceEditorSheet
-        visible={appearanceOpen}
-        triggerRef={appearanceAnchorRef}
+        {...appearanceDrawer.props}
         railId={editingBoard.personalization?.railId}
         railColorId={editingBoard.personalization?.railColorId}
-        onClose={() => setAppearanceOpen(false)}
         onSave={async (railId, railColorId) => {
           const current = useBoardStore.getState().boards.find((board) => board.id === boardId)
           if (!current) return

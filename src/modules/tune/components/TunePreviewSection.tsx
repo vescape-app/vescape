@@ -169,7 +169,7 @@ export function TunePreviewSection({
         variant="warning"
         title="Work in progress"
         message={`Tune Editor is a work in progress and is the only place in this app that can change your board's settings.\n\nTune Preview is not a real-world simulation and will never perfectly represent how your board will behave while riding. It is only a comparison tool to help you understand tune behavior and differences between settings.`}
-        onDismiss={() => setPreviewHelpVisible(false)}
+        onRequestClose={() => setPreviewHelpVisible(false)}
       />
     </View>
   )

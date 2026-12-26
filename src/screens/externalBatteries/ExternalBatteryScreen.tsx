@@ -145,7 +145,7 @@ export function ExternalBatteryScreen({
             () => setRenaming(false),
           )
         }
-        onDismiss={() => show(setRenaming, false)}
+        onRequestClose={() => show(setRenaming, false)}
       />
       <ConfirmModal
         visible={deleting}

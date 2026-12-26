@@ -1,8 +1,7 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import {
   Animated,
   Modal,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -14,6 +13,7 @@ import { XIcon, type Icon } from 'phosphor-react-native'
 
 import { Text } from '@/components/base/Text'
 import { SurfaceProvider } from '@/components/controls/surface'
+import { useModalClosed } from '@/components/overlays/useModalClosed'
 import { theme, type ThemeColor } from '@/constants/theme'
 
 const FADE_DURATION = 120
@@ -22,7 +22,8 @@ const DEFAULT_BODY_MAX_HEIGHT = 320
 
 interface FadeCardModalProps {
   visible: boolean
-  onDismiss?: () => void
+  onRequestClose?: () => void
+  onClosed?: () => void
   dismissDisabled?: boolean
   title?: string
   titleIcon?: Icon
@@ -35,13 +36,12 @@ interface FadeCardModalProps {
   bodyMaxHeight?: number
   cardStyle?: StyleProp<ViewStyle>
   children: ReactNode
-  onExited?: () => void
-  onDismissed?: () => void
 }
 
 export function FadeCardModal({
   visible,
-  onDismiss,
+  onRequestClose,
+  onClosed,
   dismissDisabled = false,
   title,
   titleIcon: TitleIcon,
@@ -54,17 +54,12 @@ export function FadeCardModal({
   bodyMaxHeight = DEFAULT_BODY_MAX_HEIGHT,
   cardStyle,
   children,
-  onExited,
-  onDismissed,
 }: FadeCardModalProps) {
   const [opacity] = useState(() => new Animated.Value(0))
   const [scale] = useState(() => new Animated.Value(0.92))
   const [mounted, setMounted] = useState(false)
   const [prevVisible, setPrevVisible] = useState(false)
-  const onExitedRef = useRef(onExited)
-  useEffect(() => {
-    onExitedRef.current = onExited
-  })
+  const reportClosed = useModalClosed(mounted, onClosed)
 
   if (visible !== prevVisible) {
     setPrevVisible(visible)
@@ -82,20 +77,12 @@ export function FadeCardModal({
         Animated.timing(opacity, { toValue: 0, duration: FADE_DURATION, useNativeDriver: true }),
         Animated.timing(scale, { toValue: 0.92, duration: FADE_DURATION, useNativeDriver: true }),
       ]).start(({ finished }) => {
-        if (!finished) return
-        setMounted(false)
-        onExitedRef.current?.()
+        if (finished) setMounted(false)
       })
     }
   }, [visible, mounted, opacity, scale])
 
-  const wasMounted = useRef(false)
-  useEffect(() => {
-    if (wasMounted.current && !mounted && Platform.OS !== 'ios') onDismissed?.()
-    wasMounted.current = mounted
-  }, [mounted, onDismissed])
-
-  const dismiss = onDismiss && !dismissDisabled ? onDismiss : undefined
+  const dismiss = visible && !dismissDisabled ? onRequestClose : undefined
   const header =
     title !== undefined ? (
       <View style={styles.header}>
@@ -111,7 +98,7 @@ export function FadeCardModal({
             {title}
           </Text>
         </View>
-        {onDismiss && showClose ? (
+        {onRequestClose && showClose ? (
           <Pressable
             style={styles.closeButton}
             onPress={dismiss}
@@ -128,20 +115,27 @@ export function FadeCardModal({
   return (
     <Modal
       visible={mounted}
-      onDismiss={onDismissed}
+      onDismiss={reportClosed}
       transparent
       animationType="none"
       onRequestClose={() => dismiss?.()}
     >
       <SurfaceProvider surface="neutral">
-        <Animated.View style={[styles.overlay, { opacity }]}>
-          {onDismiss ? (
+        <Animated.View
+          pointerEvents={visible ? 'auto' : 'none'}
+          style={[styles.overlay, { opacity }]}
+        >
+          {onRequestClose ? (
             <Pressable style={styles.backdrop} onPress={dismiss} disabled={dismissDisabled} />
           ) : null}
           <Animated.View style={[styles.card, cardStyle, { transform: [{ scale }] }]}>
             {header}
             {scrollable ? (
-              <ScrollView style={{ maxHeight: bodyMaxHeight }} contentContainerStyle={styles.body}>
+              <ScrollView
+                style={{ maxHeight: bodyMaxHeight }}
+                contentContainerStyle={styles.body}
+                keyboardShouldPersistTaps="handled"
+              >
                 {children}
               </ScrollView>
             ) : (
