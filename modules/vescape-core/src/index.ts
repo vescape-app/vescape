@@ -2524,6 +2524,7 @@ export type NavigationProfile = 'walking' | 'cycling' | 'driving'
 export interface NavigationEvent {
   navigation: Navigation | null
   computing: boolean
+  nearTarget: boolean
 }
 
 /**
