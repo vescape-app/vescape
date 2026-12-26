@@ -1,5 +1,6 @@
 package app.vescape.wear
 
+import expo.modules.vescapecore.watch.WatchDirectionPoint
 import expo.modules.vescapecore.watch.WatchMapPosition
 import expo.modules.vescapecore.watch.WatchRouteNotice
 import expo.modules.vescapecore.watch.WatchRoutePhase
@@ -19,8 +20,9 @@ class WatchMapSceneStateTest {
     private val ready = WatchRouteStatus(WatchRoutePhase.READY, 7)
     private fun scene(frame: WatchFrame = this.frame, status: WatchRouteStatus? = ready,
         group: WatchRideTogether? = this.group, ambient: Boolean = false, trail: Boolean = true, groupOnTelemetry: Boolean = true,
-        routeOnTelemetry: Boolean = true, streetMap: Boolean = true, mapGauges: Int = 60) =
-        WatchMapSceneState(frame, 7, status, group, ambient, trail, groupOnTelemetry, routeOnTelemetry, streetMap, mapGauges)
+        routeOnTelemetry: Boolean = true, streetMap: Boolean = true, mapGauges: Int = 60,
+        directionPoint: WatchDirectionPoint? = null) =
+        WatchMapSceneState(frame, 7, status, group, ambient, trail, groupOnTelemetry, routeOnTelemetry, streetMap, mapGauges, directionPoint)
 
     @Test fun `navigation ending falls through group and standalone without losing rider history`() {
         val navigation = scene()
@@ -135,5 +137,32 @@ class WatchMapSceneStateTest {
         assertTrue(off.drawMap)
         assertEquals(1f, off.trailAlpha(0f), 0f)
         assertTrue(scene().drawStreetMap)
+    }
+
+    @Test fun `destination pin stays visible across route states while near target hides route dots`() {
+        val far = WatchDirectionPoint(50.01, 19.01, nearTarget = false)
+        val near = WatchDirectionPoint(50.01, 19.01, nearTarget = true)
+        val expected = WatchMapPosition(50.01, 19.01)
+
+        val readyScene = scene(directionPoint = far)
+        assertTrue(readyScene.drawRoute)
+        assertEquals(expected, readyScene.destinationPin)
+        assertFalse(readyScene.destinationPinFailed)
+
+        val nearScene = scene(directionPoint = near)
+        assertTrue(nearScene.hasNavigation)
+        assertFalse(nearScene.drawRoute)
+        assertEquals(expected, nearScene.destinationPin)
+
+        val computing = scene(status = WatchRouteStatus(WatchRoutePhase.COMPUTING), directionPoint = far)
+        assertEquals(expected, computing.destinationPin)
+        assertFalse(computing.destinationPinFailed)
+
+        val failed = scene(status = WatchRouteStatus(WatchRoutePhase.FAILED), directionPoint = far)
+        assertEquals(expected, failed.destinationPin)
+        assertTrue(failed.destinationPinFailed)
+
+        assertNull(scene(directionPoint = null).destinationPin)
+        assertNull(scene(ambient = true, directionPoint = far).destinationPin)
     }
 }

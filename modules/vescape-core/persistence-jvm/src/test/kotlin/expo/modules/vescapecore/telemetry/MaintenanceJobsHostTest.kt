@@ -233,7 +233,7 @@ class MaintenanceJobsHostTest {
     assertEquals(MaintenanceJobOutcome.Completed, rebuildRideSummaries(dao))
     val settings = AppSettings(movingSpeedThresholdKmh = 2.999_999)
     val fingerprint = RideSummariesJob.fingerprint(settings)
-    assertEquals("2|moving=300", fingerprint)
+    assertEquals("3|moving=300", fingerprint)
     dao.publishMaintenanceFingerprint(RideSummariesJob.id, fingerprint, 1)
     assertEquals(fingerprint, dao.storedMaintenanceFingerprint(RideSummariesJob.id))
     assertNotEquals(fingerprint, RideSummariesJob.fingerprint(settings.copy(movingSpeedThresholdKmh = 5.0)))

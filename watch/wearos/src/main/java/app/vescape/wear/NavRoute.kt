@@ -17,6 +17,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.unit.dp
+import expo.modules.vescapecore.watch.WatchMapPosition
 import kotlin.math.hypot
 
 /**
@@ -130,8 +131,72 @@ private fun DrawScope.routeStroke() = Stroke(
     pathEffect = PathEffect.dashPathEffect(floatArrayOf(0.1.dp.toPx(), 4.3.dp.toPx())),
 )
 
+/**
+ * @parity /watch/watchos/NavRoute.swift `DestinationPin`
+ * @parity /src/modules/map/components/NavigationTargetPin.tsx `NavigationTargetPin`
+ */
+@Composable
+internal fun DestinationPin(target: WatchMapPosition, mapView: WatchMapView, color: Color) {
+    val isRound = LocalConfiguration.current.isScreenRound
+    Canvas(modifier = Modifier.fillMaxSize()) {
+        val anchor = mapView.motion.position ?: return@Canvas
+        val offset = mapView.positionOffset
+        val relative = target.offsetFrom(anchor)
+        val projection = WatchMapProjection(
+            width = size.width,
+            height = size.height,
+            riderDropPx = WatchMapProjection.RIDER_DROP.toPx(),
+            edgeInsetPx = WatchMapProjection.ROUTE_EDGE_INSET.toPx(),
+            spanM = mapView.spanM.toDouble(),
+            courseDeg = mapView.courseDeg.toDouble(),
+        )
+        val placed = projection.place(relative.eastM + offset.eastM, relative.northM + offset.northM, marginPx = 0f)
+        val pinSize = DESTINATION_PIN_SIZE.toPx()
+        val scale = pinSize / 40f
+        val originX = placed.x - 20f * scale
+        val originY = placed.y - 39.2f * scale
+        val pinPath = Path().apply {
+            moveTo(originX + 20f * scale, originY + 39.2f * scale)
+            cubicTo(
+                originX + 14.6f * scale, originY + 34.6f * scale,
+                originX + 5f * scale, originY + 25.6f * scale,
+                originX + 5f * scale, originY + 16.5f * scale,
+            )
+            arcTo(
+                rect = Rect(
+                    originX + 5f * scale,
+                    originY + 1.5f * scale,
+                    originX + 35f * scale,
+                    originY + 31.5f * scale,
+                ),
+                startAngleDegrees = 180f,
+                sweepAngleDegrees = 180f,
+                forceMoveTo = false,
+            )
+            cubicTo(
+                originX + 35f * scale, originY + 25.6f * scale,
+                originX + 25.4f * scale, originY + 34.6f * scale,
+                originX + 20f * scale, originY + 39.2f * scale,
+            )
+            close()
+        }
+        clipPath(mapFaceClip(isRound)) {
+            drawPath(pinPath, Color.Black.copy(alpha = DESTINATION_PIN_FILL_ALPHA))
+            drawPath(pinPath, color, style = Stroke(width = DESTINATION_PIN_STROKE_W.toPx(), join = StrokeJoin.Round))
+            drawCircle(
+                color,
+                radius = 4.5f * scale,
+                center = Offset(originX + 20f * scale, originY + 16.5f * scale),
+            )
+        }
+    }
+}
+
 private val GUIDE_HALF_WIDTH = 1.dp
 private val ROUTE_W = 2.5.dp
+private val DESTINATION_PIN_SIZE = 18.dp
+private val DESTINATION_PIN_STROKE_W = 1.5.dp
+private const val DESTINATION_PIN_FILL_ALPHA = 0.65f
 
 private const val ROUTE_ALPHA = 0.55f
 private const val ROUTE_FOCUS_ALPHA = 0.85f

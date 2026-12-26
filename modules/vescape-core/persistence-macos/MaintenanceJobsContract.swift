@@ -165,7 +165,7 @@ func runMaintenanceJobsContract() throws {
     let queue = try freshQueue()
     try require(try rebuildRideSummaries(queue) == .completed, "empty database completes")
     let fingerprint = maintenanceFingerprint(RideSummariesJob(), settings: ["movingSpeedThresholdKmh": 2.999_999])
-    try require(fingerprint == "2|moving=300", "fingerprint format \(fingerprint)")
+    try require(fingerprint == "3|moving=300", "fingerprint format \(fingerprint)")
     try queue.write { try publishMaintenanceFingerprint($0, id: RideSummariesJob().id, fingerprint: fingerprint, nowMs: 1) }
     try require(try queue.read { try storedMaintenanceFingerprint($0, id: RideSummariesJob().id) } == fingerprint, "fingerprint round trip")
     try require(maintenanceFingerprint(RideSummariesJob(), settings: ["movingSpeedThresholdKmh": 5.0]) != fingerprint, "inputs change the fingerprint")

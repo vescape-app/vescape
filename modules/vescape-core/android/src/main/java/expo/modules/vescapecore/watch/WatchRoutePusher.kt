@@ -36,6 +36,32 @@ internal class WatchRoutePusher(
 
     private val generationLock = Any()
     private var generation = 0
+    private var targetGeneration = 0
+
+    fun pushDirectionPoint(target: WatchDirectionPoint?) {
+        val encoded = target?.let(WatchDirectionPointCodec::encode)
+        val request = synchronized(generationLock) { ++targetGeneration }
+        scope.launch {
+            writes.withLock {
+                if (synchronized(generationLock) { request != targetGeneration }) return@withLock
+                if (!WearableApi.available(context)) return@withLock
+                try {
+                    if (encoded == null) {
+                        Tasks.await(dataClient.deleteDataItems(PutDataRequest.create(WATCH_DIRECTION_POINT_PATH).uri))
+                    } else {
+                        val put = PutDataRequest.create(WATCH_DIRECTION_POINT_PATH).apply {
+                            data = encoded
+                            setUrgent()
+                        }
+                        Tasks.await(dataClient.putDataItem(put))
+                    }
+                } catch (error: Exception) {
+                    Log.w(VESC_SESSION_TAG, "Watch direction point push failed", error)
+                    record("watch_direction_point_push_failed", mapOf("error" to error.message))
+                }
+            }
+        }
+    }
 
     fun pushRoute(points: List<GeoPoint>) {
         val encoded = WatchRouteEncoder.encode(points)

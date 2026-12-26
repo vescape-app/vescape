@@ -15,6 +15,8 @@ import okhttp3.WebSocketListener
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
+import kotlin.math.roundToLong
+import kotlin.random.Random
 import androidx.annotation.WorkerThread
 import androidx.annotation.MainThread
 
@@ -42,7 +44,9 @@ internal class RideTogetherObserver(
     private val onPublicRideDemandChanged: () -> Unit = {},
     persistPublicRide: (PublicRideSwitch) -> Unit = {},
     private val lastKnownLocation: () -> Pair<Double, Double>? = { null },
-    now: () -> Long = System::currentTimeMillis,
+    private val now: () -> Long = System::currentTimeMillis,
+    private val jitter: () -> Double = { Random.nextDouble() },
+    private val logWarn: (String) -> Unit = { Log.w(TAG, it) },
     /** @parity /modules/vescape-core/ios/ridetogether/RideTogetherObserver.swift `watchNetwork` */
     private val watchNetwork: (onAvailable: () -> Unit) -> (() -> Unit) = { { } },
     private val sockets: WebSocket.Factory = OkHttpClient.Builder()
@@ -55,6 +59,7 @@ internal class RideTogetherObserver(
     private var socketCredential: DeviceCredential? = null
     private var serverUrl: String? = null
     private var reconnectAttempt = 0
+    private var openedAtMs: Long? = null
     private var stopped = true
     private val signalNotices = RiderSignalNotices()
     private val hazardCues = RideHazardCues()
@@ -144,6 +149,7 @@ internal class RideTogetherObserver(
 
     fun stop() {
         stopped = true
+        openedAtMs = null
         handler.removeCallbacks(reconnectRunnable)
         onlineUnsub?.invoke()
         onlineUnsub = null
@@ -200,6 +206,7 @@ internal class RideTogetherObserver(
 
     private fun dropSocket() {
         handler.removeCallbacks(reconnectRunnable)
+        openedAtMs = null
         val previous = webSocket ?: return
         webSocket = null
         previous.cancel()
@@ -215,6 +222,7 @@ internal class RideTogetherObserver(
 
     private fun tearDownForBlock() {
         handler.removeCallbacks(reconnectRunnable)
+        openedAtMs = null
         webSocket?.close(NORMAL_CLOSURE, "online blocked")
         webSocket = null
         reconnectAttempt = 0
@@ -390,7 +398,7 @@ internal class RideTogetherObserver(
         override fun onOpen(ws: WebSocket, response: Response) {
             handler.post {
                 if (!isCurrentSocket(ws)) return@post
-                reconnectAttempt = 0
+                openedAtMs = now()
                 emitConnection("connected")
             }
         }
@@ -410,13 +418,19 @@ internal class RideTogetherObserver(
         @WorkerThread
         override fun onClosed(ws: WebSocket, code: Int, reason: String) {
             handler.post {
-                if (isCurrentSocket(ws)) scheduleReconnect()
+                if (!isCurrentSocket(ws)) return@post
+                if (code == CLOSE_CODE_REPLACED || code == CLOSE_CODE_REVOKED) {
+                    logWarn("Relay WS closed by server: code=$code reason=$reason")
+                    scheduleReconnect(penalize = true)
+                } else {
+                    scheduleReconnect()
+                }
             }
         }
 
         @WorkerThread
         override fun onFailure(ws: WebSocket, t: Throwable, response: Response?) {
-            Log.w(TAG, "Relay WS failure: ${t.message}")
+            logWarn("Relay WS failure: ${t.message}")
             val code = response?.code
             handler.post {
                 if (!isCurrentSocket(ws)) return@post
@@ -425,19 +439,28 @@ internal class RideTogetherObserver(
                     tearDownForBlock()
                     return@post
                 }
-                scheduleReconnect()
+                scheduleReconnect(penalize = code == RATE_LIMIT_STATUS_CODE)
             }
         }
     }
 
-    private fun scheduleReconnect() {
+    private fun scheduleReconnect(penalize: Boolean = false) {
+        val stable = !penalize && openedAtMs?.let { now() - it >= STABLE_CONNECTION_MS } == true
+        openedAtMs = null
         webSocket = null
         if (stopped) return
         stopHeartbeat()
         publicRide.linkLost()
         emitConnection("disconnected")
+        if (stable) {
+            reconnectAttempt = 0
+        } else if (penalize) {
+            reconnectAttempt = maxOf(reconnectAttempt, PENALIZED_MIN_ATTEMPT)
+        }
         val delays = if (publicRide.needsLink) SHARING_RECONNECT_DELAYS_MS else IDLE_RECONNECT_DELAYS_MS
-        val delay = delays[reconnectAttempt.coerceAtMost(delays.lastIndex)]
+        val base = delays[reconnectAttempt.coerceAtMost(delays.lastIndex)]
+        val factor = 1.0 - JITTER_FRACTION + 2.0 * JITTER_FRACTION * jitter().coerceIn(0.0, 1.0)
+        val delay = (base * factor).roundToLong().coerceAtLeast(1L)
         reconnectAttempt++
         handler.removeCallbacks(reconnectRunnable)
         handler.postDelayed(reconnectRunnable, delay)
@@ -515,11 +538,17 @@ internal class RideTogetherObserver(
     companion object {
         private const val TAG = "RideTogetherObserver"
         private const val NORMAL_CLOSURE = 1000
+        private const val CLOSE_CODE_REPLACED = 4001
+        private const val CLOSE_CODE_REVOKED = 4002
+        private const val RATE_LIMIT_STATUS_CODE = 429
         private const val PING_INTERVAL_SECONDS = 5L
         private const val CONNECT_TIMEOUT_SECONDS = 5L
         private const val HEARTBEAT_INTERVAL_MS = 3_000L
-        private val SHARING_RECONNECT_DELAYS_MS = longArrayOf(500, 1_000, 2_000, 3_000)
-        private val IDLE_RECONNECT_DELAYS_MS = longArrayOf(1_000, 2_000, 5_000, 10_000, 30_000)
+        private const val STABLE_CONNECTION_MS = 15_000L
+        private const val PENALIZED_MIN_ATTEMPT = 2
+        private const val JITTER_FRACTION = 0.25
+        private val SHARING_RECONNECT_DELAYS_MS = longArrayOf(500, 1_000, 2_000, 4_000, 8_000, 15_000, 30_000)
+        private val IDLE_RECONNECT_DELAYS_MS = longArrayOf(1_000, 2_000, 5_000, 10_000, 30_000, 60_000)
 
         /**
          * @parity /modules/vescape-core/ios/ridetogether/RideTogetherObserver.swift `presenceMap`

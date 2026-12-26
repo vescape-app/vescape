@@ -40,6 +40,7 @@ class VescapeSettingsModule : VescapeModuleBase() {
           mapOf(
             "navigation" to NavigationController.get(context).current?.toMap(),
             "computing" to NavigationController.get(context).computing,
+            "nearTarget" to NavigationController.get(context).nearTarget,
           ),
         )
         "onRouteProgress" -> sendEvent(
@@ -270,6 +271,7 @@ class VescapeSettingsModule : VescapeModuleBase() {
         mapOf(
           "navigation" to navigation?.toMap(),
           "computing" to NavigationController.get(appCtx).computing,
+          "nearTarget" to NavigationController.get(appCtx).nearTarget,
         ),
       )
     }
