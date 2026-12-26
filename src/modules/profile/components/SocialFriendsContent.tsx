@@ -52,7 +52,9 @@ export function SocialRiderSearchResults({
       {prefix ? (
         <SearchResults prefix={prefix} onOpenRider={onOpenRider} />
       ) : query.trim() ? (
-        <Text style={styles.notice}>Use up to 20 letters, digits or underscores.</Text>
+        <Text variant="note" tone="secondary">
+          Use up to 20 letters, digits or underscores.
+        </Text>
       ) : (
         <Placeholder
           compact
@@ -185,7 +187,9 @@ export function SocialFriendLists({
       <InlineError message={error} />
       {lists.incoming.length ? (
         <View>
-          <Text style={styles.section}>Requests</Text>
+          <Text variant="caption" tone="secondary" weight="700" style={styles.section}>
+            Requests
+          </Text>
           {lists.incoming.map((rider) => (
             <FriendRow
               key={rider.accountId}
@@ -242,11 +246,15 @@ export function SocialFriendLists({
           }
         />
       ) : !loaded && !loadError ? (
-        <Text style={styles.notice}>Loading friends…</Text>
+        <Text variant="note" tone="secondary">
+          Loading friends…
+        </Text>
       ) : null}
       {lists.outgoing.length ? (
         <View>
-          <Text style={styles.section}>Sent</Text>
+          <Text variant="caption" tone="secondary" weight="700" style={styles.section}>
+            Sent
+          </Text>
           {lists.outgoing.map((rider) => (
             <FriendRow
               key={rider.accountId}
@@ -264,14 +272,10 @@ export function SocialFriendLists({
 
 const styles = StyleSheet.create({
   section: {
-    color: theme.neutral.textSecondary,
-    fontSize: 11,
-    fontWeight: '700',
     textTransform: 'uppercase',
   },
-  sections: { gap: 8 },
+  sections: { gap: theme.space.sm },
   addFriend: { alignSelf: 'flex-end' },
-  notice: { color: theme.neutral.textSecondary, fontSize: 12, lineHeight: 17 },
   pending: { opacity: 0.6 },
   searchEmpty: { minHeight: SKELETON_WIDTHS.length * SKELETON_ROW_HEIGHT },
   skeletonRow: {
@@ -280,6 +284,6 @@ const styles = StyleSheet.create({
     gap: 7,
     minHeight: SKELETON_ROW_HEIGHT,
   },
-  skeletonAvatar: { width: 32, height: 32, borderRadius: 16 },
+  skeletonAvatar: { width: 32, height: 32, borderRadius: theme.radius.pill },
   skeletonText: { flex: 1 },
 })

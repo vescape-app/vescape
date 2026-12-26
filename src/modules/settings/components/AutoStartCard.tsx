@@ -1,14 +1,14 @@
-import { LayoutAnimation, Platform, StyleSheet, UIManager, View } from 'react-native'
+import { LayoutAnimation, Platform, UIManager, View } from 'react-native'
 import { CheckIcon, ClockCountdownIcon, RocketLaunchIcon } from 'phosphor-react-native'
 
 import { Text } from '@/components/base/Text'
 import { Button } from '@/components/base/Button'
 import { SettingsCard } from '@/components/settings/SettingsCard'
 import { SettingsRow } from '@/components/settings/SettingsRow'
-import { Switch } from '@/components/controls/Switch'
 import { SettingsSectionTitle } from '@/components/settings/SettingsSectionTitle'
 import { Stepper } from '@/components/forms/Stepper'
 import { theme } from '@/constants/theme'
+import { createThemedStyles } from '@/hooks/createThemedStyles'
 
 if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
   UIManager.setLayoutAnimationEnabledExperimental(true)
@@ -50,6 +50,7 @@ export function AutoStartCard({
   onDisableBoard,
   onCooldownChange,
 }: AutoStartCardProps) {
+  const styles = useStyles()
   const armed = new Set(armedBoardIds)
   const noBoards = boards.length === 0
   const nothingArmed = enabled && armed.size === 0
@@ -92,13 +93,10 @@ export function AutoStartCard({
           }
           label="Auto start app"
           hint={hint}
-          right={
-            <Switch
-              value={enabled}
-              disabled={masterBusy || (noBoards && !enabled)}
-              onValueChange={toggle}
-            />
-          }
+          control="switch"
+          checked={enabled}
+          disabled={masterBusy || (noBoards && !enabled)}
+          onPress={() => toggle(!enabled)}
         />
 
         {enabled && !noBoards ? (
@@ -108,10 +106,12 @@ export function AutoStartCard({
               return (
                 <View key={board.id} style={styles.boardRow}>
                   <View style={styles.boardText}>
-                    <Text style={[styles.boardName, isArmed && styles.boardNameArmed]}>
+                    <Text variant="label" tone={isArmed ? 'green' : 'primary'}>
                       {board.name}
                     </Text>
-                    <Text style={styles.boardBleId}>{board.bleId}</Text>
+                    <Text variant="caption" tone="muted">
+                      {board.bleId}
+                    </Text>
                   </View>
                   <Button
                     label={isArmed ? 'Enabled' : 'Enable'}
@@ -154,22 +154,19 @@ export function AutoStartCard({
   )
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((t) => ({
   boardList: {
-    paddingHorizontal: 16,
+    paddingHorizontal: theme.space.lg,
     paddingVertical: 6,
     gap: 2,
-    backgroundColor: theme.neutral.surface,
+    backgroundColor: t.neutral.surface,
   },
   boardRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 12,
+    gap: theme.space.md,
     paddingVertical: 10,
   },
   boardText: { flex: 1, gap: 2 },
-  boardName: { color: theme.neutral.textPrimary, fontSize: 15, fontWeight: '600' },
-  boardNameArmed: { color: theme.palette.green.text },
-  boardBleId: { fontSize: 11, color: theme.neutral.textMuted },
-})
+}))

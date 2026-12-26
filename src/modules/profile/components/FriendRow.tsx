@@ -1,8 +1,9 @@
 import type { ReactNode } from 'react'
-import { Pressable, StyleSheet, View } from 'react-native'
+import { StyleSheet, View } from 'react-native'
 import { BroadcastIcon, CaretRightIcon, UserCircleIcon } from 'phosphor-react-native'
 
 import { Text } from '@/components/base/Text'
+import { Touchable } from '@/components/base/Touchable'
 import { useResolvedNeutralColors } from '@/hooks/useTheme'
 import { theme } from '@/constants/theme'
 
@@ -35,28 +36,38 @@ export function FriendRow({
       ]}
       testID={testID}
     >
-      <Pressable accessibilityRole="button" onPress={onPress} style={styles.identity}>
+      <Touchable onPress={onPress} style={styles.identity}>
         <View accessible={false}>
           <UserCircleIcon size={32} color={neutral.textSecondary} weight="thin" />
           {status ? <View style={[styles.dot, { backgroundColor: dotColor }]} /> : null}
         </View>
-        <Text numberOfLines={1} style={styles.nick}>
+        <Text variant="detail" weight="700" numberOfLines={1} style={styles.nick}>
           {nick}
-          {nationality ? <Text style={styles.caption}>{`  ${nationality}`}</Text> : null}
+          {nationality ? (
+            <Text
+              variant="caption"
+              tone="secondary"
+              style={styles.caption}
+            >{`  ${nationality}`}</Text>
+          ) : null}
         </Text>
         {status ? (
           <View style={styles.status}>
-            {riding ? <BroadcastIcon size={12} color={theme.palette.green.color} /> : null}
+            {riding ? (
+              <BroadcastIcon size={theme.iconSize.xs} color={theme.palette.green.color} />
+            ) : null}
             <Text
+              variant="caption"
+              tone={riding ? 'green' : 'secondary'}
               numberOfLines={1}
-              style={[styles.caption, riding && { color: theme.palette.green.text }]}
+              style={styles.caption}
             >
               {status}
             </Text>
           </View>
         ) : null}
-        {riding ? <CaretRightIcon size={14} color={neutral.textSecondary} /> : null}
-      </Pressable>
+        {riding ? <CaretRightIcon size={theme.iconSize.sm} color={neutral.textSecondary} /> : null}
+      </Touchable>
       {trailing}
     </View>
   )
@@ -71,10 +82,17 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 7,
-    paddingVertical: 8,
+    paddingVertical: theme.space.sm,
   },
-  dot: { position: 'absolute', top: 1, left: 1, width: 8, height: 8, borderRadius: 4 },
-  nick: { flex: 1, minWidth: 0, color: theme.neutral.textPrimary, fontSize: 13, fontWeight: '700' },
-  status: { flexDirection: 'row', alignItems: 'center', gap: 4, flexShrink: 1 },
-  caption: { color: theme.neutral.textSecondary, fontSize: 11, lineHeight: 17, flexShrink: 1 },
+  dot: {
+    position: 'absolute',
+    top: 1,
+    left: 1,
+    width: 8,
+    height: 8,
+    borderRadius: theme.radius.pill,
+  },
+  nick: { flex: 1, minWidth: 0 },
+  status: { flexDirection: 'row', alignItems: 'center', gap: theme.space.xs, flexShrink: 1 },
+  caption: { lineHeight: 17, flexShrink: 1 },
 })

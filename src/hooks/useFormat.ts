@@ -3,8 +3,6 @@ import {
   formatDistanceMeters,
   formatSpeedKmh,
   formatSpeedValue,
-  formatTemperatureC,
-  formatTemperatureValue,
   speedUnit,
   temperatureSymbol,
 } from '@/helpers/units'
@@ -30,38 +28,14 @@ export function useFormat() {
     (meters: number) => formatDistanceMeters(meters, distanceUnit),
     [distanceUnit],
   )
-  const formatTemperature = useCallback(
-    (celsius: number, precision = 0): string => {
-      'worklet'
-      return formatTemperatureValue(celsius, temperatureUnit, precision)
-    },
-    [temperatureUnit],
-  )
-  const formatTemperatureWithUnit = useCallback(
-    (celsius: number, precision = 0): string => {
-      'worklet'
-      return formatTemperatureC(celsius, temperatureUnit, precision)
-    },
-    [temperatureUnit],
-  )
   return useMemo(
     () => ({
       formatSpeed,
       formatSpeedWithUnit,
       formatDistance,
       speedUnit: speedUnit(distanceUnit),
-      formatTemperature,
-      formatTemperatureWithUnit,
       temperatureUnit: temperatureSymbol(temperatureUnit),
     }),
-    [
-      formatSpeed,
-      formatSpeedWithUnit,
-      formatDistance,
-      distanceUnit,
-      formatTemperature,
-      formatTemperatureWithUnit,
-      temperatureUnit,
-    ],
+    [formatSpeed, formatSpeedWithUnit, formatDistance, distanceUnit, temperatureUnit],
   )
 }

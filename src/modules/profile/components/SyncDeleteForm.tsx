@@ -74,7 +74,7 @@ export function SyncDeleteForm({ onDelete }: SyncDeleteFormProps) {
           />
         ))}
       </SettingsCard>
-      <Text style={styles.note}>
+      <Text variant="paragraph" tone="secondary">
         {chosen ? `${chosen.consequence} ` : ''}Data on this phone stays. Anything that’s only on
         the server is gone for good.
       </Text>
@@ -94,11 +94,6 @@ export function SyncDeleteForm({ onDelete }: SyncDeleteFormProps) {
 
 const styles = StyleSheet.create({
   form: {
-    gap: 16,
-  },
-  note: {
-    color: theme.neutral.textSecondary,
-    fontSize: 13,
-    lineHeight: 19,
+    gap: theme.space.lg,
   },
 })

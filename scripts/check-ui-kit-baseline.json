@@ -2,27 +2,10 @@
   "src/app/_layout.tsx": {
     "fontSize": 1
   },
-  "src/app/control/battery/raw.tsx": {
-    "staticColor": 1
-  },
-  "src/app/control/state/index.tsx": {
-    "fontSize": 2,
-    "staticColor": 3
-  },
   "src/app/editBoard/link.tsx": {
     "staticColor": 1
   },
   "src/app/index.tsx": {
-    "staticColor": 1
-  },
-  "src/app/settings.tsx": {
-    "fontSize": 2,
-    "staticColor": 2
-  },
-  "src/app/settings/alert-sounds.tsx": {
-    "staticColor": 1
-  },
-  "src/app/settings/automation.tsx": {
     "staticColor": 1
   },
   "src/app/settings/components/base.tsx": {
@@ -38,50 +21,12 @@
   "src/app/settings/components/tune.tsx": {
     "fontSize": 1
   },
-  "src/app/settings/database.tsx": {
-    "fontSize": 1,
-    "staticColor": 4
-  },
   "src/app/settings/dev.tsx": {
-    "staticColor": 1
-  },
-  "src/app/settings/diagnostics.tsx": {
-    "staticColor": 1
-  },
-  "src/app/settings/eventLog.tsx": {
-    "pressable": 1,
-    "fontSize": 9,
-    "staticColor": 15
-  },
-  "src/app/settings/graphs.tsx": {
-    "fontSize": 4,
-    "staticColor": 5
-  },
-  "src/app/settings/history.tsx": {
-    "fontSize": 1,
-    "staticColor": 2
-  },
-  "src/app/settings/live-telemetry.tsx": {
-    "staticColor": 1
-  },
-  "src/app/settings/map.tsx": {
     "staticColor": 1
   },
   "src/app/settings/navigationDiagnostic.tsx": {
     "fontSize": 3,
     "staticColor": 7
-  },
-  "src/app/settings/other.tsx": {
-    "staticColor": 1
-  },
-  "src/app/settings/raw-settings.tsx": {
-    "staticColor": 1
-  },
-  "src/app/settings/units.tsx": {
-    "staticColor": 1
-  },
-  "src/app/settings/watch.tsx": {
-    "staticColor": 1
   },
   "src/components/base/IconButton.tsx": {
     "staticColor": 1
@@ -213,10 +158,6 @@
     "fontSize": 2,
     "staticColor": 1
   },
-  "src/modules/diagnostics/components/VirtualHubCard.tsx": {
-    "fontSize": 2,
-    "staticColor": 2
-  },
   "src/modules/history/components/HistoryMetricLegend.tsx": {
     "fontSize": 1,
     "staticColor": 1
@@ -242,96 +183,27 @@
     "fontSize": 1,
     "staticColor": 4
   },
-  "src/modules/profile/components/AccountPill.tsx": {
-    "pressable": 1,
-    "fontSize": 2,
-    "staticColor": 2
-  },
   "src/modules/profile/components/CountryPicker.tsx": {
-    "pressable": 2,
-    "fontSize": 3,
-    "staticColor": 2
-  },
-  "src/modules/profile/components/FriendAction.tsx": {
-    "fontSize": 1,
-    "staticColor": 1
-  },
-  "src/modules/profile/components/FriendRow.tsx": {
-    "pressable": 1,
-    "fontSize": 2,
-    "staticColor": 2
-  },
-  "src/modules/profile/components/ProfileStatsDetails.tsx": {
-    "pressable": 1,
-    "fontSize": 4,
-    "staticColor": 5
+    "fontSize": 1
   },
   "src/modules/profile/components/ProfileStatsGrid.tsx": {
-    "pressable": 1,
-    "fontSize": 6,
-    "staticColor": 2
+    "fontSize": 4
   },
   "src/modules/profile/components/RiderNickForm.tsx": {
     "fontSize": 3,
     "staticColor": 3
   },
-  "src/modules/profile/components/RiderProfileCard.tsx": {
-    "fontSize": 2,
-    "staticColor": 2
-  },
-  "src/modules/profile/components/SocialFriendsContent.tsx": {
-    "fontSize": 2,
-    "staticColor": 2
-  },
-  "src/modules/profile/components/SyncDeleteForm.tsx": {
-    "fontSize": 1,
-    "staticColor": 1
-  },
-  "src/modules/profile/screens/ClerkAccountScreen.tsx": {
-    "fontSize": 3,
-    "staticColor": 4
-  },
   "src/modules/profile/screens/ClerkAuthScreen.tsx": {
     "staticColor": 1
   },
-  "src/modules/profile/screens/ClerkProfileScreen.tsx": {
-    "fontSize": 1,
-    "staticColor": 3
-  },
   "src/modules/release/components/AppBlockScreen.tsx": {
-    "fontSize": 3,
-    "staticColor": 6
-  },
-  "src/modules/release/screens/ReleaseNotesScreen.tsx": {
-    "fontSize": 1,
-    "staticColor": 2
+    "fontSize": 1
   },
   "src/modules/ride-together/components/PublicRideSector.tsx": {
     "fontSize": 1
   },
   "src/modules/ride-together/components/RideTogetherHeader.tsx": {
     "fontSize": 1
-  },
-  "src/modules/settings/components/AutoStartCard.tsx": {
-    "fontSize": 2,
-    "staticColor": 4
-  },
-  "src/modules/settings/components/DiscordPill.tsx": {
-    "fontSize": 2,
-    "staticColor": 2
-  },
-  "src/modules/settings/components/SpeedScaledVolumeRow.tsx": {
-    "fontSize": 2,
-    "staticColor": 2
-  },
-  "src/modules/settings/components/ThemePicker.tsx": {
-    "fontSize": 1,
-    "staticColor": 2
-  },
-  "src/modules/settings/screens/SoundsSettingsScreen.tsx": {
-    "pressable": 3,
-    "fontSize": 7,
-    "staticColor": 21
   },
   "src/modules/tune/components/BasicSliderCell.tsx": {
     "fontSize": 1
@@ -416,26 +288,11 @@
     "fontSize": 2,
     "staticColor": 2
   },
-  "src/screens/profileStats/ProfileStatsScreen.tsx": {
-    "staticColor": 1
-  },
-  "src/screens/report-problem/DetailsStep.tsx": {
-    "pressable": 1,
-    "fontSize": 4,
-    "staticColor": 4
-  },
-  "src/screens/report-problem/IncludeStep.tsx": {
-    "pressable": 1,
-    "fontSize": 7,
-    "staticColor": 6
-  },
   "src/screens/report-problem/ReportProblemScreen.tsx": {
-    "fontSize": 3,
-    "staticColor": 4
+    "fontSize": 1
   },
   "src/screens/report-problem/ReportStatusView.tsx": {
-    "fontSize": 7,
-    "staticColor": 7
+    "fontSize": 1
   },
   "src/screens/showcase/board/BoardPillShowcase.tsx": {
     "fontSize": 1,

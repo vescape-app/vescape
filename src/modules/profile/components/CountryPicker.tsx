@@ -1,11 +1,13 @@
 import { useState } from 'react'
-import { FlatList, Pressable, StyleSheet, View } from 'react-native'
+import { FlatList, View } from 'react-native'
 import { CaretDownIcon, CheckIcon } from 'phosphor-react-native'
 
 import { Text } from '@/components/base/Text'
+import { Touchable } from '@/components/base/Touchable'
 import { inputBase } from '@/components/forms/Input'
 import { FadeCardModal } from '@/components/modals/FadeCardModal'
 import { theme } from '@/constants/theme'
+import { createThemedStyles } from '@/hooks/createThemedStyles'
 import { useResolvedControlColors } from '@/hooks/useTheme'
 import {
   COUNTRIES,
@@ -25,6 +27,7 @@ export function CountryPicker({
   value: string
   onChange: (code: string) => void
 }) {
+  const styles = useStyles()
   const [open, setOpen] = useState(false)
   const control = useResolvedControlColors()
   const country = countryByCode(value)
@@ -35,24 +38,21 @@ export function CountryPicker({
 
   return (
     <>
-      <Pressable
-        style={[
-          styles.trigger,
-          { backgroundColor: control.background, borderColor: control.border },
-        ]}
+      <Touchable
+        style={styles.trigger}
         onPress={() => setOpen(true)}
-        accessibilityRole="button"
         accessibilityLabel={`Country, ${country?.name ?? 'none'}`}
       >
         <Text style={styles.flag}>{country ? countryFlag(country.code) : '🏳️'}</Text>
         <Text
           numberOfLines={1}
-          style={[styles.triggerText, { color: country ? control.text : control.textMuted }]}
+          variant="label"
+          style={[styles.name, { color: country ? control.text : control.textMuted }]}
         >
           {country?.name ?? 'No country'}
         </Text>
-        <CaretDownIcon size={14} color={control.textMuted} weight="bold" />
-      </Pressable>
+        <CaretDownIcon size={theme.iconSize.sm} color={control.textMuted} weight="bold" />
+      </Touchable>
 
       <FadeCardModal
         visible={open}
@@ -70,32 +70,34 @@ export function CountryPicker({
           renderItem={({ item, index }) => {
             const selected = index === selectedIndex
             return (
-              <Pressable
-                style={({ pressed }) => [
-                  styles.row,
-                  selected && styles.rowSelected,
-                  pressed && styles.rowPressed,
-                ]}
+              <Touchable
+                style={[styles.row, selected && styles.rowSelected]}
+                selected={selected}
                 onPress={() => {
                   onChange(item.code)
                   setOpen(false)
                 }}
                 accessibilityRole="menuitem"
-                accessibilityState={{ selected }}
               >
                 <Text style={styles.flag}>{item.code ? countryFlag(item.code) : '🏳️'}</Text>
                 <Text
+                  variant="label"
+                  weight={selected ? '700' : '500'}
                   numberOfLines={1}
-                  style={[styles.rowText, selected && styles.rowTextSelected]}
+                  style={styles.name}
                 >
                   {item.name}
                 </Text>
                 {selected ? (
-                  <CheckIcon size={14} color={theme.palette.sky.color} weight="bold" />
+                  <CheckIcon
+                    size={theme.iconSize.sm}
+                    color={theme.palette.sky.color}
+                    weight="bold"
+                  />
                 ) : (
                   <View style={styles.checkSpace} />
                 )}
-              </Pressable>
+              </Touchable>
             )
           }}
         />
@@ -104,17 +106,17 @@ export function CountryPicker({
   )
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((t) => ({
   trigger: {
     ...inputBase,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: theme.space.sm,
+    backgroundColor: t.control.background,
+    borderColor: t.control.border,
   },
-  triggerText: {
+  name: {
     flex: 1,
-    fontSize: 15,
-    fontWeight: '600',
   },
   flag: {
     fontSize: 18,
@@ -126,26 +128,14 @@ const styles = StyleSheet.create({
     height: ROW_HEIGHT,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
-    paddingHorizontal: 12,
-    borderRadius: 8,
+    gap: theme.space.md,
+    paddingHorizontal: theme.space.md,
+    borderRadius: theme.radius.sm,
   },
   rowSelected: {
-    backgroundColor: theme.neutral.surfaceDeep,
-  },
-  rowPressed: {
-    opacity: 0.6,
-  },
-  rowText: {
-    flex: 1,
-    color: theme.neutral.textPrimary,
-    fontSize: 15,
-    fontWeight: '500',
-  },
-  rowTextSelected: {
-    fontWeight: '700',
+    backgroundColor: t.neutral.surfaceDeep,
   },
   checkSpace: {
-    width: 14,
+    width: theme.iconSize.sm,
   },
-})
+}))
