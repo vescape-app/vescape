@@ -1,4 +1,4 @@
-import type { ReactNode, RefObject } from 'react'
+import type { ReactNode } from 'react'
 import { Pressable, StyleSheet, View } from 'react-native'
 import {
   ArrowsClockwiseIcon,
@@ -52,18 +52,13 @@ interface EditBoardSettingsProps {
   batterySummary: BatterySummary
   topSpeedRow?: ReactNode
   alertSummaries: BoardAlertRowSummary[]
-  alertsAnchorRef: RefObject<View | null>
   onOpenAlertMetric: (metric: AlertPresetMetric) => void
   warningCounts: { active: number; dismissed: number }
-  warningsAnchorRef: RefObject<View | null>
   onOpenWarnings: () => void
   faultCount: number
-  faultsAnchorRef: RefObject<View | null>
   onOpenFaults: () => void
   onOpenConfig: () => void
   onOpenBattery: () => void
-  batteryAnchorRef: RefObject<View | null>
-  appearanceAnchorRef: RefObject<View | null>
   onOpenAppearance: () => void
   onLink: () => void
   onRelink: () => void
@@ -87,18 +82,13 @@ export function EditBoardSettings({
   batterySummary,
   topSpeedRow,
   alertSummaries,
-  alertsAnchorRef,
   onOpenAlertMetric,
   warningCounts,
-  warningsAnchorRef,
   onOpenWarnings,
   faultCount,
-  faultsAnchorRef,
   onOpenFaults,
   onOpenConfig,
   onOpenBattery,
-  batteryAnchorRef,
-  appearanceAnchorRef,
   onOpenAppearance,
   onLink,
   onRelink,
@@ -116,24 +106,22 @@ export function EditBoardSettings({
     <>
       <IconHero
         media={
-          <View ref={appearanceAnchorRef} collapsable={false}>
-            <Pressable
-              style={styles.modelPreview}
-              onPress={onOpenAppearance}
-              accessibilityRole="button"
-              accessibilityLabel="Edit board appearance"
-              testID="edit-board-appearance-button"
-            >
-              <AnimatedBoardPreview
-                railId={railPreset(railId).id}
-                railColorId={railColorOption(railColorId).id}
-                size={260}
-              />
-              <View style={styles.editBadge}>
-                <PencilSimpleIcon size={18} color={theme.neutral.textPrimary} weight="duotone" />
-              </View>
-            </Pressable>
-          </View>
+          <Pressable
+            style={styles.modelPreview}
+            onPress={onOpenAppearance}
+            accessibilityRole="button"
+            accessibilityLabel="Edit board appearance"
+            testID="edit-board-appearance-button"
+          >
+            <AnimatedBoardPreview
+              railId={railPreset(railId).id}
+              railColorId={railColorOption(railColorId).id}
+              size={260}
+            />
+            <View style={styles.editBadge}>
+              <PencilSimpleIcon size={18} color={theme.neutral.textPrimary} weight="duotone" />
+            </View>
+          </Pressable>
         }
       >
         <BoardNameField
@@ -156,7 +144,7 @@ export function EditBoardSettings({
           { backgroundColor: neutral.surfaceDeep, borderColor: neutral.border },
         ]}
       >
-        <View ref={warningsAnchorRef} collapsable={false} style={styles.healthCell}>
+        <View style={styles.healthCell}>
           <Pressable
             style={({ pressed }) => [
               styles.healthButton,
@@ -178,7 +166,7 @@ export function EditBoardSettings({
           </Pressable>
         </View>
         <View style={[styles.healthDivider, { backgroundColor: neutral.border }]} />
-        <View ref={faultsAnchorRef} collapsable={false} style={styles.healthCell}>
+        <View style={styles.healthCell}>
           <Pressable
             style={({ pressed }) => [
               styles.healthButton,
@@ -272,36 +260,32 @@ export function EditBoardSettings({
           <InlineError message={linkError} style={styles.linkError} />
         </SettingsRow>
 
-        <View ref={batteryAnchorRef} collapsable={false}>
-          <SettingsRow
-            icon={BatteryChargingIcon}
-            iconColor={theme.settingsIcon.battery}
-            label={batterySummary.title}
-            hint={batteryHint}
-            onPress={onOpenBattery}
-            testID="edit-board-battery-row"
-          />
-        </View>
+        <SettingsRow
+          icon={BatteryChargingIcon}
+          iconColor={theme.settingsIcon.battery}
+          label={batterySummary.title}
+          hint={batteryHint}
+          onPress={onOpenBattery}
+          testID="edit-board-battery-row"
+        />
 
         {topSpeedRow}
       </SettingsCard>
 
       <SettingsSectionTitle>Alerts</SettingsSectionTitle>
-      <View ref={alertsAnchorRef} collapsable={false}>
-        <SettingsCard>
-          {alertSummaries.map(({ metric, summary }) => (
-            <SettingsRow
-              key={metric}
-              icon={ALERT_METRIC_META[metric].icon}
-              iconColor={theme.palette.amber.color}
-              label={ALERT_METRIC_META[metric].name}
-              hint={summary}
-              onPress={() => onOpenAlertMetric(metric)}
-              testID={`edit-board-alert-${metric}`}
-            />
-          ))}
-        </SettingsCard>
-      </View>
+      <SettingsCard>
+        {alertSummaries.map(({ metric, summary }) => (
+          <SettingsRow
+            key={metric}
+            icon={ALERT_METRIC_META[metric].icon}
+            iconColor={theme.palette.amber.color}
+            label={ALERT_METRIC_META[metric].name}
+            hint={summary}
+            onPress={() => onOpenAlertMetric(metric)}
+            testID={`edit-board-alert-${metric}`}
+          />
+        ))}
+      </SettingsCard>
 
       <Pressable
         style={({ pressed }) => [styles.removeSection, pressed && styles.removeSectionPressed]}

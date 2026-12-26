@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react'
 import { StyleSheet, View } from 'react-native'
 import { useSharedValue } from 'react-native-reanimated'
 import { router, useLocalSearchParams, useNavigation } from 'expo-router'
@@ -186,7 +186,6 @@ export default function BoardConfigScreen() {
   const [saving, setSaving] = useState(false)
   const [applyError, setApplyError] = useState<string | null>(null)
   const [infoField, setInfoField] = useState<ResolvedBoardConfigField | null>(null)
-  const optionsAnchorRef = useRef<View>(null)
 
   const board = useBoardStore((state) => state.boards.find((item) => item.id === boardId))
   const refloat = useBoardConfigFields(boardId)
@@ -219,7 +218,6 @@ export default function BoardConfigScreen() {
     navigation.setOptions({
       headerRight: () => (
         <BoardConfigHeaderActions
-          optionsAnchorRef={optionsAnchorRef}
           onOpenHistory={handleOpenHistory}
           onOpenOptions={() => setOptionsOpen(true)}
         />
@@ -555,10 +553,9 @@ export default function BoardConfigScreen() {
 
       <EdgeDrawer
         visible={optionsOpen}
-        triggerRef={optionsAnchorRef}
         title="Board config"
         icon={GearSixIcon}
-        onClose={closeOptions}
+        onRequestClose={closeOptions}
       >
         <BoardConfigOptionsSheet
           boardId={boardId}

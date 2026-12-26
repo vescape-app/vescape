@@ -1,4 +1,3 @@
-import { forwardRef } from 'react'
 import { Pressable, StyleSheet, View } from 'react-native'
 import { Text } from '@/components/base/Text'
 import { ArrowCounterClockwiseIcon, CheckIcon } from 'phosphor-react-native'
@@ -25,21 +24,18 @@ interface TuneConfigCellProps {
   onAcceptBoard: () => void
 }
 
-export const TuneConfigCell = forwardRef<View, TuneConfigCellProps>(function TuneConfigCell(
-  {
-    field,
-    savedValue,
-    boardValue,
-    profileValue,
-    dirty,
-    boardChanged,
-    color,
-    onPress,
-    onRevert,
-    onAcceptBoard,
-  },
-  ref,
-) {
+export function TuneConfigCell({
+  field,
+  savedValue,
+  boardValue,
+  profileValue,
+  dirty,
+  boardChanged,
+  color,
+  onPress,
+  onRevert,
+  onAcceptBoard,
+}: TuneConfigCellProps) {
   const neutral = useResolvedNeutralColors()
   const canAcceptBoard = boardChanged && isDisplayableFieldValue(boardValue)
   const hasActions = dirty || canAcceptBoard
@@ -55,7 +51,7 @@ export const TuneConfigCell = forwardRef<View, TuneConfigCellProps>(function Tun
       : null
 
   return (
-    <View ref={ref} style={styles.cellWrapper}>
+    <View style={styles.cellWrapper}>
       <Pressable
         style={[
           styles.cell,
@@ -125,7 +121,7 @@ export const TuneConfigCell = forwardRef<View, TuneConfigCellProps>(function Tun
       </Pressable>
     </View>
   )
-})
+}
 
 const styles = StyleSheet.create({
   cellWrapper: {

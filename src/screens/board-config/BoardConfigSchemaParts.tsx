@@ -1,4 +1,4 @@
-import { memo, useCallback, useMemo, type ReactNode, type RefObject } from 'react'
+import { memo, useCallback, useMemo, type ReactNode } from 'react'
 import { StyleSheet, View } from 'react-native'
 import type { SharedValue } from 'react-native-reanimated'
 import {
@@ -41,11 +41,9 @@ import type { ResolvedBoardConfigField } from '@/modules/board/lib/refloatFieldO
 import type { searchBoardConfig } from '@/modules/board/lib/searchBoardConfig'
 
 export function BoardConfigHeaderActions({
-  optionsAnchorRef,
   onOpenHistory,
   onOpenOptions,
 }: {
-  optionsAnchorRef: RefObject<View | null>
   onOpenHistory: () => void
   onOpenOptions: () => void
 }) {
@@ -57,14 +55,12 @@ export function BoardConfigHeaderActions({
         accessibilityLabel="Config history"
         testID="board-config-history-button"
       />
-      <View ref={optionsAnchorRef} collapsable={false}>
-        <IconButton
-          icon={DotsThreeIcon}
-          onPress={onOpenOptions}
-          accessibilityLabel="Board config options"
-          testID="board-config-options-button"
-        />
-      </View>
+      <IconButton
+        icon={DotsThreeIcon}
+        onPress={onOpenOptions}
+        accessibilityLabel="Board config options"
+        testID="board-config-options-button"
+      />
     </View>
   )
 }
@@ -101,7 +97,7 @@ export function BoardConfigFieldInfoModal({
       title={info?.title ?? ''}
       message={info?.message ?? ''}
       variant={info?.variant ?? 'info'}
-      onDismiss={onDismiss}
+      onRequestClose={onDismiss}
     />
   )
 }

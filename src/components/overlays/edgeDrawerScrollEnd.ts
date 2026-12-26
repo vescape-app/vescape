@@ -8,7 +8,6 @@ import {
 } from '@/components/overlays/edgeDrawerDismiss'
 
 const DRAWER_FLING_PROJECTION_MS = 250
-const CONTENT_END_THRESHOLD = 80
 
 /* eslint-disable react-hooks/immutability */
 export function useDrawerScrollEnd({
@@ -24,9 +23,8 @@ export function useDrawerScrollEnd({
   dragging,
   flingGuard,
   close,
-  finishClose,
+  closeHidden,
   restoreFullyVisible,
-  onReachContentEnd,
 }: {
   closing: boolean
   dismissRange: number
@@ -40,9 +38,8 @@ export function useDrawerScrollEnd({
   dragging: SharedValue<boolean>
   flingGuard: SharedValue<boolean>
   close: () => void
-  finishClose: () => void
+  closeHidden: () => void
   restoreFullyVisible: () => void
-  onReachContentEnd?: () => void
 }) {
   const handleScrollEnd = useCallback(
     (event: NativeSyntheticEvent<NativeScrollEvent>) => {
@@ -70,24 +67,19 @@ export function useDrawerScrollEnd({
         return
       }
       if (action === 'finish') {
-        finishClose()
+        closeHidden()
         return
       }
-
-      const distanceFromEnd =
-        event.nativeEvent.contentSize.height - (offset + event.nativeEvent.layoutMeasurement.height)
-      if (distanceFromEnd <= CONTENT_END_THRESHOLD) onReachContentEnd?.()
       if (action === 'close') close()
       if (action === 'restore') restoreFullyVisible()
     },
     [
       close,
+      closeHidden,
       closing,
       dismissRange,
       dragFromEdge,
-      finishClose,
       height,
-      onReachContentEnd,
       opensFromTop,
       restoreFullyVisible,
       restoreTargetRef,

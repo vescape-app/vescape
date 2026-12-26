@@ -111,6 +111,28 @@ Use the shared primitives rather than ad-hoc `Pressable` or OS dialogs (read eac
   - Lazily mounts visited tabs (deferred inside the pager so tab highlight animations start immediately) and pre-mounts immediate neighbors (`activeIndex ± 1`) in a transition on the next frame; use React's `key` prop if the tab dataset can swap.
   - Uses `flexGrow: 1` and defaults to `bleedHorizontal={16}` / `horizontalPadding={16}` so short tabs stay swipeable in empty space below and taller neighbor tabs aren't clipped vertically.
 
+## Overlays
+
+`EdgeDrawer` (`@/components/overlays/EdgeDrawer`) and `FadeCardModal` (`@/components/modals/FadeCardModal`) are the only two overlay shells. Dialogs (`ConfirmModal`, `InfoModal`, `TextPromptModal`) are built on `FadeCardModal`; put a cancel and confirm pair in `DialogActions`. Both shells share one contract:
+
+- `visible`: the parent owns it. Setting it to `false` starts the exit.
+- `onRequestClose()`: the rider asked to close (drag, backdrop, close button, Android back). The overlay is still open; the parent answers by setting `visible` to `false`.
+- `onClosed()`: the exit finished and the native modal is gone. It fires once per close, whoever started it. Reset overlay-local state here, and open the next overlay only from here: iOS drops a modal presented while another is still leaving.
+- Refusing a close: `beforeClose` on a drawer (resolves `false` to spring back), `dismissDisabled` on a card. A dialog that runs an action stays open while it runs and when it fails.
+
+`useOverlay<T>()` (`@/components/overlays/useOverlay`) owns the state. `open(value)` shows the overlay, `value` stays set until `onClosed` so content does not blank while it leaves, and `closeThen(action)` runs `action` after the exit. Reopening or unmounting drops a waiting action. Spread `props` on the shell:
+
+```tsx
+const picker = useOverlay<Profile>()
+const prompt = useOverlay<Board>()
+
+<EdgeDrawer {...picker.props} title="Boards">
+  <BoardList onSelect={(board) => picker.closeThen(() => prompt.open(board))} />
+</EdgeDrawer>
+```
+
+`closeThen` needs `onClosed` wired, so spread `props` instead of passing `visible` alone. Closing and pushing a route in the same tick is fine with plain `close()`.
+
 ## High-frequency live streams
 
 Any source faster than a few Hz (telemetry, GPS, magnetometer/heading, Ride Together presence) **must not** call `setState` or bump a Zustand slice per sample:

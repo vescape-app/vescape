@@ -32,7 +32,7 @@ export function DiscordPill() {
 
       <FadeCardModal
         visible={open}
-        onDismiss={() => setOpen(false)}
+        onRequestClose={() => setOpen(false)}
         title="Vescape on Discord"
         titleIcon={DiscordLogoIcon}
         titleIconColor={accent}

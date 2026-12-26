@@ -1,4 +1,3 @@
-import { forwardRef, type RefObject } from 'react'
 import { Pressable, StyleSheet, View } from 'react-native'
 import {
   EngineIcon,
@@ -17,7 +16,6 @@ import { theme, type ThemeColor } from '@/constants/theme'
 
 interface PillAction {
   onPress: () => void
-  ref?: RefObject<View | null>
 }
 
 export interface BoardPillAccessory {
@@ -47,21 +45,18 @@ export function boardStatusDotColor(bleStatus: string | null | undefined): Theme
       : theme.control.textMuted
 }
 
-export const BoardPill = forwardRef<View, BoardPillProps>(function BoardPill(
-  {
-    maxWidth,
-    name,
-    bleStatus,
-    onOpenSelector,
-    onDisconnect,
-    onConnect,
-    onStopRecording,
-    warning,
-    fault,
-    accessory,
-  },
-  ref,
-) {
+export function BoardPill({
+  maxWidth,
+  name,
+  bleStatus,
+  onOpenSelector,
+  onDisconnect,
+  onConnect,
+  onStopRecording,
+  warning,
+  fault,
+  accessory,
+}: BoardPillProps) {
   const canDisconnect =
     bleStatus === 'connected' ||
     bleStatus === 'stale' ||
@@ -72,7 +67,7 @@ export const BoardPill = forwardRef<View, BoardPillProps>(function BoardPill(
   const statusColor = useAccentColor(boardStatusDotColor(bleStatus), 'icon', 'control')
 
   return (
-    <View ref={ref} collapsable={false} style={[styles.pill, { maxWidth }]}>
+    <View style={[styles.pill, { maxWidth }]}>
       <SurfaceProvider surface="control">
         {accessory && (
           <BoardPillButton
@@ -126,7 +121,6 @@ export const BoardPill = forwardRef<View, BoardPillProps>(function BoardPill(
           <BoardPillButton
             icon={EngineIcon}
             onPress={warning.onPress}
-            anchorRef={warning.ref}
             label="Board warnings"
             testID="board-warnings-button"
             color={severityStatus(warning.severity).color}
@@ -136,7 +130,6 @@ export const BoardPill = forwardRef<View, BoardPillProps>(function BoardPill(
           <BoardPillButton
             icon={WarningDiamondIcon}
             onPress={fault.onPress}
-            anchorRef={fault.ref}
             label="VESC faults"
             testID="vesc-faults-button"
             color={theme.status.caution.color}
@@ -145,12 +138,11 @@ export const BoardPill = forwardRef<View, BoardPillProps>(function BoardPill(
       </SurfaceProvider>
     </View>
   )
-})
+}
 
 function BoardPillButton({
   icon: IconComponent,
   onPress,
-  anchorRef,
   label,
   testID,
   color,
@@ -158,7 +150,6 @@ function BoardPillButton({
 }: {
   icon: Icon
   onPress?: () => void
-  anchorRef?: RefObject<View | null>
   label: string
   testID: string
   color?: ThemeColor
@@ -175,23 +166,21 @@ function BoardPillButton({
   return (
     <>
       {dividerSide === 'before' && divider}
-      <View ref={anchorRef} collapsable={false}>
-        <Pressable
-          style={({ pressed }) => [
-            styles.button,
-            !onPress && styles.disabled,
-            pressed && styles.pressed,
-          ]}
-          disabled={!onPress}
-          onPress={onPress}
-          testID={testID}
-          accessibilityRole="button"
-          accessibilityLabel={label}
-          accessibilityState={{ disabled: !onPress }}
-        >
-          <IconComponent size={14} color={foreground} weight="bold" />
-        </Pressable>
-      </View>
+      <Pressable
+        style={({ pressed }) => [
+          styles.button,
+          !onPress && styles.disabled,
+          pressed && styles.pressed,
+        ]}
+        disabled={!onPress}
+        onPress={onPress}
+        testID={testID}
+        accessibilityRole="button"
+        accessibilityLabel={label}
+        accessibilityState={{ disabled: !onPress }}
+      >
+        <IconComponent size={14} color={foreground} weight="bold" />
+      </Pressable>
       {dividerSide === 'after' && divider}
     </>
   )

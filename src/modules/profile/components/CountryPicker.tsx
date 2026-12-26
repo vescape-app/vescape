@@ -56,7 +56,7 @@ export function CountryPicker({
 
       <FadeCardModal
         visible={open}
-        onDismiss={() => setOpen(false)}
+        onRequestClose={() => setOpen(false)}
         title="Country"
         showClose
         scrollable={false}

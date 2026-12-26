@@ -1,12 +1,12 @@
 import { StyleSheet, View } from 'react-native'
 import { Text } from '@/components/base/Text'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 
 import { UsersThreeIcon } from 'phosphor-react-native'
 import { Button } from '@/components/base/Button'
-import { FloatingSheet } from '@/components/overlays/AnchoredSheet'
+import { InfoModal } from '@/components/modals/InfoModal'
 import { EdgeDrawer } from '@/components/overlays/EdgeDrawer'
-import { useTriggerRef } from '@/components/overlays/measureTrigger'
+import { useOverlay } from '@/components/overlays/useOverlay'
 import { ShowcaseCard } from '@/components/dev/ShowcaseCard'
 import { OpenButton } from '@/components/dev/ShowcaseControls'
 import { ToggleRow } from '@/components/dev/ShowcaseControls'
@@ -14,7 +14,7 @@ import { HistoryTabs } from '@/modules/history/components/HistoryTabs'
 import { theme } from '@/constants/theme'
 
 interface EdgeDrawerPositionShowcaseProps {
-  edge: 'auto' | 'top' | 'bottom'
+  edge: 'top' | 'bottom'
   name: string
   description: string
 }
@@ -24,34 +24,25 @@ export function EdgeDrawerPositionShowcase({
   name,
   description,
 }: EdgeDrawerPositionShowcaseProps) {
-  const triggerRef = useTriggerRef()
-  const [visible, setVisible] = useState(false)
+  const drawer = useOverlay()
   const [allowClose, setAllowClose] = useState(true)
   const dragInstruction =
     edge === 'top'
       ? 'Scroll to the end, then continue upward to move the whole drawer out.'
-      : edge === 'bottom'
-        ? 'At the top of the list, drag downward to move the whole drawer out.'
-        : 'Scroll to the dismiss-side edge, then continue dragging to move the whole drawer out.'
+      : 'At the top of the list, drag downward to move the whole drawer out.'
 
   return (
     <ShowcaseCard
       name={name}
-      controls={
-        <View ref={triggerRef} collapsable={false} style={styles.trigger}>
-          <OpenButton label={`Open ${edge}`} onPress={() => setVisible(true)} />
-        </View>
-      }
+      controls={<OpenButton label={`Open ${edge}`} onPress={() => drawer.open()} />}
     >
       <Text style={styles.previewHint}>{description}</Text>
       <EdgeDrawer
-        visible={visible}
-        triggerRef={triggerRef}
+        {...drawer.props}
         edge={edge}
         beforeClose={async () => allowClose}
         title={`${edge[0].toUpperCase()}${edge.slice(1)} drawer`}
         icon={UsersThreeIcon}
-        onClose={() => setVisible(false)}
       >
         <ToggleRow label="Allow dismissal" value={allowClose} onToggle={setAllowClose} />
         <View style={styles.tile}>
@@ -101,27 +92,17 @@ const LONG_CONTENT_ARTICLE = Array.from({ length: LONG_CONTENT_PASSES }, (_pass,
 ).flat()
 
 export function EdgeDrawerLongContentShowcase() {
-  const triggerRef = useTriggerRef()
-  const [visible, setVisible] = useState(false)
+  const drawer = useOverlay()
 
   return (
     <ShowcaseCard
       name="EdgeDrawer: long scrolling content"
-      controls={
-        <View ref={triggerRef} collapsable={false} style={styles.trigger}>
-          <OpenButton label="Open long content" onPress={() => setVisible(true)} />
-        </View>
-      }
+      controls={<OpenButton label="Open long content" onPress={() => drawer.open()} />}
     >
       <Text style={styles.previewHint}>
         Regular text scrolls first; a drag at the end moves the complete drawer out.
       </Text>
-      <EdgeDrawer
-        visible={visible}
-        triggerRef={triggerRef}
-        title="Gesture guide"
-        onClose={() => setVisible(false)}
-      >
+      <EdgeDrawer {...drawer.props} title="Gesture guide">
         <View style={styles.article}>
           <Text style={styles.articleLead}>
             Scroll this full article, then continue the same motion at the end.
@@ -144,8 +125,7 @@ const VIRTUALIZED_ROWS = Array.from({ length: 100 }, (_, index) => ({
 }))
 
 export function EdgeDrawerResizeShowcase({ edge }: { edge: 'top' | 'bottom' }) {
-  const triggerRef = useTriggerRef()
-  const [visible, setVisible] = useState(false)
+  const drawer = useOverlay()
   const [page, setPage] = useState<'Long' | 'Short' | 'Empty'>('Long')
   const rows =
     page === 'Long' ? VIRTUALIZED_ROWS : VIRTUALIZED_ROWS.slice(0, page === 'Short' ? 3 : 0)
@@ -154,15 +134,13 @@ export function EdgeDrawerResizeShowcase({ edge }: { edge: 'top' | 'bottom' }) {
     <ShowcaseCard
       name={`EdgeDrawer: ${edge} resize and dismissal`}
       controls={
-        <View ref={triggerRef} collapsable={false} style={styles.trigger}>
-          <OpenButton
-            label={`Open ${edge} controls`}
-            onPress={() => {
-              setPage('Long')
-              setVisible(true)
-            }}
-          />
-        </View>
+        <OpenButton
+          label={`Open ${edge} controls`}
+          onPress={() => {
+            setPage('Long')
+            drawer.open()
+          }}
+        />
       }
     >
       <Text style={styles.previewHint}>
@@ -170,8 +148,7 @@ export function EdgeDrawerResizeShowcase({ edge }: { edge: 'top' | 'bottom' }) {
         or drag the grabber to close. The header and close button stay reachable.
       </Text>
       <EdgeDrawer
-        visible={visible}
-        triggerRef={triggerRef}
+        {...drawer.props}
         edge={edge}
         testID="edge-drawer-controls"
         backdropTestID="edge-drawer-controls-backdrop"
@@ -189,8 +166,7 @@ export function EdgeDrawerResizeShowcase({ edge }: { edge: 'top' | 'bottom' }) {
             ))}
           </View>
         }
-        stickyFooter={<Button label="Close controls" onPress={() => setVisible(false)} />}
-        onClose={() => setVisible(false)}
+        stickyFooter={<Button label="Close controls" onPress={() => drawer.close()} />}
         virtualizedContent={{
           data: rows,
           empty: <Text style={styles.tileText}>No rows on this page</Text>,
@@ -213,8 +189,7 @@ function renderVirtualizedRow({ item }: { item: unknown }) {
 }
 
 export function EdgeDrawerVirtualizedShowcase() {
-  const triggerRef = useTriggerRef()
-  const [visible, setVisible] = useState(false)
+  const drawer = useOverlay()
   const [customHeader, setCustomHeader] = useState(true)
   const [footer, setFooter] = useState(false)
   const [tab, setTab] = useState<'history' | 'favorites'>('history')
@@ -228,9 +203,7 @@ export function EdgeDrawerVirtualizedShowcase() {
         <>
           <ToggleRow label="tab header" value={customHeader} onToggle={setCustomHeader} />
           <ToggleRow label="sticky footer" value={footer} onToggle={setFooter} />
-          <View ref={triggerRef} collapsable={false} style={styles.trigger}>
-            <OpenButton label="Open at row 80" onPress={() => setVisible(true)} />
-          </View>
+          <OpenButton label="Open at row 80" onPress={() => drawer.open()} />
         </>
       }
     >
@@ -240,17 +213,15 @@ export function EdgeDrawerVirtualizedShowcase() {
         star tab holds 5 rows: switching to it and back must leave the drawer fully opaque.
       </Text>
       <EdgeDrawer
-        visible={visible}
-        triggerRef={triggerRef}
+        {...drawer.props}
         title="Virtualized rows"
         header={customHeader ? <HistoryTabs tab={tab} onSelectTab={setTab} /> : undefined}
         contentPageKey={tab}
         stickyFooter={
           footer ? (
-            <Button label="Footer action" variant="secondary" onPress={() => setVisible(false)} />
+            <Button label="Footer action" variant="secondary" onPress={() => drawer.close()} />
           ) : undefined
         }
-        onClose={() => setVisible(false)}
         virtualizedContent={{
           data: tab === 'history' ? VIRTUALIZED_ROWS : VIRTUALIZED_ROWS.slice(0, 5),
           initialFocus: { offset: focusedIndex * 80, height: 72 },
@@ -272,40 +243,33 @@ const LATE_ROWS = VIRTUALIZED_ROWS.slice(0, 3)
 const LATE_ROW_INTERVAL_MS = 120
 
 export function EdgeDrawerLateRowsShowcase() {
-  const triggerRef = useTriggerRef()
-  const [visible, setVisible] = useState(false)
+  const drawer = useOverlay()
   const [tab, setTab] = useState<'history' | 'favorites'>('history')
   const [loaded, setLoaded] = useState(0)
 
   useEffect(() => {
-    if (!visible) return
+    if (!drawer.visible) return
     setLoaded(0)
     const timers = LATE_ROWS.map((_, index) =>
       setTimeout(() => setLoaded(index + 1), LATE_ROW_INTERVAL_MS * (index + 1)),
     )
     return () => timers.forEach(clearTimeout)
-  }, [visible])
+  }, [drawer.visible])
 
   return (
     <ShowcaseCard
       name="EdgeDrawer: late rows"
-      controls={
-        <View ref={triggerRef} collapsable={false} style={styles.trigger}>
-          <OpenButton label="Open short list" onPress={() => setVisible(true)} />
-        </View>
-      }
+      controls={<OpenButton label="Open short list" onPress={() => drawer.open()} />}
     >
       <Text style={styles.previewHint}>
         Three rows arrive one by one after opening; the star tab is empty. The drawer must open
         fully opaque and stay so after switching tabs.
       </Text>
       <EdgeDrawer
-        visible={visible}
-        triggerRef={triggerRef}
+        {...drawer.props}
         header={<HistoryTabs tab={tab} onSelectTab={setTab} />}
         testID="edge-drawer-late-rows"
         contentPageKey={tab}
-        onClose={() => setVisible(false)}
         virtualizedContent={{
           data: tab === 'history' ? LATE_ROWS.slice(0, loaded) : [],
           getItemLayout: (_data, index) => ({ index, length: 72, offset: index * 80 }),
@@ -318,65 +282,51 @@ export function EdgeDrawerLateRowsShowcase() {
   )
 }
 
-export function EdgeDrawerInitialFocusShowcase() {
-  const triggerRef = useTriggerRef()
-  const focusedRowRef = useRef<View>(null)
-  const [visible, setVisible] = useState(false)
+export function EdgeDrawerGrowingContentShowcase() {
+  const drawer = useOverlay()
   const [expanded, setExpanded] = useState(false)
 
   useEffect(() => {
-    if (!visible) return
+    if (!drawer.visible) return
     const timer = setTimeout(() => setExpanded(true), 300)
     return () => clearTimeout(timer)
-  }, [visible])
+  }, [drawer.visible])
 
   return (
     <ShowcaseCard
-      name="EdgeDrawer: initial focus"
+      name="EdgeDrawer: growing content"
       controls={
-        <View
-          ref={triggerRef}
-          collapsable={false}
-          testID="edge-drawer-focus-open"
-          style={styles.trigger}
-        >
+        <View testID="edge-drawer-focus-open" style={styles.trigger}>
           <OpenButton
             label="Open focused content"
             onPress={() => {
               setExpanded(false)
-              setVisible(true)
+              drawer.open()
             }}
           />
         </View>
       }
     >
       <Text style={styles.previewHint}>
-        A long bottom drawer opens with row 1 inside the visible area. Automatic close remains
-        committed if another gesture reaches the drawer while it is moving.
+        A long bottom drawer keeps row 1 inside the visible area while rows arrive below it.
+        Automatic close remains committed if another gesture reaches the drawer while it is moving.
       </Text>
       <EdgeDrawer
-        visible={visible}
-        triggerRef={triggerRef}
+        {...drawer.props}
         edge="bottom"
         title={expanded ? 'Focused list expanded' : 'Focused list'}
-        initialFocusRef={focusedRowRef}
-        onClose={() => setVisible(false)}
       >
         <Button
           label="Close automatically"
           variant="secondary"
           size="sm"
-          onPress={() => setVisible(false)}
+          onPress={() => drawer.close()}
         />
         <View style={styles.focusList}>
           {Array.from({ length: expanded ? 24 : 12 }, (_, index) => {
             const focused = index === 0
             return (
-              <View
-                ref={focused ? focusedRowRef : undefined}
-                key={index}
-                style={[styles.tile, focused && styles.focusedTile]}
-              >
+              <View key={index} style={[styles.tile, focused && styles.focusedTile]}>
                 <Text
                   testID={focused ? 'edge-drawer-focused-row' : undefined}
                   style={styles.tileText}
@@ -392,34 +342,33 @@ export function EdgeDrawerInitialFocusShowcase() {
   )
 }
 
-export function FloatingSheetShowcase() {
-  const triggerRef = useTriggerRef()
-  const [visible, setVisible] = useState(false)
+export function OverlayHandoffShowcase() {
+  const drawer = useOverlay()
+  const card = useOverlay<string>()
 
   return (
     <ShowcaseCard
-      name="FloatingSheet"
-      controls={
-        <View ref={triggerRef} collapsable={false} style={styles.trigger}>
-          <OpenButton onPress={() => setVisible(true)} />
-        </View>
-      }
+      name="Overlay handoff"
+      controls={<OpenButton label="Open first overlay" onPress={() => drawer.open()} />}
     >
-      <Text style={styles.previewHint}>Compact popover centered under its trigger</Text>
-      <FloatingSheet
-        visible={visible}
-        triggerRef={triggerRef}
-        matchTriggerWidth={false}
-        minWidth={220}
-        onClose={() => setVisible(false)}
-      >
-        <View style={styles.tile}>
-          <Text style={styles.tileText}>Option one</Text>
-        </View>
-        <View style={styles.tile}>
-          <Text style={styles.tileText}>Option two</Text>
-        </View>
-      </FloatingSheet>
+      <Text style={styles.previewHint}>
+        A row closes the drawer and opens a card. The card starts only after the drawer is gone.
+      </Text>
+      <EdgeDrawer {...drawer.props} title="First overlay" icon={UsersThreeIcon}>
+        {['Row A', 'Row B'].map((row) => (
+          <Button
+            key={row}
+            label={`Open card for ${row}`}
+            variant="secondary"
+            onPress={() => drawer.closeThen(() => card.open(row))}
+          />
+        ))}
+      </EdgeDrawer>
+      <InfoModal
+        {...card.props}
+        title="Second overlay"
+        message={`Opened from ${card.value ?? ''}. The text stays in place while the card fades out.`}
+      />
     </ShowcaseCard>
   )
 }

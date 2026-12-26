@@ -258,7 +258,7 @@ function LiveTelemetryExport() {
         title="Export failed"
         message={error ?? ''}
         variant="danger"
-        onDismiss={() => setError(null)}
+        onRequestClose={() => setError(null)}
       />
     </>
   )

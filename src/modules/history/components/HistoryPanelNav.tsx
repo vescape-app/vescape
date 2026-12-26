@@ -6,7 +6,6 @@ import {
   ImagesSquareIcon,
   StarIcon,
 } from 'phosphor-react-native'
-import type { RefObject } from 'react'
 import { Pressable, StyleSheet, View } from 'react-native'
 
 import { IconButton } from '@/components/base/IconButton'
@@ -29,8 +28,6 @@ interface HistoryPanelNavProps {
   actionDisabled: boolean
   mediaCount: number
   mediaLoading: boolean
-  mediaButtonRef: RefObject<View | null>
-  listButtonRef: RefObject<View | null>
   onPrevious: () => void
   onNext: () => void
   onOpenList: () => void
@@ -53,8 +50,6 @@ export function HistoryPanelNav({
   actionDisabled,
   mediaCount,
   mediaLoading,
-  mediaButtonRef,
-  listButtonRef,
   onPrevious,
   onNext,
   onOpenList,
@@ -69,7 +64,7 @@ export function HistoryPanelNav({
 
   return (
     <View style={styles.navControls}>
-      <View ref={mediaButtonRef} style={styles.navSide}>
+      <View style={styles.navSide}>
         {favoriteMode ? (
           <>
             <IconButton
@@ -107,7 +102,6 @@ export function HistoryPanelNav({
         style={styles.navSelector}
         selectControl={
           <HistoryNavSelectButton
-            listButtonRef={listButtonRef}
             title={primaryLabel}
             subtitle={secondaryLabel}
             onPress={onOpenList}
@@ -141,12 +135,10 @@ export function HistoryPanelNav({
 }
 
 function HistoryNavSelectButton({
-  listButtonRef,
   title,
   subtitle,
   onPress,
 }: {
-  listButtonRef: RefObject<View | null>
   title: string
   subtitle: string
   onPress: () => void
@@ -154,8 +146,6 @@ function HistoryNavSelectButton({
   const surface = useSurfaceColors()
   return (
     <Pressable
-      ref={listButtonRef}
-      collapsable={false}
       testID="history-ride-list-button"
       style={({ pressed }) => [styles.titleButton, pressed && styles.titleButtonPressed]}
       android_ripple={interaction.ripple}

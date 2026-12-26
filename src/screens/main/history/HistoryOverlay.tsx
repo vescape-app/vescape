@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useState } from 'react'
 import { router } from 'expo-router'
 import { StyleSheet, View } from 'react-native'
 import type { Favorite, HistoryGpsSample, HistoryMarker } from 'vescape-core'
@@ -96,13 +96,9 @@ export function HistoryOverlay({
   onPanelHeightChange,
 }: HistoryOverlayProps) {
   const [removeConfirmVisible, setRemoveConfirmVisible] = useState(false)
-  const listButtonRef = useRef<View>(null)
   const [listTab, setListTab] = useState<HistoryTab | null>(null)
   const listFavoriteMode = (listTab ?? history.historyTab) === 'favorites'
-  const closeList = () => {
-    history.setHistorySheetVisible(false)
-    setListTab(null)
-  }
+  const closeList = () => history.setHistorySheetVisible(false)
   const busy =
     history.loadingSession ||
     history.historyLoading ||
@@ -131,7 +127,6 @@ export function HistoryOverlay({
           busy={busy}
           onRemoveSession={() => setRemoveConfirmVisible(true)}
           onPanelHeightChange={onPanelHeightChange}
-          listButtonRef={listButtonRef}
         />
       )}
 
@@ -157,7 +152,6 @@ export function HistoryOverlay({
 
       <HistorySessionSheet
         visible={history.historySheetVisible}
-        triggerRef={listButtonRef}
         favoriteMode={listFavoriteMode}
         onSelectTab={(tab) => {
           if (tab === (listTab ?? history.historyTab)) return
@@ -169,7 +163,8 @@ export function HistoryOverlay({
         selectedSessionId={history.selectedSession?.id ?? null}
         hasMore={!listFavoriteMode && history.historyHasMore}
         loadingMore={!listFavoriteMode && history.historyLoading}
-        onClose={closeList}
+        onRequestClose={closeList}
+        onClosed={() => setListTab(null)}
         onSelectSession={(session) => {
           closeList()
           if (listFavoriteMode) {

@@ -213,7 +213,7 @@ export function BoardDrawer({ onNavigate, onOpenLegalLimits }: TuneDrawerProps) 
         message={legalPolicy?.warningText ?? 'This jurisdiction has restricted status.'}
         variant="warning"
         dismissLabel="Close"
-        onDismiss={() => setLegalWarningOpen(false)}
+        onRequestClose={() => setLegalWarningOpen(false)}
       />
       <InfoModal
         visible={legalModeError.visible}
@@ -221,7 +221,7 @@ export function BoardDrawer({ onNavigate, onOpenLegalLimits }: TuneDrawerProps) 
         message={legalModeError.message}
         variant="danger"
         dismissLabel="Close"
-        onDismiss={() => setLegalModeError((current) => ({ ...current, visible: false }))}
+        onRequestClose={() => setLegalModeError((current) => ({ ...current, visible: false }))}
       />
     </View>
   )

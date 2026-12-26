@@ -1,8 +1,8 @@
-import { StyleSheet, View } from 'react-native'
+import { StyleSheet } from 'react-native'
 
 import { InlineError } from '@/components/base/InlineError'
 import { Text } from '@/components/base/Text'
-import { Button } from '@/components/base/Button'
+import { DialogActions } from '@/components/modals/DialogActions'
 import { FadeCardModal } from '@/components/modals/FadeCardModal'
 import { theme } from '@/constants/theme'
 
@@ -17,6 +17,7 @@ interface ConfirmModalProps {
   error?: string | null
   onConfirm: () => Promise<void> | void
   onCancel: () => void
+  onClosed?: () => void
 }
 
 export function ConfirmModal({
@@ -24,39 +25,33 @@ export function ConfirmModal({
   title,
   message,
   confirmLabel = 'Confirm',
-  cancelLabel = 'Cancel',
-  destructive = false,
-  loading = false,
+  cancelLabel,
+  destructive,
+  loading,
   error,
   onConfirm,
   onCancel,
+  onClosed,
 }: ConfirmModalProps) {
   return (
     <FadeCardModal
       visible={visible}
-      onDismiss={onCancel}
+      onRequestClose={onCancel}
+      onClosed={onClosed}
       dismissDisabled={loading}
       title={title}
       showClose={false}
       scrollable={false}
       cardStyle={styles.card}
       footer={
-        <View style={styles.actions}>
-          <Button
-            style={styles.actionBtn}
-            label={cancelLabel}
-            variant="secondary"
-            disabled={loading}
-            onPress={onCancel}
-          />
-          <Button
-            style={styles.actionBtn}
-            label={confirmLabel}
-            variant={destructive ? 'destructive' : 'primary'}
-            loading={loading}
-            onPress={onConfirm}
-          />
-        </View>
+        <DialogActions
+          confirmLabel={confirmLabel}
+          cancelLabel={cancelLabel}
+          destructive={destructive}
+          loading={loading}
+          onConfirm={onConfirm}
+          onCancel={onCancel}
+        />
       }
     >
       <Text style={styles.message}>{message}</Text>
@@ -76,13 +71,5 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '500',
     lineHeight: 18,
-  },
-  actions: {
-    flexDirection: 'row',
-    gap: 10,
-    marginTop: 8,
-  },
-  actionBtn: {
-    flex: 1,
   },
 })

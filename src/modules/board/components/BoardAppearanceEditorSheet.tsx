@@ -1,4 +1,4 @@
-import { useState, type RefObject } from 'react'
+import { useState } from 'react'
 import { Pressable, StyleSheet, View } from 'react-native'
 import { CaretRightIcon, PencilSimpleIcon } from 'phosphor-react-native'
 
@@ -18,17 +18,17 @@ import { railPreset, type RailId } from '@/modules/board/lib/railPresets'
 
 export function BoardAppearanceEditorSheet({
   visible,
-  triggerRef,
   railId,
   railColorId,
-  onClose,
+  onRequestClose,
+  onClosed,
   onSave,
 }: {
   visible: boolean
-  triggerRef: RefObject<View | null>
   railId?: string
   railColorId?: string
-  onClose: () => void
+  onRequestClose: () => void
+  onClosed: () => void
   onSave: (railId: RailId, railColorId: RailColorId) => Promise<void>
 }) {
   const neutral = useResolvedNeutralColors()
@@ -51,13 +51,13 @@ export function BoardAppearanceEditorSheet({
   return (
     <EdgeDrawer
       visible={visible}
-      triggerRef={triggerRef}
       onBack={railPage ? () => setRailPage(false) : undefined}
       beforeClose={async () => !pending}
-      onClose={() => {
+      onRequestClose={onRequestClose}
+      onClosed={() => {
         setRailPage(false)
         clearError()
-        onClose()
+        onClosed()
       }}
       title={railPage ? 'Rails' : 'Board appearance'}
       icon={PencilSimpleIcon}

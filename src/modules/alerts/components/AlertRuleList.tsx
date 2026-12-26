@@ -1,6 +1,6 @@
 import { presentQuantity } from '@/helpers/units'
 import { useUserPreferences } from '@/hooks/useUserPreferences'
-import { useRef, useState } from 'react'
+import { useState } from 'react'
 import { StyleSheet, TouchableOpacity, View } from 'react-native'
 import {
   ChatTextIcon,
@@ -15,6 +15,7 @@ import {
 import { Button } from '@/components/base/Button'
 import { Text } from '@/components/base/Text'
 import { ConfirmModal } from '@/components/modals/ConfirmModal'
+import { useOverlay } from '@/components/overlays/useOverlay'
 import { theme } from '@/constants/theme'
 import { useResolvedNeutralColors } from '@/hooks/useTheme'
 import type { DerivedBatteryConfig } from '@/modules/battery/lib/types'
@@ -54,18 +55,11 @@ export function AlertRuleList({
   onToggle,
   onRemove,
 }: AlertRuleListProps) {
-  const [formVisible, setFormVisible] = useState(false)
-  const [editRule, setEditRule] = useState<DraftAlertRule | null>(null)
+  const form = useOverlay<DraftAlertRule | null>()
   const [deleteTarget, setDeleteTarget] = useState<DraftAlertRule | null>(null)
-  const addButtonRef = useRef<View>(null)
-
-  const closeForm = () => {
-    setFormVisible(false)
-    setEditRule(null)
-  }
 
   const handleSave = async (draft: AlertRuleDraft) => {
-    if (editRule) await onUpdate(editRule.id, draft)
+    if (form.value) await onUpdate(form.value.id, draft)
     else await onAdd(draft)
   }
 
@@ -77,10 +71,7 @@ export function AlertRuleList({
           rule={rule}
           unit={unit}
           batteryConfig={batteryConfig}
-          onEdit={() => {
-            setEditRule(rule)
-            setFormVisible(true)
-          }}
+          onEdit={() => form.open(rule)}
           onToggle={() => {
             // intentional-suppression: Alerts store error is rendered by the active form or list
             void onToggle(rule.id).catch(() => undefined)
@@ -97,29 +88,24 @@ export function AlertRuleList({
 
       {error ? <Text style={styles.errorText}>{error}</Text> : null}
 
-      <View style={styles.addButtonRow} ref={addButtonRef} collapsable={false}>
+      <View style={styles.addButtonRow}>
         <Button
           label="Add custom alert"
           testID="alert-add-custom"
           icon={PlusIcon}
           variant="secondary"
           size="sm"
-          onPress={() => {
-            setEditRule(null)
-            setFormVisible(true)
-          }}
+          onPress={() => form.open(null)}
         />
       </View>
 
       <AlertFormSheet
-        visible={formVisible}
-        triggerRef={addButtonRef}
+        {...form.props}
         controlId={controlId}
         unit={unit}
-        editRule={editRule}
+        editRule={form.value}
         batteryConfig={batteryConfig}
         error={error}
-        onClose={closeForm}
         onSave={handleSave}
       />
 

@@ -4,25 +4,44 @@ import { TextPromptModal } from '@/components/modals/TextPromptModal'
 import { BoardPickerModal } from '@/modules/tune/components/BoardPickerModal'
 import { FieldEditorPopover } from '@/modules/tune/components/FieldEditorPopover'
 import { TuneProfileMetadataModal } from '@/modules/tune/components/TuneProfileMetadataModal'
-import { useRef, useState } from 'react'
 import type { useTuneModals } from '@/modules/tune/hooks/useTuneModals'
-import { useTuneProfileStore } from '@/modules/tune/store/tuneProfileStore'
 import type { TuneProfileColorId, TuneProfileIconId } from '@/modules/tune/lib/profileMetadata'
-import { createTuneModalOperationRunner } from './tuneModalOperationRunner'
+import type { Overlay } from '@/components/overlays/useOverlay'
+import { errorMessage } from '@/helpers/error'
+import { useAsyncAction } from '@/hooks/useAsyncAction'
+
+function useDialogAction<T>(overlay: Overlay<T>) {
+  const { run, clearError, pending, error } = useAsyncAction()
+  return {
+    props: {
+      visible: overlay.visible,
+      loading: pending,
+      error,
+      onClosed: () => {
+        clearError()
+        overlay.props.onClosed()
+      },
+    },
+    submit: async (task: () => Promise<unknown>, fallback: string) => {
+      if (await run(task, (cause) => errorMessage(cause, fallback))) overlay.close()
+    },
+  }
+}
 
 export function TuneModalHost({ modals }: { modals: ReturnType<typeof useTuneModals> }) {
-  const error = useTuneProfileStore((state) => state.error)
-  const [pending, setPending] = useState(false)
-  const runRef = useRef<ReturnType<typeof createTuneModalOperationRunner> | null>(null)
-  if (runRef.current == null) runRef.current = createTuneModalOperationRunner(setPending)
-  const run = runRef.current
+  const creation = useDialogAction(modals.createProfile)
+  const edit = useDialogAction(modals.editProfile)
+  const copying = useDialogAction(modals.copyPrompt)
+  const deletion = useDialogAction(modals.deleteConfirm)
+  const editedProfile = modals.editProfile.value
+  const copy = modals.copyPrompt.value
+  const deletedProfile = modals.deleteConfirm.value
   return (
     <>
       <InfoModal
-        visible={modals.infoModal != null}
-        title={modals.infoModal?.title ?? ''}
-        message={modals.infoModal?.message ?? ''}
-        onDismiss={() => modals.setInfoModal(null)}
+        {...modals.infoModal.props}
+        title={modals.infoModal.value?.title ?? ''}
+        message={modals.infoModal.value?.message ?? ''}
       />
 
       <FieldEditorPopover
@@ -32,86 +51,85 @@ export function TuneModalHost({ modals }: { modals: ReturnType<typeof useTuneMod
       />
 
       <TuneProfileMetadataModal
-        visible={modals.createModalOpen}
+        {...creation.props}
+        onRequestClose={modals.createProfile.close}
         title="New Profile"
         confirmLabel="Create"
-        loading={pending}
-        error={error}
         initialValue={{
           name: '',
           icon: modals.defaultTuneIcon as TuneProfileIconId,
           color: modals.defaultTuneColor as TuneProfileColorId,
         }}
         onConfirm={({ name, icon, color }) => {
-          run(
-            () => modals.storeCreateProfile(name, icon, color, modals.createCloneFromId),
-            () => modals.setCreateModalOpen(false),
+          void creation.submit(
+            () =>
+              modals.storeCreateProfile(name, icon, color, modals.createProfile.value ?? undefined),
+            'Unable to create tune profile.',
           )
         }}
-        onDismiss={() => modals.setCreateModalOpen(false)}
       />
 
       <TuneProfileMetadataModal
-        visible={modals.metadataModalProfile != null}
+        {...edit.props}
+        onRequestClose={modals.editProfile.close}
         title="Edit Profile"
         confirmLabel="Save"
-        loading={pending}
-        error={error}
         initialValue={{
-          name: modals.metadataModalProfile?.name ?? '',
-          icon: modals.metadataModalProfile?.icon as TuneProfileIconId | undefined,
-          color: modals.metadataModalProfile?.color as TuneProfileColorId | undefined,
+          name: editedProfile?.name ?? '',
+          icon: editedProfile?.icon as TuneProfileIconId | undefined,
+          color: editedProfile?.color as TuneProfileColorId | undefined,
         }}
         onConfirm={({ name, icon, color }) => {
-          if (modals.metadataModalProfile) {
-            run(
-              () => modals.storeRenameProfile(modals.metadataModalProfile!.id, name, icon, color),
-              () => modals.setMetadataModalProfile(null),
+          if (editedProfile) {
+            void edit.submit(
+              () => modals.storeRenameProfile(editedProfile.id, name, icon, color),
+              'Unable to rename tune profile.',
             )
           }
         }}
-        onDismiss={() => modals.setMetadataModalProfile(null)}
       />
 
       <BoardPickerModal
-        visible={modals.copySourceProfile != null && modals.copyTargetBoard == null}
+        {...modals.copyPicker.props}
         boards={modals.otherBoards}
-        onSelect={modals.handleCopyToBoard}
-        onDismiss={() => modals.setCopySourceProfile(null)}
+        onSelect={(board) => {
+          const profile = modals.copyPicker.value
+          if (profile) modals.copyPicker.closeThen(() => modals.copyPrompt.open({ profile, board }))
+        }}
       />
 
       <TextPromptModal
-        visible={modals.copyTargetBoard != null}
-        title={`Copy to ${modals.copyTargetBoard?.name ?? 'board'}`}
+        {...copying.props}
+        onRequestClose={modals.copyPrompt.close}
+        title={`Copy to ${copy?.board.name ?? 'board'}`}
         placeholder="Profile name"
-        initialValue={modals.copySourceProfile ? `${modals.copySourceProfile.name} (copy)` : ''}
+        initialValue={copy ? `${copy.profile.name} (copy)` : ''}
         confirmLabel="Copy"
-        loading={pending}
-        error={error}
-        onConfirm={(name) => run(() => modals.handleCopyConfirm(name))}
-        onDismiss={() => {
-          modals.setCopyTargetBoard(null)
-          modals.setCopySourceProfile(null)
+        onConfirm={(name) => {
+          if (copy) {
+            void copying.submit(
+              () => modals.storeCopyProfile(copy.profile.id, copy.board.id, name),
+              'Unable to copy tune profile.',
+            )
+          }
         }}
       />
 
       <ConfirmModal
-        visible={modals.deleteConfirmProfile != null}
+        {...deletion.props}
         title="Delete Profile"
-        message={`Delete "${modals.deleteConfirmProfile?.name}"? This cannot be undone.`}
+        message={`Delete "${deletedProfile?.name}"? This cannot be undone.`}
         confirmLabel="Delete"
         destructive
-        loading={pending}
-        error={error}
         onConfirm={() => {
-          if (modals.deleteConfirmProfile) {
-            run(
-              () => modals.storeDeleteProfile(modals.deleteConfirmProfile!.id),
-              () => modals.setDeleteConfirmProfile(null),
+          if (deletedProfile) {
+            void deletion.submit(
+              () => modals.storeDeleteProfile(deletedProfile.id),
+              'Unable to delete tune profile.',
             )
           }
         }}
-        onCancel={() => modals.setDeleteConfirmProfile(null)}
+        onCancel={modals.deleteConfirm.close}
       />
     </>
   )

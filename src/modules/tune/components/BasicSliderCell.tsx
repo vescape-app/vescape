@@ -1,4 +1,3 @@
-import { forwardRef } from 'react'
 import { Pressable, StyleSheet, View } from 'react-native'
 import { Text } from '@/components/base/Text'
 import { WarningIcon, type Icon } from 'phosphor-react-native'
@@ -18,16 +17,20 @@ interface BasicSliderCellProps {
   onResetFormula?: () => void
 }
 
-export const BasicSliderCell = forwardRef<View, BasicSliderCellProps>(function BasicSliderCell(
-  { item, icon: IconComponent, color, editable, onPress, onResetFormula },
-  ref,
-) {
+export function BasicSliderCell({
+  item,
+  icon: IconComponent,
+  color,
+  editable,
+  onPress,
+  onResetFormula,
+}: BasicSliderCellProps) {
   const neutral = useResolvedNeutralColors()
   const progress =
     item.value == null ? 0 : clamp(((item.value - item.min) / (item.max - item.min)) * 100, 0, 100)
 
   return (
-    <View ref={ref} style={styles.wrapper}>
+    <View style={styles.wrapper}>
       <Pressable
         style={[
           styles.cell,
@@ -62,7 +65,7 @@ export const BasicSliderCell = forwardRef<View, BasicSliderCellProps>(function B
       </Pressable>
     </View>
   )
-})
+}
 
 const styles = StyleSheet.create({
   wrapper: {

@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useState } from 'react'
 import { StyleSheet, View } from 'react-native'
 import type { BatteryConfig } from 'vescape-core'
 
@@ -29,7 +29,6 @@ export function ModelStepShowcase() {
 }
 
 export function BatteryPickerSheetShowcase() {
-  const triggerRef = useRef<View>(null)
   const [open, setOpen] = useState(false)
   const [withModel, setWithModel] = useState(true)
   const [saveFails, setSaveFails] = useState(false)
@@ -47,20 +46,17 @@ export function BatteryPickerSheetShowcase() {
       }
     >
       <ValueRow label={summary.title} value={summary.value} />
-      <View ref={triggerRef} collapsable={false}>
-        <OpenButton label="Open battery picker" onPress={() => setOpen(true)} />
-      </View>
+      <OpenButton label="Open battery picker" onPress={() => setOpen(true)} />
       <OpenButton label="Clear battery" onPress={() => setBattery(null)} />
       {open ? (
         <BatteryPickerSheet
-          triggerRef={triggerRef}
           current={battery}
           suggested={withModel ? MODEL?.batteryConfig : null}
           onSubmit={(config) => {
             if (saveFails) throw new Error('Showcase save failure')
             setBattery(config)
           }}
-          onClose={() => setOpen(false)}
+          onClosed={() => setOpen(false)}
           testIDPrefix="showcase-battery"
         />
       ) : null}

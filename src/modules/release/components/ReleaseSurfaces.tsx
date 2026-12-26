@@ -72,7 +72,7 @@ export function ReleaseSurfaces() {
         message={surface?.kind === 'online-block' ? surface.message : DEFAULT_ONLINE_BLOCK_MESSAGE}
         onDismiss={dismissVersionNotice}
         onUpdate={openAppUpdate}
-        onExited={finishExit}
+        onClosed={finishExit}
       />
     )
   }
@@ -87,7 +87,7 @@ export function ReleaseSurfaces() {
         }
         onDismiss={dismissVersionNotice}
         onUpdate={openAppUpdate}
-        onExited={finishExit}
+        onClosed={finishExit}
       />
     )
   }
@@ -99,7 +99,7 @@ export function ReleaseSurfaces() {
         error={communityMessage?.id === dismissingId ? dismissal.error : null}
         onDismiss={onCommunityDismiss}
         onAction={onCommunityAction}
-        onExited={finishExit}
+        onClosed={finishExit}
       />
     )
   }

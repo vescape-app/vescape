@@ -11,6 +11,7 @@ import Animated, {
 
 import { IconButton } from '@/components/base/IconButton'
 import { EdgeDrawer } from '@/components/overlays/EdgeDrawer'
+import { useOverlay } from '@/components/overlays/useOverlay'
 import { theme } from '@/constants/theme'
 import { FloatingBar } from '@/modules/board/components/FloatingBar'
 import type { Board } from '@/modules/board/store/boardStore'
@@ -92,11 +93,9 @@ export function TelemetryOverlay({
   onCancelNavigation,
 }: TelemetryOverlayProps) {
   const [revealGestureActive, setRevealGestureActive] = useState(false)
-  const [tuneDrawerOpen, setTuneDrawerOpen] = useState(false)
-  const [historyDrawerOpen, setHistoryDrawerOpen] = useState(false)
-  const historyButtonRef = useRef<View>(null)
+  const boardDrawer = useOverlay()
+  const historyDrawer = useOverlay()
   const revealCommittedRef = useRef(false)
-  const tuneButtonRef = useRef<View>(null)
   const telemetryReturnOpacity = useDerivedValue(() =>
     withTiming(mode === 'telemetry' ? 1 : 0, TELEMETRY_FADE_TIMING),
   )
@@ -218,43 +217,27 @@ export function TelemetryOverlay({
               onRetryConnect={onRetryConnect}
               bottomOffset={aboveStripBottom}
             />
-            <View
-              ref={historyButtonRef}
-              collapsable={false}
-              style={[styles.historyButton, { bottom: buttonBottom }]}
-            >
-              <HistoryButton onPress={() => setHistoryDrawerOpen(true)} />
+            <View style={[styles.historyButton, { bottom: buttonBottom }]}>
+              <HistoryButton onPress={() => historyDrawer.open()} />
             </View>
             <HistoryDrawer
-              visible={historyDrawerOpen}
-              triggerRef={historyButtonRef}
-              onClose={() => setHistoryDrawerOpen(false)}
+              overlay={historyDrawer}
               onOpenRide={onOpenHistoryRide}
               onOpenFavorite={onOpenHistoryFavorite}
             />
-            <View
-              ref={tuneButtonRef}
-              collapsable={false}
-              style={[styles.tuneButton, { bottom: buttonBottom }]}
-            >
+            <View style={[styles.tuneButton, { bottom: buttonBottom }]}>
               <IconButton
                 icon={legalModeActive ? SirenIcon : SlidersHorizontalIcon}
                 size="lg"
                 accent={legalModeActive ? theme.status.error.color : undefined}
-                onPress={() => setTuneDrawerOpen(true)}
+                onPress={() => boardDrawer.open()}
               />
             </View>
-            <EdgeDrawer
-              visible={tuneDrawerOpen}
-              triggerRef={tuneButtonRef}
-              title="Board"
-              icon={SlidersHorizontalIcon}
-              onClose={() => setTuneDrawerOpen(false)}
-            >
+            <EdgeDrawer {...boardDrawer.props} title="Board" icon={SlidersHorizontalIcon}>
               <BoardDrawer
-                onNavigate={() => setTuneDrawerOpen(false)}
+                onNavigate={boardDrawer.close}
                 onOpenLegalLimits={() => {
-                  setTuneDrawerOpen(false)
+                  boardDrawer.close()
                   onEnterLegalLimits()
                 }}
               />
