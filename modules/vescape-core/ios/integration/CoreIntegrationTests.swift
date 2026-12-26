@@ -66,6 +66,7 @@ final class CoreIntegrationTests: XCTestCase {
     ("recording", recording),
     ("alerts", alerts),
     ("move", move),
+    ("power-off", powerOff),
   ]
 
   private static func discovery(_ board: CoreIntegrationCase, _ hub: HubControl) async throws {
@@ -456,6 +457,58 @@ final class CoreIntegrationTests: XCTestCase {
     try TestFailure.check(controller.stopRemoteTilt(), "Remote Tilt was not running")
     try await session.events.until("Remote Tilt to ease back to centre") { controller.remoteTiltState() == nil }
     try TestFailure.check(session.phase == .connected, "Session left connected state during Board Move")
+  }
+
+  private static func powerOff(_ board: CoreIntegrationCase, _ hub: HubControl) async throws {
+    let session = CoreSession()
+    defer { session.stop() }
+    let controller = session.controller
+    let appBoardId = try await CoreIntegration.pair(name: board.label, bleId: board.boardId, events: session.events)
+    let connectMark = session.events.mark
+    try await session.connect(try CoreIntegration.connectConfig(appBoardId: appBoardId))
+    try await waitForInitialConfigRead(session, after: connectMark)
+
+    do {
+      let rideMark = session.events.mark
+      try await hub.command(board.boardId, "ride 20")
+      _ = try await session.liveTick(after: rideMark, "riding at 20 km/h") { value($0, "speed") > 15 }
+
+      let movingOutcome = await requestPowerOff(controller)
+      try TestFailure.check(
+        movingOutcome == .notIdle,
+        "Power off while riding returned \(movingOutcome.rawValue), expected not-idle"
+      )
+      try TestFailure.check(session.phase == .connected, "Session left connected state after refused power off")
+
+      let stopMark = session.events.mark
+      try await hub.command(board.boardId, "dismount")
+      _ = try await session.liveTick(after: stopMark, "the board to stop") { abs(value($0, "speed")) < 1 }
+
+      let sinceMs = nowMs()
+      let outcome = await requestPowerOff(controller)
+      try TestFailure.check(
+        outcome == .poweredOff,
+        "Power off while stationary returned \(outcome.rawValue), expected powered-off"
+      )
+      try await session.waitForPhase("the powered-off session to go idle") { $0 == .idle }
+      try await session.events.until("Virtual Board to power off after SHUTDOWN") {
+        try await hub.status(board.boardId)["powered"] as? Bool == false
+      }
+      let commands = try await hub.receivedCommands(board.boardId, sinceMs: sinceMs)
+      try TestFailure.check(commands.contains("SHUTDOWN"), "Virtual Board did not record SHUTDOWN command")
+      try? await hub.power(board.boardId, on: true)
+    } catch {
+      try? await hub.power(board.boardId, on: true)
+      throw error
+    }
+  }
+
+  private static func requestPowerOff(_ controller: BoardSessionController) async -> BoardPowerOffOutcome {
+    await withCheckedContinuation { continuation in
+      controller.powerOffBoard { outcome in
+        continuation.resume(returning: outcome)
+      }
+    }
   }
 
   private static func nowMs() -> Int64 { Int64(Date().timeIntervalSince1970 * 1000) }
