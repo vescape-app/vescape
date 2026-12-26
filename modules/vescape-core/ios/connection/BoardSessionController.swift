@@ -156,6 +156,7 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
     onEchoTimeout: { [weak self] in self?.onLegacyLightsEchoTimeout() },
     onLightsChanged: { [weak self] _ in self?.publishBoardLights() }
   )
+  private lazy var powerOffCoordinator = BoardPowerOffCoordinator(scheduler: scheduler)
   private lazy var faultSession = VescFaultSessionCoordinator(
     scheduler: scheduler,
     nowMs: { Self.wallMs() }
@@ -481,6 +482,42 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
     guard session != nil || pendingResume != nil || SessionResumeStore.shared.pending != nil else { return false }
     endSession(phase: .idle, error: nil)
     return true
+  }
+
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `isPowerOffSupported`
+  var powerOffSupported: Bool {
+    phase == .connected && supportsBoardPowerOff(vescLiveFirmware ?? config?.vescFirmwareVersion)
+  }
+
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `powerOffBoard`
+  func powerOffBoard(onComplete: @escaping (BoardPowerOffOutcome) -> Void) {
+    let rideState = latestTelemetry.map {
+      BoardRideState(state: $0.state, switchState: $0.switchState, receivedAtMs: $0.lastPacketAt)
+    }
+    powerOffCoordinator.requestPowerOff(
+      phase: phase,
+      firmwareVersion: vescLiveFirmware ?? config?.vescFirmwareVersion,
+      commandsTrusted: engine.firmwareCommandsTrusted,
+      transport: config?.transport,
+      configWriteInFlight: configController.isWriteInFlight,
+      rideState: rideState,
+      erpm: latestTelemetry?.erpm,
+      nowMs: nowMs(),
+      send: { [weak self] payload in
+        guard let self else { return false }
+        return self.sendPayloadWithRetry(payload, session: self.session)
+      },
+      onComplete: { [weak self] outcome in
+        if outcome == .didNotPowerOff {
+          self?.recordConnectionDiagnostic(
+            "board_power_off_timeout",
+            operation: "power_off",
+            message: "Board did not power off"
+          )
+        }
+        onComplete(outcome)
+      }
+    )
   }
 
   fileprivate var manualStopBoardId: String? {
@@ -1299,6 +1336,7 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
     clearPendingResume()
     stopGroundClearanceTilt()
     remoteInput.reset()
+    powerOffCoordinator.cancel()
     persistLastBattery(percent: latestBatterySoc, voltage: latestBatteryVoltage, now: nowMs(), force: true)
     persistLastOdometer(meters: latestTelemetry?.totalOdometer ?? engine.totalOdometerFallbackM, now: nowMs(), force: true)
     lastOdometerPersistedAt = 0
@@ -1517,6 +1555,18 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
     if intentional { return }
     guard session != nil, let config else { return }
     engine.onLinkDropped()
+    if powerOffCoordinator.consumeExpectedDisconnect() {
+      recordConnectionDiagnostic(
+        "board_powered_off",
+        operation: "power_off",
+        message: "Board powered off"
+      )
+      if !config.appBoardId.isEmpty {
+        UserDefaults.standard.set(config.appBoardId, forKey: ManualBoardStop.suppressedBoardKey)
+      }
+      endSession(phase: .idle, error: nil)
+      return
+    }
     let connecting = !connectSettled
     let lost = connecting ? "Device disconnected during connect" : "Board disconnected unexpectedly"
     recordConnectionDiagnostic(
@@ -2610,6 +2660,7 @@ extension BoardSessionController: BoardSessionEngineListener {
 
   func onFirmwareVersion(_ version: String) {
     vescLiveFirmware = version
+    onStateChanged?()
   }
 
   func onOdometer(_ meters: Double) {

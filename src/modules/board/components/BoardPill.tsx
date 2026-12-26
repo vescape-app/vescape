@@ -1,5 +1,6 @@
-import { forwardRef, type RefObject } from 'react'
-import { Pressable, StyleSheet, View } from 'react-native'
+import { forwardRef, useEffect, useRef, useState, type RefObject } from 'react'
+import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native'
+import * as Haptics from 'expo-haptics'
 import {
   EngineIcon,
   PowerIcon,
@@ -7,8 +8,10 @@ import {
   WarningDiamondIcon,
   type Icon,
 } from 'phosphor-react-native'
+import { cancelAnimation, Easing, useSharedValue, withTiming } from 'react-native-reanimated'
 import type { BoardWarningSeverity } from 'vescape-core'
 
+import { ProgressRing } from '@/components/base/ProgressRing'
 import { Text } from '@/components/base/Text'
 import { severityStatus } from '@/modules/board/constants/boardWarnings'
 import { theme, type ThemeColor } from '@/constants/theme'
@@ -31,6 +34,8 @@ interface BoardPillProps {
   bleStatus: string
   onOpenSelector: () => void
   onDisconnect: () => void
+  onPowerOff?: () => void
+  poweringOff?: boolean
   onConnect?: () => void
   onStopRecording?: () => void
   warning?: PillAction & { severity: BoardWarningSeverity }
@@ -53,6 +58,8 @@ export const BoardPill = forwardRef<View, BoardPillProps>(function BoardPill(
     bleStatus,
     onOpenSelector,
     onDisconnect,
+    onPowerOff,
+    poweringOff = false,
     onConnect,
     onStopRecording,
     warning,
@@ -94,12 +101,10 @@ export const BoardPill = forwardRef<View, BoardPillProps>(function BoardPill(
         </Text>
       </Pressable>
       {canDisconnect ? (
-        <BoardPillButton
-          icon={PowerIcon}
-          onPress={onDisconnect}
-          label="Disconnect board"
-          testID="board-disconnect-button"
-          color={theme.status.error.color}
+        <BoardPillPowerButton
+          onDisconnect={onDisconnect}
+          onPowerOff={onPowerOff}
+          poweringOff={poweringOff}
         />
       ) : onConnect ? (
         <BoardPillButton
@@ -142,6 +147,127 @@ export const BoardPill = forwardRef<View, BoardPillProps>(function BoardPill(
     </View>
   )
 })
+
+const POWER_OFF_HOLD_GRACE_MS = 180
+const POWER_OFF_HOLD_DURATION_MS = 1000
+const POWER_OFF_RING_DIM = 30
+
+function BoardPillPowerButton({
+  onDisconnect,
+  onPowerOff,
+  poweringOff,
+}: {
+  onDisconnect: () => void
+  onPowerOff?: () => void
+  poweringOff: boolean
+}) {
+  const foreground = useColoredActionForeground(theme.status.error.color)
+  const holdProgress = useSharedValue(0)
+  const [holding, setHolding] = useState(false)
+  const graceTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const completeTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const holdCompleted = useRef(false)
+
+  const clearTimers = () => {
+    if (graceTimer.current) {
+      clearTimeout(graceTimer.current)
+      graceTimer.current = null
+    }
+    if (completeTimer.current) {
+      clearTimeout(completeTimer.current)
+      completeTimer.current = null
+    }
+  }
+
+  useEffect(() => clearTimers, [])
+
+  useEffect(() => {
+    if (holding) {
+      holdProgress.set(
+        withTiming(1, {
+          duration: POWER_OFF_HOLD_DURATION_MS,
+          easing: Easing.linear,
+        }),
+      )
+    } else {
+      cancelAnimation(holdProgress)
+      holdProgress.set(0)
+    }
+  }, [holdProgress, holding])
+
+  const handlePressIn = () => {
+    if (!onPowerOff || poweringOff) return
+    clearTimers()
+    setHolding(false)
+    holdCompleted.current = false
+    graceTimer.current = setTimeout(() => {
+      graceTimer.current = null
+      setHolding(true)
+    }, POWER_OFF_HOLD_GRACE_MS)
+    completeTimer.current = setTimeout(() => {
+      completeTimer.current = null
+      holdCompleted.current = true
+      clearTimers()
+      setHolding(false)
+      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium)
+      onPowerOff()
+    }, POWER_OFF_HOLD_GRACE_MS + POWER_OFF_HOLD_DURATION_MS)
+  }
+
+  const handlePressOut = () => {
+    if (!onPowerOff) return
+    clearTimers()
+    setHolding(false)
+  }
+
+  const handlePress = () => {
+    if (poweringOff) return
+    if (holdCompleted.current) {
+      holdCompleted.current = false
+      return
+    }
+    onDisconnect()
+  }
+
+  return (
+    <>
+      <View style={styles.divider} />
+      <View collapsable={false}>
+        <Pressable
+          style={({ pressed }) => [
+            styles.button,
+            poweringOff && styles.disabled,
+            pressed && !poweringOff && styles.pressed,
+          ]}
+          disabled={poweringOff}
+          onPress={handlePress}
+          onPressIn={handlePressIn}
+          onPressOut={handlePressOut}
+          testID="board-disconnect-button"
+          accessibilityRole="button"
+          accessibilityLabel="Disconnect board"
+          accessibilityHint={onPowerOff ? 'Hold to power off controller' : undefined}
+          accessibilityState={{ disabled: poweringOff, busy: poweringOff }}
+        >
+          {holding && !poweringOff ? (
+            <View pointerEvents="none" style={styles.holdRing}>
+              <ProgressRing
+                dim={POWER_OFF_RING_DIM}
+                color={theme.status.error.color}
+                progress={holdProgress}
+              />
+            </View>
+          ) : null}
+          {poweringOff ? (
+            <ActivityIndicator size="small" color={foreground} />
+          ) : (
+            <PowerIcon size={14} color={foreground} weight="bold" />
+          )}
+        </Pressable>
+      </View>
+    </>
+  )
+}
 
 function BoardPillButton({
   icon: IconComponent,
@@ -222,6 +348,13 @@ const styles = StyleSheet.create({
     backgroundColor: theme.control.divider,
   },
   button: { width: 38, height: 38, alignItems: 'center', justifyContent: 'center' },
+  holdRing: {
+    position: 'absolute',
+    width: POWER_OFF_RING_DIM,
+    height: POWER_OFF_RING_DIM,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   disabled: { opacity: 0.4 },
   pressed: { opacity: 0.7 },
 })

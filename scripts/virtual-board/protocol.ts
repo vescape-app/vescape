@@ -9,6 +9,7 @@ export const COMM_GET_CUSTOM_CONFIG_XML = 92
 export const COMM_GET_CUSTOM_CONFIG = 93
 export const COMM_SET_CUSTOM_CONFIG = 95
 export const COMM_BMS_GET_VALUES = 96
+export const COMM_SHUTDOWN = 156
 
 export const REFLOAT_MAGIC = 101
 export const REFLOAT_GET_INFO = 0

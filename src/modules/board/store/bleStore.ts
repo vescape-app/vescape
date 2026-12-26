@@ -5,6 +5,7 @@ import {
   setTelemetryRecordingEnabled as nativeSetTelemetryRecordingEnabled,
   selectBoard as nativeSelectBoard,
   stopBoard as nativeStopBoard,
+  powerOffBoard as nativePowerOffBoard,
   setDebugRecordingEnabled as nativeSetDebugRecordingEnabled,
   getLiveState as nativeGetLiveState,
   setSelectedBoard as nativeSetSelectedBoard,
@@ -20,6 +21,7 @@ import {
   setFocusedSeriesMetrics as nativeSetFocusedSeriesMetrics,
   setLiveSeriesMetrics as nativeSetLiveSeriesMetrics,
   type BoardPhase,
+  type BoardPowerOffOutcome,
   type ScanStatus,
   type LiveStateEvent,
   type LinkIntegrity,
@@ -66,6 +68,7 @@ interface BleState {
   bmsSeries: BmsSeriesFrame[]
   bmsSeriesWindowMs: number | null
   linkIntegrity: LinkIntegrity
+  powerOffSupported: boolean
 }
 
 interface BleActions {
@@ -73,6 +76,7 @@ interface BleActions {
   stopScan: () => void
   connect: (boardId: string) => Promise<void>
   disconnect: () => Promise<void>
+  powerOff: () => Promise<BoardPowerOffOutcome>
   setRecordDebugSession: (enabled: boolean) => void
   syncNativeState: () => void
   setSelectedBoard: (boardId: string | null) => void
@@ -205,6 +209,7 @@ export function applyBoardLiveState(state: LiveStateEvent, source: 'snapshot' | 
     telemetryRecordingPaused: state.recording.paused,
     recordingFailure: state.recording.failure ?? null,
     linkIntegrity: state.board.linkIntegrity,
+    powerOffSupported: Boolean(state.board.powerOffSupported),
     lastTelemetryAt: isBoardConnected ? state.board.lastTelemetryAt : null,
   })
 }
@@ -408,6 +413,7 @@ export const useBleStore = create<BleState & BleActions>((set, get) => ({
   bmsSeries: [],
   bmsSeriesWindowMs: null,
   linkIntegrity: 'unknown',
+  powerOffSupported: false,
 
   startScan() {
     if (boardSessionBlocksScan(get().status)) return
@@ -481,6 +487,20 @@ export const useBleStore = create<BleState & BleActions>((set, get) => ({
     } finally {
       resetLivePresentation(set)
       get().syncNativeState()
+    }
+  },
+
+  async powerOff() {
+    try {
+      const outcome = await nativePowerOffBoard()
+      if (outcome === 'powered-off') {
+        resetLivePresentation(set)
+        get().syncNativeState()
+      }
+      return outcome
+    } catch {
+      get().syncNativeState()
+      return 'send-failed'
     }
   },
 

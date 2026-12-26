@@ -905,6 +905,20 @@ export interface RemoteTiltState {
 }
 
 /**
+ * @parity /modules/vescape-core/core/swift/power/BoardPowerOffCoordinator.swift `BoardPowerOffOutcome`
+ * @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/power/BoardPowerOffCoordinator.kt `BoardPowerOffOutcome`
+ */
+export type BoardPowerOffOutcome =
+  | 'powered-off'
+  | 'did-not-power-off'
+  | 'not-connected'
+  | 'not-supported'
+  | 'not-idle'
+  | 'not-trusted'
+  | 'busy'
+  | 'send-failed'
+
+/**
  * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/LiveStateMapper.kt `buildLiveState`
  * @parity /modules/vescape-core/ios/LiveStateMapper.swift `buildLiveState`
  */
@@ -921,6 +935,7 @@ export interface LiveStateEvent {
     error: string | null
     autoConnect: boolean
     linkIntegrity: LinkIntegrity
+    powerOffSupported?: boolean
     remoteTilt: RemoteTiltState | null
   }
   gps: {
@@ -2748,6 +2763,7 @@ type VescapeCoreNativeModule = NativeEventEmitter<VescapeCoreEvents> & {
   stopAlertTest(): void
   selectBoard(boardId: string): Promise<void>
   stopBoard(): Promise<void>
+  powerOffBoard(): Promise<BoardPowerOffOutcome>
   probeBoardLink(bleId: string, probeId: string): Promise<BoardProbeResult>
   finalizeBoardLink(
     probeId: string,
@@ -3423,6 +3439,14 @@ export async function selectBoard(boardId: string): Promise<void> {
 
 export async function stopBoard(): Promise<void> {
   return coreNative.stopBoard()
+}
+
+/**
+ * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `powerOffBoard`
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `powerOffBoard`
+ */
+export async function powerOffBoard(): Promise<BoardPowerOffOutcome> {
+  return coreNative.powerOffBoard()
 }
 
 export function hideLaunchSplash(): Promise<void> {
