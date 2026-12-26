@@ -156,6 +156,7 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
     onEchoTimeout: { [weak self] in self?.onLegacyLightsEchoTimeout() },
     onLightsChanged: { [weak self] _ in self?.publishBoardLights() }
   )
+  private lazy var powerOffCoordinator = BoardPowerOffCoordinator(scheduler: scheduler)
   private lazy var faultSession = VescFaultSessionCoordinator(
     scheduler: scheduler,
     nowMs: { Self.wallMs() }
@@ -486,6 +487,41 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
     guard session != nil || pendingResume != nil || SessionResumeStore.shared.pending != nil else { return false }
     endSession(phase: .idle, error: nil)
     return true
+  }
+
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `isPowerOffSupported`
+  var powerOffSupported: Bool {
+    phase == .connected && supportsBoardPowerOff(vescLiveFirmware ?? config?.vescFirmwareVersion)
+  }
+
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `powerOffBoard`
+  func powerOffBoard(onComplete: @escaping (BoardPowerOffOutcome) -> Void) {
+    let rideState = latestTelemetry.map {
+      BoardRideState(state: $0.state, switchState: $0.switchState, receivedAtMs: $0.lastPacketAt)
+    }
+    powerOffCoordinator.requestPowerOff(
+      phase: phase,
+      firmwareVersion: vescLiveFirmware ?? config?.vescFirmwareVersion,
+      commandsTrusted: engine.firmwareCommandsTrusted,
+      transport: config?.transport,
+      configWriteInFlight: configController.isWriteInFlight,
+      rideState: rideState,
+      erpm: latestTelemetry?.erpm,
+      nowMs: nowMs(),
+      send: { [weak self] payload in
+        self?.engine.sendPayload(payload, tag: "power_off") ?? false
+      },
+      onComplete: { [weak self] outcome in
+        if outcome == .didNotPowerOff {
+          self?.recordConnectionDiagnostic(
+            "board_power_off_timeout",
+            operation: "power_off",
+            message: "Board did not power off"
+          )
+        }
+        onComplete(outcome)
+      }
+    )
   }
 
   fileprivate var manualStopBoardId: String? {
@@ -1292,6 +1328,7 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
     clearPendingResume()
     stopGroundClearanceTilt()
     remoteInput.reset()
+    powerOffCoordinator.cancel()
     persistLastBattery(percent: latestBatterySoc, voltage: latestBatteryVoltage, now: nowMs(), force: true)
     persistLastOdometer(meters: latestTelemetry?.totalOdometer ?? engine.totalOdometerFallbackM, now: nowMs(), force: true)
     lastOdometerPersistedAt = 0
@@ -1506,12 +1543,28 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
     )
   }
 
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `completePendingPowerOffIfExpected`
+  private func completePendingPowerOffIfExpected() -> Bool {
+    guard powerOffCoordinator.consumeExpectedDisconnect() else { return false }
+    recordConnectionDiagnostic(
+      "board_powered_off",
+      operation: "power_off",
+      message: "Board powered off"
+    )
+    if let boardId = config?.appBoardId {
+      ManualBoardStop.suppressAutoStart(boardId: boardId)
+    }
+    endSession(phase: .idle, error: nil)
+    return true
+  }
+
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `onTransportDisconnected`
   func onTransportDisconnected(intentional: Bool, status: Int?, message: String?) {
     if intentional { return }
     guard session != nil, let config else { return }
     alertCoordinator.stopAllGeiger()
     engine.onLinkDropped()
+    if completePendingPowerOffIfExpected() { return }
     let connecting = !connectSettled
     let lost = connecting ? "Device disconnected during connect" : "Board disconnected unexpectedly"
     recordConnectionDiagnostic(
@@ -1691,7 +1744,7 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `triggerBoardConfigRead`
   private func triggerBoardConfigRead(_ session: BoardSession) {
-    guard session === self.session, session.isActive else { return }
+    guard session === self.session, session.isActive, !powerOffCoordinator.isPending else { return }
     configController.consumeRead(
       onSuccess: { [weak self, weak session] _ in
         guard let self, let session else { return }
@@ -2616,6 +2669,7 @@ extension BoardSessionController: BoardSessionEngineListener {
 
   func onFirmwareVersion(_ version: String) {
     vescLiveFirmware = version
+    onStateChanged?()
   }
 
   func onOdometer(_ meters: Double) {
@@ -2679,6 +2733,7 @@ extension BoardSessionController: BoardSessionEngineListener {
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `handleTelemetryStale`
   func onTelemetryStale(lastTelemetryAtMs: Int64?) {
     alertCoordinator.stopAllGeiger()
+    if completePendingPowerOffIfExpected() { return }
     guard config?.autoReconnect == true else {
       fail(code: "TELEMETRY_STALE", message: "Telemetry stale")
       return

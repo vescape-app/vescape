@@ -45,6 +45,9 @@ import app.vescape.core.faults.VescFaultSessionCoordinator
 import app.vescape.core.lights.BoardLightsCoordinator
 import app.vescape.core.location.GpsSessionDiagnostics
 import app.vescape.core.location.LocationSnapshot
+import app.vescape.core.power.BoardPowerOffCoordinator
+import app.vescape.core.power.BoardPowerOffOutcome
+import app.vescape.core.power.supportsBoardPowerOff
 import app.vescape.core.protocol.BmsTelemetry
 import app.vescape.core.protocol.BoardLightsState
 import app.vescape.core.protocol.BoardMoveGeneration
@@ -219,6 +222,7 @@ internal class BoardSessionController(
             override fun onBms(bms: BmsTelemetry) = handleBms(bms)
             override fun onFirmwareVersion(version: String) {
                 fwVersionString = version
+                emitState()
             }
             override fun onOdometer(meters: Double) = persistLastOdometer(meters, System.currentTimeMillis())
             override fun onLinkIntegrityChanged(integrity: LinkIntegrity) = handleLinkIntegrityChanged(integrity)
@@ -478,6 +482,7 @@ internal class BoardSessionController(
             record = ::recordWatchDiagnostic,
         )
     }
+    private val powerOffCoordinator by lazy { BoardPowerOffCoordinator(scheduler) }
     private val locationTracker by lazy {
         LocationTracker(
             service.applicationContext,
@@ -1316,6 +1321,8 @@ internal class BoardSessionController(
             }
             if (intentional) {
                 return
+            } else if (completePendingPowerOffIfExpected()) {
+                return
             } else if (wasConnecting != null) {
                 if (
                     connectionCoordinator.retryStatus133Once(
@@ -1679,7 +1686,7 @@ internal class BoardSessionController(
     }
 
     private fun triggerBoardConfigRead(session: BoardSession) {
-        if (!isCurrentBoardSession(session)) return
+        if (!isCurrentBoardSession(session) || powerOffCoordinator.isPending) return
         configController.consumeRead(
             PendingConfigRead(
                 onSuccess = { requestMotorConfig(session) },
@@ -2007,12 +2014,25 @@ internal class BoardSessionController(
     /** @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `onTelemetryStale` */
     private fun handleTelemetryStale() {
         alertCoordinator.stopAllGeiger()
+        if (completePendingPowerOffIfExpected()) return
         val session = boardConfig ?: return
         if (!session.autoReconnect) {
             failSessionTerminal("TELEMETRY_STALE", "Telemetry stale")
             return
         }
         scheduleAutoReconnect(session, null, "telemetry stale")
+    }
+
+    /** @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `completePendingPowerOffIfExpected` */
+    private fun completePendingPowerOffIfExpected(): Boolean {
+        if (!powerOffCoordinator.consumeExpectedDisconnect()) return false
+        captureDiagnostic(
+            "board_powered_off",
+            diagnosticProperties(boardConfig, "power_off"),
+        )
+        ManualDisconnectAutoStartGate.suppress(service.applicationContext, boardConfig?.appBoardId)
+        stopCurrentBoardSession(emitDisconnected = true)
+        return true
     }
 
     private fun handleBoardReady() {
@@ -2201,6 +2221,46 @@ internal class BoardSessionController(
     fun stopBoardMove(): Boolean = remoteInput.stopMove()
 
     /**
+     * @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `powerOffSupported`
+     */
+    private fun isPowerOffSupported(): Boolean =
+        boardStatus == BoardPhase.Connected &&
+            supportsBoardPowerOff(fwVersionString ?: boardConfig?.vescFirmwareVersion)
+
+    /**
+     * @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `powerOffBoard`
+     */
+    fun powerOffBoard(onComplete: (BoardPowerOffOutcome) -> Unit) {
+        val rideState = telemetry?.let {
+            BoardRideState(
+                state = it.state,
+                switchState = it.switchState,
+                receivedAtMs = it.lastPacketAt,
+            )
+        }
+        powerOffCoordinator.requestPowerOff(
+            phase = boardStatus,
+            firmwareVersion = fwVersionString ?: boardConfig?.vescFirmwareVersion,
+            commandsTrusted = engine.firmwareCommandsTrusted,
+            transport = currentBoardTransport(),
+            configWriteInFlight = configController.isWriteInFlight,
+            rideState = rideState,
+            erpm = telemetry?.erpm,
+            nowMs = System.currentTimeMillis(),
+            send = { payload -> sendPayload(payload, "power_off") },
+            onComplete = { outcome ->
+                if (outcome == BoardPowerOffOutcome.DidNotPowerOff) {
+                    captureDiagnostic(
+                        "board_power_off_timeout",
+                        diagnosticProperties(boardConfig, "power_off"),
+                    )
+                }
+                onComplete(outcome)
+            },
+        )
+    }
+
+    /**
      * @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `riderPosition`
      */
     fun riderPosition(): LocationSnapshot? = locationTracker.riderPosition
@@ -2229,6 +2289,7 @@ internal class BoardSessionController(
         lastOdometerPersistedAt = 0L
         stopGroundClearanceTilt()
         remoteInput.reset()
+        powerOffCoordinator.cancel()
         configController.onSessionTerminated("Board session stopped during Refloat config op")
         val stoppedConfig = boardConfig
         val wasReplay = devBoardActive
@@ -2719,6 +2780,7 @@ internal class BoardSessionController(
                 remoteTiltDecay = remoteTiltController.decayProgress,
                 remoteTiltOwner = remoteInput.owner,
                 linkIntegrity = engine.linkIntegrity,
+                powerOffSupported = isPowerOffSupported(),
                 settings = settings,
             ),
         )

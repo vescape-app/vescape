@@ -22,6 +22,7 @@ const val COMM_GET_CUSTOM_CONFIG = 93
 const val COMM_SET_CUSTOM_CONFIG = 95
 const val COMM_PING_CAN = 62
 const val COMM_SET_CHUCK_DATA = 35
+const val COMM_SHUTDOWN = 156
 
 const val COMM_TERMINAL_CMD = 20
 
@@ -253,6 +254,12 @@ fun buildBoardMoveCommand(
     }
     return transport.frame(payload)
 }
+
+/**
+ * @parity /modules/vescape-core/core/swift/protocol/VescProtocol.swift `buildShutdownCommand`
+ */
+fun buildShutdownCommand(transport: BoardTransport): ByteArray =
+    transport.frame(byteArrayOf(COMM_SHUTDOWN.toByte(), 0, 0))
 
 fun parseFwVersion(payload: ByteArray): String? {
     if (payload.size < 3) return null

@@ -11,8 +11,13 @@ struct ManualBoardStop {
   func perform() -> Bool {
     guard let boardId = activeBoardId(), !boardId.isEmpty else { return false }
     guard stop() else { return false }
-    defaults.set(boardId, forKey: Self.suppressedBoardKey)
+    Self.suppressAutoStart(boardId: boardId, defaults: defaults)
     return true
+  }
+
+  static func suppressAutoStart(boardId: String, defaults: UserDefaults = .standard) {
+    guard !boardId.isEmpty else { return }
+    defaults.set(boardId, forKey: suppressedBoardKey)
   }
 
   static func suppressedBoardId(defaults: UserDefaults = .standard) -> String? {

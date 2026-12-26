@@ -13,6 +13,7 @@ public let COMM_GET_CUSTOM_CONFIG = 93
 public let COMM_SET_CUSTOM_CONFIG = 95
 public let COMM_PING_CAN = 62
 public let COMM_SET_CHUCK_DATA = 35
+public let COMM_SHUTDOWN = 156
 
 public let COMM_TERMINAL_CMD = 20
 
@@ -298,6 +299,11 @@ public func buildRemoteTiltCommand(transport: BoardTransport, value: Int) -> [UI
     0,
     UInt8(255 - value),
   ])
+}
+
+/// @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/protocol/VescProtocol.kt `buildShutdownCommand`
+public func buildShutdownCommand(transport: BoardTransport) -> [UInt8] {
+  transport.frame([UInt8(COMM_SHUTDOWN), 0, 0])
 }
 
 public func parseFwVersion(payload: [UInt8]) -> String? {

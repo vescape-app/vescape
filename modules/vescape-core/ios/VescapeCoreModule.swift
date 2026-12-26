@@ -275,6 +275,14 @@ public class VescapeCoreModule: VescapeModuleBase, AnyModule {
       await BoardSessionCommands.stopRide()
     }
 
+    AsyncFunction("powerOffBoard") { (promise: Promise) in
+      DispatchQueue.main.async {
+        self.coordinator.powerOffBoard { outcome in
+          promise.resolve(outcome.rawValue)
+        }
+      }
+    }
+
     AsyncFunction("probeBoardLink") { (bleId: String, probeId: String, promise: Promise) in
       DispatchQueue.main.async { self.startProbe(bleId: bleId, probeId: probeId, promise: promise) }
     }

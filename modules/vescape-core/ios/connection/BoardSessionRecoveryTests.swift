@@ -313,6 +313,63 @@ final class BoardSessionRecoveryTests: XCTestCase {
     XCTAssertEqual(radio.events.suffix(2), ["disconnect", "connect"])
   }
 
+  func testPowerOffConfirmsOnTelemetryStaleWithoutReconnectingAndSuppressesAutoStart() throws {
+    ManualBoardStop.clearAutoStartSuppression()
+    defer { ManualBoardStop.clearAutoStartSuppression() }
+
+    _ = controller.stopBoard()
+    let trustedConfig = BoardConnectConfig(
+      appBoardId: boardId,
+      bleId: bleId,
+      name: "Thor 301",
+      transport: .direct,
+      linkVersion: LinkIdentity.currentLinkVersion,
+      hasBms: false,
+      vescFirmwareVersion: "FW 6.05 · Thor301",
+      refloatVersion: "Refloat 1.2.3",
+      refloatBaseVersion: "1.2.3",
+      pollIntervalMs: 250,
+      batteryConfig: nil,
+      liveHistoryLimitMinutes: 5,
+      autoReconnect: true
+    )
+    controller.connect(config: trustedConfig, onSuccess: {}, onError: { _, _ in })
+    ready()
+
+    var idleAllData = [UInt8](repeating: 0, count: 42)
+    idleAllData[0] = UInt8(COMM_CUSTOM_APP_DATA)
+    idleAllData[1] = UInt8(REFLOAT_MAGIC)
+    idleAllData[2] = UInt8(REFLOAT_GET_ALLDATA)
+    idleAllData[3] = 2
+    idleAllData[33] = 128
+    controller.onTransportBytes(VescPacketCodec.encode(idleAllData))
+    XCTAssertEqual(controller.phase, .connected)
+
+    let fwPayload: [UInt8] = [UInt8(COMM_FW_VERSION), 6, 5] + Array("Thor301".utf8) + [0]
+    var infoPayload: [UInt8] = [UInt8(COMM_CUSTOM_APP_DATA), UInt8(REFLOAT_MAGIC), UInt8(REFLOAT_GET_INFO), 2, 0]
+    let pkgName = Array("refloat".utf8)
+    infoPayload.append(contentsOf: pkgName)
+    infoPayload.append(contentsOf: [UInt8](repeating: 0, count: 20 - pkgName.count))
+    infoPayload.append(contentsOf: [1, 2, 3])
+    controller.onTransportBytes(VescPacketCodec.encode(fwPayload))
+    controller.onTransportBytes(VescPacketCodec.encode(infoPayload))
+
+    XCTAssertEqual(controller.linkIntegrity, .trusted)
+    XCTAssertTrue(controller.powerOffSupported)
+
+    let connectionsBefore = radio.connections.count
+    var outcome: BoardPowerOffOutcome?
+    controller.powerOffBoard { outcome = $0 }
+    XCTAssertNil(outcome)
+
+    scheduler.advance(4_000)
+
+    XCTAssertEqual(outcome, .poweredOff)
+    XCTAssertEqual(controller.phase, .idle)
+    XCTAssertEqual(radio.connections.count, connectionsBefore)
+    XCTAssertTrue(ManualBoardStop.isAutoStartSuppressed(boardId: boardId))
+  }
+
   private func ready() {
     controller.onTransportConnected()
     controller.onTransportSubscribing()
