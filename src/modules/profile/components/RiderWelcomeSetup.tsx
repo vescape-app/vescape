@@ -19,10 +19,10 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import { Button } from '@/components/base/Button'
 import type { TrioIcons } from '@/components/base/IconTrio'
+import { InlineError } from '@/components/base/InlineError'
 import { Text } from '@/components/base/Text'
 import { Input } from '@/components/forms/Input'
 import { IconHero } from '@/components/settings/IconHero'
-import { theme } from '@/constants/theme'
 import { CountryPicker } from '@/modules/profile/components/CountryPicker'
 import { useSuggestedCountry } from '@/modules/profile/hooks/useSuggestedCountry'
 import { submitWelcomeProfile } from '@/modules/profile/lib/authFlow'
@@ -120,7 +120,9 @@ export function RiderWelcomeSetup({ onComplete }: { onComplete: () => void }) {
 
         <Animated.View style={[styles.form, formStyle]}>
           <View style={styles.field}>
-            <Text style={styles.label}>Nick</Text>
+            <Text variant="hint" tone="secondary" weight="600">
+              Nick
+            </Text>
             <Input
               value={nick}
               onChangeText={(value) => {
@@ -135,11 +137,13 @@ export function RiderWelcomeSetup({ onComplete }: { onComplete: () => void }) {
               accessibilityLabel="Nick"
               editable={!saving}
             />
-            {error ? <Text style={styles.error}>{error}</Text> : null}
+            <InlineError message={error} />
           </View>
 
           <View style={styles.field}>
-            <Text style={styles.label}>Country (optional)</Text>
+            <Text variant="hint" tone="secondary" weight="600">
+              Country (optional)
+            </Text>
             <CountryPicker
               value={nationality}
               onChange={(code) => {
@@ -186,16 +190,6 @@ const styles = StyleSheet.create({
   },
   field: {
     gap: 8,
-  },
-  label: {
-    color: theme.neutral.textSecondary,
-    fontSize: 12,
-    fontWeight: '600',
-  },
-  error: {
-    color: theme.status.error.text,
-    fontSize: 12,
-    lineHeight: 17,
   },
   submit: {
     marginTop: 8,

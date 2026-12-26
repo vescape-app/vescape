@@ -6,8 +6,8 @@
     "staticColor": 1
   },
   "src/app/control/state/index.tsx": {
-    "staticColor": 3,
-    "fontSize": 2
+    "fontSize": 2,
+    "staticColor": 3
   },
   "src/app/editBoard/link.tsx": {
     "staticColor": 1
@@ -16,8 +16,8 @@
     "staticColor": 1
   },
   "src/app/settings.tsx": {
-    "staticColor": 2,
-    "fontSize": 2
+    "fontSize": 2,
+    "staticColor": 2
   },
   "src/app/settings/alert-sounds.tsx": {
     "staticColor": 1
@@ -29,15 +29,15 @@
     "staticColor": 1
   },
   "src/app/settings/components/dev.tsx": {
-    "staticColor": 1,
-    "fontSize": 1
+    "fontSize": 1,
+    "staticColor": 1
   },
   "src/app/settings/components/drawers.tsx": {
     "staticColor": 1
   },
   "src/app/settings/components/forms.tsx": {
-    "staticColor": 3,
-    "fontSize": 3
+    "fontSize": 3,
+    "staticColor": 3
   },
   "src/app/settings/components/history.tsx": {
     "staticColor": 4
@@ -47,34 +47,34 @@
     "staticColor": 1
   },
   "src/app/settings/components/index.tsx": {
-    "staticColor": 1,
-    "fontSize": 1
+    "fontSize": 1,
+    "staticColor": 1
   },
   "src/app/settings/components/map.tsx": {
-    "staticColor": 4,
-    "fontSize": 2
+    "fontSize": 2,
+    "staticColor": 4
   },
   "src/app/settings/components/modals.tsx": {
     "staticColor": 1
   },
   "src/app/settings/components/sync.tsx": {
-    "staticColor": 2,
-    "fontSize": 1
+    "fontSize": 1,
+    "staticColor": 2
   },
   "src/app/settings/components/theme.tsx": {
-    "staticColor": 11,
-    "fontSize": 9
+    "fontSize": 9,
+    "staticColor": 11
   },
   "src/app/settings/components/tune.tsx": {
     "fontSize": 1
   },
   "src/app/settings/components/weather.tsx": {
-    "staticColor": 2,
-    "fontSize": 2
+    "fontSize": 2,
+    "staticColor": 2
   },
   "src/app/settings/database.tsx": {
-    "staticColor": 4,
-    "fontSize": 1
+    "fontSize": 1,
+    "staticColor": 4
   },
   "src/app/settings/dev.tsx": {
     "staticColor": 1
@@ -84,16 +84,16 @@
   },
   "src/app/settings/eventLog.tsx": {
     "pressable": 1,
-    "staticColor": 15,
-    "fontSize": 9
+    "fontSize": 9,
+    "staticColor": 15
   },
   "src/app/settings/graphs.tsx": {
-    "staticColor": 5,
-    "fontSize": 4
+    "fontSize": 4,
+    "staticColor": 5
   },
   "src/app/settings/history.tsx": {
-    "staticColor": 2,
-    "fontSize": 1
+    "fontSize": 1,
+    "staticColor": 2
   },
   "src/app/settings/live-telemetry.tsx": {
     "staticColor": 1
@@ -102,8 +102,8 @@
     "staticColor": 1
   },
   "src/app/settings/navigationDiagnostic.tsx": {
-    "staticColor": 7,
-    "fontSize": 3
+    "fontSize": 3,
+    "staticColor": 7
   },
   "src/app/settings/other.tsx": {
     "staticColor": 1
@@ -125,31 +125,31 @@
     "staticColor": 21
   },
   "src/components/base/SectionHeader.tsx": {
-    "staticColor": 1,
-    "fontSize": 1
+    "fontSize": 1,
+    "staticColor": 1
   },
   "src/components/base/SignalStrength.tsx": {
     "fontSize": 1
   },
   "src/components/base/StepTimeline.tsx": {
-    "staticColor": 6,
-    "fontSize": 2
+    "fontSize": 2,
+    "staticColor": 6
   },
   "src/components/base/TransferRoute.tsx": {
     "fontSize": 2,
     "staticColor": 4
   },
   "src/components/charts/ChartGestureHint.tsx": {
-    "staticColor": 1,
-    "fontSize": 2
+    "fontSize": 2,
+    "staticColor": 1
   },
   "src/components/charts/LinearGauge.tsx": {
     "fontSize": 5,
     "staticColor": 2
   },
   "src/components/charts/line/ChartStackShowcase.tsx": {
-    "staticColor": 1,
-    "fontSize": 1
+    "fontSize": 1,
+    "staticColor": 1
   },
   "src/components/controls/ExpandableCircleMenu.tsx": {
     "staticColor": 2
@@ -162,38 +162,38 @@
     "fontSize": 3
   },
   "src/components/controls/IconButtonExtension.tsx": {
-    "staticColor": 1,
-    "fontSize": 2
+    "fontSize": 2,
+    "staticColor": 1
   },
   "src/components/controls/PillSelectorItem.tsx": {
     "fontSize": 1
   },
   "src/components/controls/PrevNextSelector.tsx": {
-    "staticColor": 3,
-    "fontSize": 1
+    "fontSize": 1,
+    "staticColor": 3
   },
   "src/components/controls/SegmentedToggle.tsx": {
-    "staticColor": 5,
-    "fontSize": 1
+    "fontSize": 1,
+    "staticColor": 5
   },
   "src/components/controls/Switch.tsx": {
     "fontSize": 1
   },
   "src/components/controls/UnderlineTabs.tsx": {
-    "staticColor": 2,
-    "fontSize": 1
+    "fontSize": 1,
+    "staticColor": 2
   },
   "src/components/controls/pillSelectorShared.ts": {
-    "staticColor": 10,
-    "fontSize": 2
+    "fontSize": 2,
+    "staticColor": 10
   },
   "src/components/dev/ShowcaseCard.tsx": {
-    "staticColor": 5,
-    "fontSize": 1
+    "fontSize": 1,
+    "staticColor": 5
   },
   "src/components/dev/ShowcaseControls.tsx": {
-    "staticColor": 8,
-    "fontSize": 3
+    "fontSize": 3,
+    "staticColor": 8
   },
   "src/components/forms/DateField.tsx": {
     "fontSize": 2
@@ -202,8 +202,8 @@
     "staticColor": 2
   },
   "src/components/forms/DropdownOptionList.tsx": {
-    "staticColor": 2,
-    "fontSize": 1
+    "fontSize": 1,
+    "staticColor": 2
   },
   "src/components/forms/Input.tsx": {
     "fontSize": 1
@@ -215,43 +215,43 @@
     "fontSize": 1
   },
   "src/components/forms/Select.tsx": {
-    "staticColor": 1,
-    "fontSize": 1
+    "fontSize": 1,
+    "staticColor": 1
   },
   "src/components/forms/SoundPicker.tsx": {
-    "staticColor": 2,
-    "fontSize": 2
+    "fontSize": 2,
+    "staticColor": 2
   },
   "src/components/forms/Stepper.tsx": {
     "fontSize": 2
   },
   "src/components/modals/ConfirmModal.tsx": {
-    "staticColor": 1,
-    "fontSize": 1
+    "fontSize": 1,
+    "staticColor": 1
   },
   "src/components/modals/FadeCardModal.tsx": {
     "pressable": 2,
-    "staticColor": 4,
-    "fontSize": 1
+    "fontSize": 1,
+    "staticColor": 4
   },
   "src/components/modals/InfoModal.tsx": {
-    "staticColor": 1,
-    "fontSize": 1
+    "fontSize": 1,
+    "staticColor": 1
   },
   "src/components/modals/TextPromptModal.tsx": {
     "pressable": 4,
-    "staticColor": 5,
-    "fontSize": 4
+    "fontSize": 4,
+    "staticColor": 5
   },
   "src/components/overlays/AnchoredSheet.tsx": {
     "pressable": 1,
-    "staticColor": 6,
-    "fontSize": 2
+    "fontSize": 2,
+    "staticColor": 6
   },
   "src/components/overlays/EdgeDrawer.tsx": {
     "pressable": 3,
-    "staticColor": 2,
-    "fontSize": 1
+    "fontSize": 1,
+    "staticColor": 2
   },
   "src/components/overlays/widgetFocus.tsx": {
     "staticColor": 2
@@ -261,58 +261,58 @@
     "staticColor": 1
   },
   "src/components/widgets/widgetHeader.tsx": {
-    "staticColor": 2,
-    "fontSize": 2
+    "fontSize": 2,
+    "staticColor": 2
   },
   "src/modules/accessories/components/GroundClearanceReadout.tsx": {
     "fontSize": 1
   },
   "src/modules/alerts/components/AlertFormFields.tsx": {
-    "staticColor": 2,
-    "fontSize": 2
+    "fontSize": 2,
+    "staticColor": 2
   },
   "src/modules/alerts/components/AlertFormSheet.tsx": {
-    "staticColor": 1,
-    "fontSize": 1
+    "fontSize": 1,
+    "staticColor": 1
   },
   "src/modules/alerts/components/AlertMessageField.tsx": {
     "pressable": 1,
-    "staticColor": 3,
-    "fontSize": 3
+    "fontSize": 3,
+    "staticColor": 3
   },
   "src/modules/alerts/components/AlertPresetControl.tsx": {
     "pressable": 2,
-    "staticColor": 3,
-    "fontSize": 4
+    "fontSize": 4,
+    "staticColor": 3
   },
   "src/modules/alerts/components/AlertRuleList.tsx": {
     "pressable": 3,
-    "staticColor": 6,
-    "fontSize": 5
+    "fontSize": 5,
+    "staticColor": 6
   },
   "src/modules/alerts/components/BoardTopSpeedDial.tsx": {
-    "staticColor": 1,
-    "fontSize": 1
+    "fontSize": 1,
+    "staticColor": 1
   },
   "src/modules/alerts/components/MetricAlerts.tsx": {
-    "staticColor": 1,
-    "fontSize": 1
+    "fontSize": 1,
+    "staticColor": 1
   },
   "src/modules/battery/components/BmsCellVoltages.tsx": {
-    "staticColor": 1,
-    "fontSize": 1
+    "fontSize": 1,
+    "staticColor": 1
   },
   "src/modules/battery/components/ExternalBatteryLinkPrompt.tsx": {
-    "staticColor": 2,
-    "fontSize": 2
+    "fontSize": 2,
+    "staticColor": 2
   },
   "src/modules/battery/components/ExternalBatteryReadings.tsx": {
-    "staticColor": 1,
-    "fontSize": 1
+    "fontSize": 1,
+    "staticColor": 1
   },
   "src/modules/board/components/AddBoardWizard.tsx": {
-    "staticColor": 2,
-    "fontSize": 2
+    "fontSize": 2,
+    "staticColor": 2
   },
   "src/modules/board/components/BatteryPickerSheet.tsx": {
     "pressable": 1,
@@ -321,35 +321,35 @@
   },
   "src/modules/board/components/BoardAppearanceEditorSheet.tsx": {
     "pressable": 1,
-    "staticColor": 3,
-    "fontSize": 2
+    "fontSize": 2,
+    "staticColor": 3
   },
   "src/modules/board/components/BoardConfigChangeNoticeModal.tsx": {
-    "staticColor": 4,
-    "fontSize": 1
+    "fontSize": 1,
+    "staticColor": 4
   },
   "src/modules/board/components/BoardConfigFieldEditor.tsx": {
     "pressable": 4,
-    "staticColor": 5,
-    "fontSize": 7
+    "fontSize": 7,
+    "staticColor": 5
   },
   "src/modules/board/components/BoardConfigHistoryEntryRow.tsx": {
     "pressable": 2,
-    "staticColor": 12,
-    "fontSize": 9
+    "fontSize": 9,
+    "staticColor": 12
   },
   "src/modules/board/components/BoardConfigReviewModal.tsx": {
-    "staticColor": 13,
-    "fontSize": 9
+    "fontSize": 9,
+    "staticColor": 13
   },
   "src/modules/board/components/BoardConfigSection.tsx": {
-    "staticColor": 9,
-    "fontSize": 8
+    "fontSize": 8,
+    "staticColor": 9
   },
   "src/modules/board/components/BoardLightsControl.tsx": {
     "pressable": 1,
-    "staticColor": 3,
-    "fontSize": 1
+    "fontSize": 1,
+    "staticColor": 3
   },
   "src/modules/board/components/BoardLinkTimeline.tsx": {
     "pressable": 1,
@@ -358,18 +358,18 @@
   },
   "src/modules/board/components/BoardMoveControl.tsx": {
     "pressable": 1,
-    "staticColor": 6,
-    "fontSize": 3
+    "fontSize": 3,
+    "staticColor": 6
   },
   "src/modules/board/components/BoardNameField.tsx": {
     "pressable": 1,
-    "staticColor": 2,
-    "fontSize": 1
+    "fontSize": 1,
+    "staticColor": 2
   },
   "src/modules/board/components/BoardPill.tsx": {
     "pressable": 2,
-    "staticColor": 3,
-    "fontSize": 1
+    "fontSize": 1,
+    "staticColor": 3
   },
   "src/modules/board/components/BoardScanPanel.tsx": {
     "pressable": 1,
@@ -378,33 +378,33 @@
   },
   "src/modules/board/components/BoardSelectorSheet.tsx": {
     "pressable": 5,
-    "staticColor": 7,
-    "fontSize": 7
+    "fontSize": 7,
+    "staticColor": 7
   },
   "src/modules/board/components/BoardWarningRow.tsx": {
-    "staticColor": 6,
-    "fontSize": 6
+    "fontSize": 6,
+    "staticColor": 6
   },
   "src/modules/board/components/ControlDetailLayout.tsx": {
-    "staticColor": 3,
-    "fontSize": 2
+    "fontSize": 2,
+    "staticColor": 3
   },
   "src/modules/board/components/DualGaugePair.tsx": {
     "pressable": 2
   },
   "src/modules/board/components/EditBoardSettings.tsx": {
     "pressable": 5,
-    "staticColor": 4,
-    "fontSize": 3
+    "fontSize": 3,
+    "staticColor": 4
   },
   "src/modules/board/components/ImuAttitudeDial.tsx": {
-    "staticColor": 1,
-    "fontSize": 1
+    "fontSize": 1,
+    "staticColor": 1
   },
   "src/modules/board/components/LiveMetricCard.tsx": {
     "pressable": 1,
-    "staticColor": 2,
-    "fontSize": 3
+    "fontSize": 3,
+    "staticColor": 2
   },
   "src/modules/board/components/OdometerCounter.tsx": {
     "fontSize": 3,
@@ -412,24 +412,24 @@
   },
   "src/modules/board/components/PairRadar.tsx": {
     "pressable": 1,
-    "staticColor": 1,
-    "fontSize": 1
+    "fontSize": 1,
+    "staticColor": 1
   },
   "src/modules/board/components/PreviewAngleSlider.tsx": {
     "staticColor": 6
   },
   "src/modules/board/components/RailPicker.tsx": {
     "pressable": 1,
-    "staticColor": 1,
-    "fontSize": 1
+    "fontSize": 1,
+    "staticColor": 1
   },
   "src/modules/board/components/RemoteTiltControl.tsx": {
-    "staticColor": 1,
-    "fontSize": 1
+    "fontSize": 1,
+    "staticColor": 1
   },
   "src/modules/board/components/RemoteTiltPad.tsx": {
-    "staticColor": 16,
-    "fontSize": 5
+    "fontSize": 5,
+    "staticColor": 16
   },
   "src/modules/board/components/ResetLink.tsx": {
     "pressable": 1,
@@ -439,21 +439,21 @@
     "pressable": 1
   },
   "src/modules/board/components/SingleGauge.tsx": {
-    "staticColor": 1,
-    "fontSize": 1
+    "fontSize": 1,
+    "staticColor": 1
   },
   "src/modules/board/components/VescFaultCaptureSection.tsx": {
-    "staticColor": 7,
-    "fontSize": 4
+    "fontSize": 4,
+    "staticColor": 7
   },
   "src/modules/board/components/VescFaultRow.tsx": {
     "pressable": 1,
-    "staticColor": 5,
-    "fontSize": 5
+    "fontSize": 5,
+    "staticColor": 5
   },
   "src/modules/board/components/VescFaultsSheet.tsx": {
-    "staticColor": 5,
-    "fontSize": 3
+    "fontSize": 3,
+    "staticColor": 5
   },
   "src/modules/board/components/add-board-wizard/BoardColorPicker.tsx": {
     "pressable": 1
@@ -465,27 +465,27 @@
   },
   "src/modules/board/components/add-board-wizard/ModelStep.tsx": {
     "pressable": 1,
-    "staticColor": 3,
-    "fontSize": 3
+    "fontSize": 3,
+    "staticColor": 3
   },
   "src/modules/board/components/add-board-wizard/WizardStepLayout.tsx": {
-    "staticColor": 1,
-    "fontSize": 1
+    "fontSize": 1,
+    "staticColor": 1
   },
   "src/modules/board/screens/BoardConfigReadScreen.tsx": {
     "staticColor": 1
   },
   "src/modules/board/screens/RailGeneratorPrototypeScreen.tsx": {
-    "staticColor": 11,
-    "fontSize": 5
+    "fontSize": 5,
+    "staticColor": 11
   },
   "src/modules/board/screens/RawBoardConfigScreen.tsx": {
     "staticColor": 1
   },
   "src/modules/diagnostics/DiagnosticErrorBoundary.tsx": {
     "pressable": 2,
-    "staticColor": 14,
-    "fontSize": 6
+    "fontSize": 6,
+    "staticColor": 14
   },
   "src/modules/diagnostics/components/DevBadge.tsx": {
     "pressable": 4,
@@ -493,26 +493,26 @@
     "staticColor": 1
   },
   "src/modules/diagnostics/components/VirtualHubCard.tsx": {
-    "staticColor": 2,
-    "fontSize": 2
+    "fontSize": 2,
+    "staticColor": 2
   },
   "src/modules/history/components/HistoryFilterPanel.tsx": {
-    "staticColor": 1,
-    "fontSize": 1
+    "fontSize": 1,
+    "staticColor": 1
   },
   "src/modules/history/components/HistoryMetricLegend.tsx": {
-    "staticColor": 1,
-    "fontSize": 1
+    "fontSize": 1,
+    "staticColor": 1
   },
   "src/modules/history/components/HistoryMetricTabs.tsx": {
     "pressable": 1,
-    "staticColor": 8,
-    "fontSize": 1
+    "fontSize": 1,
+    "staticColor": 8
   },
   "src/modules/history/components/HistoryPanelNav.tsx": {
     "pressable": 1,
-    "staticColor": 5,
-    "fontSize": 1
+    "fontSize": 1,
+    "staticColor": 5
   },
   "src/modules/history/components/HistoryRideLabel.tsx": {
     "fontSize": 5
@@ -523,58 +523,58 @@
   },
   "src/modules/history/components/HistorySessionSheet.tsx": {
     "pressable": 2,
-    "staticColor": 2,
-    "fontSize": 2
+    "fontSize": 2,
+    "staticColor": 2
   },
   "src/modules/history/components/MediaHistoryGallery.tsx": {
     "pressable": 1,
-    "staticColor": 5,
-    "fontSize": 3
+    "fontSize": 3,
+    "staticColor": 5
   },
   "src/modules/history/components/MediaHistoryPin.tsx": {
     "pressable": 1,
-    "staticColor": 4,
-    "fontSize": 1
+    "fontSize": 1,
+    "staticColor": 4
   },
   "src/modules/history/components/MediaHistoryViewer.tsx": {
-    "staticColor": 8,
-    "fontSize": 4
+    "fontSize": 4,
+    "staticColor": 8
   },
   "src/modules/history/components/RidePreviewCard.tsx": {
     "pressable": 1,
-    "staticColor": 1,
-    "fontSize": 3
+    "fontSize": 3,
+    "staticColor": 1
   },
   "src/modules/history/components/RideSelectFooter.tsx": {
-    "staticColor": 1,
-    "fontSize": 1
+    "fontSize": 1,
+    "staticColor": 1
   },
   "src/modules/history/components/RideSelectHeader.tsx": {
-    "staticColor": 1,
-    "fontSize": 1
+    "fontSize": 1,
+    "staticColor": 1
   },
   "src/modules/history/components/WeatherFilterGrid.tsx": {
     "pressable": 1,
-    "staticColor": 4,
-    "fontSize": 2
+    "fontSize": 2,
+    "staticColor": 4
   },
   "src/modules/history/screens/DebugRecordingsScreen.tsx": {
     "pressable": 2,
-    "staticColor": 4,
-    "fontSize": 3
+    "fontSize": 3,
+    "staticColor": 4
   },
   "src/modules/history/screens/HistoryChartsScreen.tsx": {
-    "staticColor": 3,
-    "fontSize": 2
+    "fontSize": 2,
+    "staticColor": 3
   },
   "src/modules/legal/components/LegalLimitCountryDetails.tsx": {
-    "staticColor": 11,
-    "fontSize": 9
+    "fontSize": 9,
+    "staticColor": 11
   },
   "src/modules/legal/components/LegalLimitsMapOverlay.tsx": {
     "pressable": 2,
-    "staticColor": 12,
-    "fontSize": 5
+    "fontSize": 5,
+    "staticColor": 12
   },
   "src/modules/location/components/GpsStatusPill.tsx": {
     "pressable": 1,
@@ -586,64 +586,64 @@
   },
   "src/modules/map-points/components/MapPointAddMenu.tsx": {
     "pressable": 5,
-    "staticColor": 4,
-    "fontSize": 2
+    "fontSize": 2,
+    "staticColor": 4
   },
   "src/modules/map-points/components/MapPointFilterMenu.tsx": {
     "pressable": 2,
-    "staticColor": 7,
-    "fontSize": 1
+    "fontSize": 1,
+    "staticColor": 7
   },
   "src/modules/map-points/components/MapPointMediaAddButton.tsx": {
     "staticColor": 2
   },
   "src/modules/map-points/components/MapPointMediaPreview.tsx": {
     "pressable": 2,
-    "staticColor": 7,
-    "fontSize": 3
+    "fontSize": 3,
+    "staticColor": 7
   },
   "src/modules/map-points/components/MapPointStatusBanner.tsx": {
-    "staticColor": 6,
-    "fontSize": 1
+    "fontSize": 1,
+    "staticColor": 6
   },
   "src/modules/map-points/components/MapTargetSheetEditBody.tsx": {
     "pressable": 3
   },
   "src/modules/map-points/components/MapTargetSheetNavigationBody.tsx": {
-    "staticColor": 2,
-    "fontSize": 2
+    "fontSize": 2,
+    "staticColor": 2
   },
   "src/modules/map-points/components/MapTargetSheetSelectBody.tsx": {
     "pressable": 3,
     "staticColor": 5
   },
   "src/modules/map-points/components/mapSheetStyles.ts": {
-    "staticColor": 4,
-    "fontSize": 3
+    "fontSize": 3,
+    "staticColor": 4
   },
   "src/modules/map-points/components/mapTargetSheetChrome.tsx": {
     "pressable": 4,
-    "staticColor": 3,
-    "fontSize": 4
+    "fontSize": 4,
+    "staticColor": 3
   },
   "src/modules/map/components/MapOrientationSelector.tsx": {
     "staticColor": 1
   },
   "src/modules/map/components/PlaygroundSlider.tsx": {
-    "staticColor": 1,
-    "fontSize": 2
+    "fontSize": 2,
+    "staticColor": 1
   },
   "src/modules/map/components/SpringTraceChart.tsx": {
-    "staticColor": 6,
-    "fontSize": 2
+    "fontSize": 2,
+    "staticColor": 6
   },
   "src/modules/map/screens/MapPlaygroundScreen.tsx": {
-    "staticColor": 4,
-    "fontSize": 1
+    "fontSize": 1,
+    "staticColor": 4
   },
   "src/modules/profile/components/AccountPill.tsx": {
-    "fontSize": 2,
     "pressable": 1,
+    "fontSize": 2,
     "staticColor": 2
   },
   "src/modules/profile/components/CountryPicker.tsx": {
@@ -652,58 +652,55 @@
     "staticColor": 2
   },
   "src/modules/profile/components/FriendAction.tsx": {
-    "staticColor": 1,
-    "fontSize": 1
+    "fontSize": 1,
+    "staticColor": 1
   },
   "src/modules/profile/components/FriendRow.tsx": {
     "pressable": 1,
-    "staticColor": 2,
-    "fontSize": 2
+    "fontSize": 2,
+    "staticColor": 2
   },
   "src/modules/profile/components/ProfileStatsDetails.tsx": {
     "pressable": 1,
-    "staticColor": 5,
-    "fontSize": 4
+    "fontSize": 4,
+    "staticColor": 5
   },
   "src/modules/profile/components/ProfileStatsGrid.tsx": {
     "pressable": 1,
-    "staticColor": 2,
-    "fontSize": 6
+    "fontSize": 6,
+    "staticColor": 2
   },
   "src/modules/profile/components/RiderNickForm.tsx": {
-    "staticColor": 3,
-    "fontSize": 3
+    "fontSize": 3,
+    "staticColor": 3
   },
   "src/modules/profile/components/RiderProfileCard.tsx": {
-    "staticColor": 2,
-    "fontSize": 2
+    "fontSize": 2,
+    "staticColor": 2
   },
   "src/modules/profile/components/SocialFriendsContent.tsx": {
-    "staticColor": 2,
-    "fontSize": 2
+    "fontSize": 2,
+    "staticColor": 2
   },
   "src/modules/profile/components/SyncDeleteForm.tsx": {
-    "staticColor": 1,
-    "fontSize": 1
-  },
-  "src/modules/profile/screens/ClerkAccountScreen.tsx": {
-    "staticColor": 4,
-    "fontSize": 3
-  },
-  "src/modules/profile/screens/ClerkAuthScreen.tsx": {
+    "fontSize": 1,
     "staticColor": 1
   },
+  "src/modules/profile/screens/ClerkAccountScreen.tsx": {
+    "fontSize": 3,
+    "staticColor": 4
+  },
   "src/modules/profile/screens/ClerkProfileScreen.tsx": {
-    "staticColor": 3,
-    "fontSize": 1
+    "fontSize": 1,
+    "staticColor": 3
   },
   "src/modules/release/components/AppBlockScreen.tsx": {
-    "staticColor": 6,
-    "fontSize": 3
+    "fontSize": 3,
+    "staticColor": 6
   },
   "src/modules/release/screens/ReleaseNotesScreen.tsx": {
-    "staticColor": 2,
-    "fontSize": 1
+    "fontSize": 1,
+    "staticColor": 2
   },
   "src/modules/ride-notices/components/RideNoticeCard.tsx": {
     "pressable": 1,
@@ -711,8 +708,8 @@
     "staticColor": 3
   },
   "src/modules/ride-together/components/FriendRides.tsx": {
-    "staticColor": 2,
-    "fontSize": 2
+    "fontSize": 2,
+    "staticColor": 2
   },
   "src/modules/ride-together/components/PublicRideManualAction.tsx": {
     "staticColor": 1
@@ -724,41 +721,41 @@
     "fontSize": 1
   },
   "src/modules/ride-together/components/RecentRiders.tsx": {
-    "staticColor": 1,
-    "fontSize": 1
+    "fontSize": 1,
+    "staticColor": 1
   },
   "src/modules/ride-together/components/RideTogetherHeader.tsx": {
     "fontSize": 4
   },
   "src/modules/ride-together/components/RideTogetherRoster.tsx": {
     "pressable": 1,
-    "staticColor": 10,
-    "fontSize": 9
+    "fontSize": 9,
+    "staticColor": 10
   },
   "src/modules/ride-together/components/RiderDeviceStatus.tsx": {
-    "staticColor": 2,
-    "fontSize": 2
+    "fontSize": 2,
+    "staticColor": 2
   },
   "src/modules/ride-together/components/RiderLiveRide.tsx": {
     "fontSize": 1
   },
   "src/modules/ride-together/components/RiderMapLayers.tsx": {
     "pressable": 1,
-    "staticColor": 3,
-    "fontSize": 1
+    "fontSize": 1,
+    "staticColor": 3
   },
   "src/modules/ride-together/components/RiderProfilePage.tsx": {
     "staticColor": 1
   },
   "src/modules/ride-together/components/RiderSignalPicker.tsx": {
     "pressable": 1,
-    "staticColor": 5,
-    "fontSize": 5
+    "fontSize": 5,
+    "staticColor": 5
   },
   "src/modules/ride-together/components/RodeWith.tsx": {
     "pressable": 1,
-    "staticColor": 2,
-    "fontSize": 2
+    "fontSize": 2,
+    "staticColor": 2
   },
   "src/modules/ride-together/components/SocialRiderPanel.tsx": {
     "fontSize": 2,
@@ -768,40 +765,40 @@
     "staticColor": 1
   },
   "src/modules/settings/components/AutoStartCard.tsx": {
-    "staticColor": 4,
-    "fontSize": 2
+    "fontSize": 2,
+    "staticColor": 4
   },
   "src/modules/settings/components/DiscordPill.tsx": {
-    "staticColor": 2,
-    "fontSize": 2
+    "fontSize": 2,
+    "staticColor": 2
   },
   "src/modules/settings/components/SpeedScaledVolumeRow.tsx": {
-    "staticColor": 2,
-    "fontSize": 2
+    "fontSize": 2,
+    "staticColor": 2
   },
   "src/modules/settings/components/ThemePicker.tsx": {
-    "staticColor": 2,
-    "fontSize": 1
+    "fontSize": 1,
+    "staticColor": 2
   },
   "src/modules/settings/screens/SoundsSettingsScreen.tsx": {
     "pressable": 3,
-    "staticColor": 21,
-    "fontSize": 7
+    "fontSize": 7,
+    "staticColor": 21
   },
   "src/modules/tune/components/BasicSliderCell.tsx": {
     "pressable": 2,
-    "staticColor": 4,
-    "fontSize": 2
+    "fontSize": 2,
+    "staticColor": 4
   },
   "src/modules/tune/components/BoardPickerModal.tsx": {
     "pressable": 4,
-    "staticColor": 7,
-    "fontSize": 3
+    "fontSize": 3,
+    "staticColor": 7
   },
   "src/modules/tune/components/DialWidget.tsx": {
     "pressable": 1,
-    "staticColor": 3,
-    "fontSize": 3
+    "fontSize": 3,
+    "staticColor": 3
   },
   "src/modules/tune/components/FieldEditorPopover.tsx": {
     "pressable": 4,
@@ -809,45 +806,45 @@
     "staticColor": 13
   },
   "src/modules/tune/components/PitchInputControl.tsx": {
-    "staticColor": 6,
-    "fontSize": 2
+    "fontSize": 2,
+    "staticColor": 6
   },
   "src/modules/tune/components/TuneConfigCell.tsx": {
     "pressable": 3,
-    "staticColor": 11,
-    "fontSize": 5
+    "fontSize": 5,
+    "staticColor": 11
   },
   "src/modules/tune/components/TuneDial.tsx": {
-    "staticColor": 1,
-    "fontSize": 1
+    "fontSize": 1,
+    "staticColor": 1
   },
   "src/modules/tune/components/TuneGroupGrid.tsx": {
     "pressable": 1,
-    "staticColor": 2,
-    "fontSize": 2
+    "fontSize": 2,
+    "staticColor": 2
   },
   "src/modules/tune/components/TunePreview.tsx": {
-    "staticColor": 2,
-    "fontSize": 2
+    "fontSize": 2,
+    "staticColor": 2
   },
   "src/modules/tune/components/TunePreviewHeader.tsx": {
     "pressable": 1,
-    "staticColor": 8,
-    "fontSize": 6
+    "fontSize": 6,
+    "staticColor": 8
   },
   "src/modules/tune/components/TunePreviewScenarioControls.tsx": {
-    "staticColor": 1,
-    "fontSize": 1
+    "fontSize": 1,
+    "staticColor": 1
   },
   "src/modules/tune/components/TunePreviewSection.tsx": {
     "pressable": 1,
-    "staticColor": 4,
-    "fontSize": 2
+    "fontSize": 2,
+    "staticColor": 4
   },
   "src/modules/tune/components/TuneProfileMetadataModal.tsx": {
     "pressable": 6,
-    "staticColor": 10,
-    "fontSize": 6
+    "fontSize": 6,
+    "staticColor": 10
   },
   "src/modules/tune/components/TuneProfileSelectCard.tsx": {
     "pressable": 1,
@@ -856,29 +853,29 @@
   },
   "src/modules/tune/screens/TuneScreen.tsx": {
     "pressable": 1,
-    "staticColor": 8,
-    "fontSize": 2
+    "fontSize": 2,
+    "staticColor": 8
   },
   "src/modules/tune/screens/TuneScreenStates.tsx": {
-    "staticColor": 2,
-    "fontSize": 2
+    "fontSize": 2,
+    "staticColor": 2
   },
   "src/modules/weather/components/WeatherHourlyStripView.tsx": {
-    "staticColor": 3,
-    "fontSize": 3
+    "fontSize": 3,
+    "staticColor": 3
   },
   "src/modules/weather/components/WeatherPillView.tsx": {
     "pressable": 1,
-    "staticColor": 6,
-    "fontSize": 4
+    "fontSize": 4,
+    "staticColor": 6
   },
   "src/modules/weather/components/WeatherRadarTimeline.tsx": {
     "fontSize": 1,
     "staticColor": 1
   },
   "src/modules/weather/components/WeatherStat.tsx": {
-    "staticColor": 1,
-    "fontSize": 1
+    "fontSize": 1,
+    "staticColor": 1
   },
   "src/screens/AppStorageFailureBanner.tsx": {
     "staticColor": 1
@@ -887,35 +884,35 @@
     "staticColor": 1
   },
   "src/screens/board-config/BoardConfigSchemaParts.tsx": {
-    "staticColor": 2,
-    "fontSize": 1
+    "fontSize": 1,
+    "staticColor": 2
   },
   "src/screens/board-config/BoardConfigScreen.tsx": {
     "staticColor": 1
   },
   "src/screens/externalBatteries/ExternalBatteryScanScreen.tsx": {
-    "staticColor": 2,
-    "fontSize": 1
+    "fontSize": 1,
+    "staticColor": 2
   },
   "src/screens/externalBatteries/ExternalBatteryScreen.tsx": {
-    "staticColor": 2,
-    "fontSize": 1
+    "fontSize": 1,
+    "staticColor": 2
   },
   "src/screens/externalBatteries/ExternalBatterySetup.tsx": {
-    "staticColor": 1,
-    "fontSize": 1
+    "fontSize": 1,
+    "staticColor": 1
   },
   "src/screens/main/MainScreen.tsx": {
     "staticColor": 1
   },
   "src/screens/main/history/HistoryOverlay.tsx": {
-    "staticColor": 3,
-    "fontSize": 1
+    "fontSize": 1,
+    "staticColor": 3
   },
   "src/screens/main/history/HistoryStatsBar.tsx": {
     "pressable": 1,
-    "staticColor": 5,
-    "fontSize": 3
+    "fontSize": 3,
+    "staticColor": 5
   },
   "src/screens/main/map/MainMapOverlays.tsx": {
     "fontSize": 3,
@@ -950,12 +947,12 @@
   },
   "src/screens/main/overlays/ActiveNavigationTopBar.tsx": {
     "pressable": 4,
-    "staticColor": 4,
-    "fontSize": 4
+    "fontSize": 4,
+    "staticColor": 4
   },
   "src/screens/main/overlays/BoardDrawer.tsx": {
-    "staticColor": 2,
-    "fontSize": 1
+    "fontSize": 1,
+    "staticColor": 2
   },
   "src/screens/main/overlays/BottomTelemetryStrip.tsx": {
     "pressable": 3,
@@ -963,13 +960,13 @@
   },
   "src/screens/main/overlays/SettingsSheet.tsx": {
     "pressable": 1,
-    "staticColor": 6,
-    "fontSize": 2
+    "fontSize": 2,
+    "staticColor": 6
   },
   "src/screens/main/overlays/SettingsShortcutGrid.tsx": {
     "pressable": 2,
-    "staticColor": 2,
-    "fontSize": 2
+    "fontSize": 2,
+    "staticColor": 2
   },
   "src/screens/main/overlays/SocialTrigger.tsx": {
     "pressable": 2
@@ -980,49 +977,49 @@
   },
   "src/screens/main/overlays/TuneDrawerLegalWidgets.tsx": {
     "pressable": 3,
-    "staticColor": 9,
-    "fontSize": 4
+    "fontSize": 4,
+    "staticColor": 9
   },
   "src/screens/main/overlays/WeatherSidePill.tsx": {
     "pressable": 1,
-    "staticColor": 2,
-    "fontSize": 2
+    "fontSize": 2,
+    "staticColor": 2
   },
   "src/screens/places/PlaceEditorScreen.tsx": {
     "pressable": 1,
-    "staticColor": 1,
-    "fontSize": 3
+    "fontSize": 3,
+    "staticColor": 1
   },
   "src/screens/places/PlacePrivacyCard.tsx": {
     "pressable": 1,
-    "staticColor": 2,
-    "fontSize": 5
+    "fontSize": 5,
+    "staticColor": 2
   },
   "src/screens/places/PlacesListScreen.tsx": {
     "pressable": 1,
-    "staticColor": 1,
-    "fontSize": 2
+    "fontSize": 2,
+    "staticColor": 1
   },
   "src/screens/profileStats/ProfileStatsScreen.tsx": {
     "staticColor": 1
   },
   "src/screens/report-problem/DetailsStep.tsx": {
     "pressable": 1,
-    "staticColor": 4,
-    "fontSize": 4
+    "fontSize": 4,
+    "staticColor": 4
   },
   "src/screens/report-problem/IncludeStep.tsx": {
     "pressable": 1,
-    "staticColor": 6,
-    "fontSize": 7
+    "fontSize": 7,
+    "staticColor": 6
   },
   "src/screens/report-problem/ReportProblemScreen.tsx": {
-    "staticColor": 4,
-    "fontSize": 3
+    "fontSize": 3,
+    "staticColor": 4
   },
   "src/screens/report-problem/ReportStatusView.tsx": {
-    "staticColor": 7,
-    "fontSize": 7
+    "fontSize": 7,
+    "staticColor": 7
   },
   "src/screens/rideDay/RideDayScreen.tsx": {
     "staticColor": 1
@@ -1031,70 +1028,70 @@
     "staticColor": 2
   },
   "src/screens/showcase/accessories/AccessorySelectorSectionShowcase.tsx": {
-    "staticColor": 3,
-    "fontSize": 1
+    "fontSize": 1,
+    "staticColor": 3
   },
   "src/screens/showcase/board/BoardConfigChangeNoticeShowcase.tsx": {
-    "staticColor": 1,
-    "fontSize": 1
+    "fontSize": 1,
+    "staticColor": 1
   },
   "src/screens/showcase/board/BoardPillShowcase.tsx": {
-    "staticColor": 1,
-    "fontSize": 1
+    "fontSize": 1,
+    "staticColor": 1
   },
   "src/screens/showcase/board/BoardSelectorSheetShowcase.tsx": {
-    "staticColor": 3,
-    "fontSize": 1
+    "fontSize": 1,
+    "staticColor": 3
   },
   "src/screens/showcase/board/GpsStatusPillShowcase.tsx": {
     "fontSize": 1,
     "staticColor": 1
   },
   "src/screens/showcase/board/StepTimelineShowcase.tsx": {
-    "staticColor": 3,
-    "fontSize": 1
+    "fontSize": 1,
+    "staticColor": 3
   },
   "src/screens/showcase/buttons/ButtonShowcases.tsx": {
     "staticColor": 2
   },
   "src/screens/showcase/controls/ButtonShowcases.tsx": {
-    "staticColor": 4,
-    "fontSize": 1
+    "fontSize": 1,
+    "staticColor": 4
   },
   "src/screens/showcase/controls/ExpandableCircleMenuShowcase.tsx": {
-    "staticColor": 1,
-    "fontSize": 1
+    "fontSize": 1,
+    "staticColor": 1
   },
   "src/screens/showcase/controls/RadioIndicatorShowcase.tsx": {
-    "staticColor": 2,
-    "fontSize": 2
+    "fontSize": 2,
+    "staticColor": 2
   },
   "src/screens/showcase/controls/SwipeTabPagerShowcase.tsx": {
     "fontSize": 3
   },
   "src/screens/showcase/controls/SwitchShowcase.tsx": {
-    "staticColor": 3,
-    "fontSize": 3
+    "fontSize": 3,
+    "staticColor": 3
   },
   "src/screens/showcase/controls/ZonePillsShowcase.tsx": {
-    "staticColor": 2,
-    "fontSize": 2
+    "fontSize": 2,
+    "staticColor": 2
   },
   "src/screens/showcase/modals/DrawerShowcases.tsx": {
-    "staticColor": 8,
-    "fontSize": 5
+    "fontSize": 5,
+    "staticColor": 8
   },
   "src/screens/showcase/modals/ModalShowcases.tsx": {
-    "staticColor": 1,
-    "fontSize": 1
+    "fontSize": 1,
+    "staticColor": 1
   },
   "src/screens/showcase/modals/PromptShowcases.tsx": {
-    "staticColor": 1,
-    "fontSize": 1
+    "fontSize": 1,
+    "staticColor": 1
   },
   "src/screens/showcase/other/BoardWarningProbe.tsx": {
-    "staticColor": 1,
-    "fontSize": 1
+    "fontSize": 1,
+    "staticColor": 1
   },
   "src/screens/showcase/sounds/TtsProbe.tsx": {
     "fontSize": 1
@@ -1103,11 +1100,11 @@
     "fontSize": 1
   },
   "src/screens/showcase/widgets/UnderlineTabsShowcase.tsx": {
-    "staticColor": 4,
-    "fontSize": 2
+    "fontSize": 2,
+    "staticColor": 4
   },
   "src/screens/showcase/widgets/WidgetGrid.tsx": {
-    "staticColor": 1,
-    "fontSize": 1
+    "fontSize": 1,
+    "staticColor": 1
   }
 }
