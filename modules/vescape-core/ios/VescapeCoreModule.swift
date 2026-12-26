@@ -58,6 +58,7 @@ public class VescapeCoreModule: VescapeModuleBase, AnyModule {
       }
       AppStatusCoordinator.shared.refresh()
       ServiceConfigCoordinator.shared.refresh()
+      LegalPolicyCoordinator.shared.refresh()
       Task { await RiderStatsSender.shared.foreground() }
       onMain { [coordinator] in coordinator.reapOrphanLiveActivities() }
       MaintenanceRunner.shared.start()
@@ -69,6 +70,7 @@ public class VescapeCoreModule: VescapeModuleBase, AnyModule {
       onMain { self.coordinator.appVisible = true }
       AppStatusCoordinator.shared.refresh()
       ServiceConfigCoordinator.shared.refresh()
+      LegalPolicyCoordinator.shared.refresh()
       SyncCoordinator.shared.requestPull()
       Task { await RiderStatsSender.shared.foreground() }
       RideNotices.shared.expireNow()

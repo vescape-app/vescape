@@ -1,0 +1,161 @@
+{
+  "policy": {
+    "name": "Belgium",
+    "code": "BE",
+    "alpha3": "BEL",
+    "legalSpeedKmh": 25,
+    "warningSpeedKmh": 20,
+    "referenceSpeedKmh": 25,
+    "status": "likelyLegal",
+    "confidence": "high",
+    "labelCoordinate": [4.7, 50.7],
+    "speedLimitBasis": "Basis",
+    "warningText": null,
+    "sourceUrl": "https://example.org/law?id=1",
+    "checkedAt": "2026-07-30",
+    "details": {
+      "vehicleScope": "Scope",
+      "where": "Where",
+      "equipment": "Equipment",
+      "insurance": "Insurance",
+      "notes": "Notes"
+    }
+  },
+  "cases": [
+    { "name": "the base document", "valid": true },
+    {
+      "name": "unknown extra fields",
+      "valid": true,
+      "document": { "publishedAt": "later" },
+      "policy": { "ageLimit": 16 }
+    },
+    {
+      "name": "two different countries",
+      "valid": true,
+      "second": { "code": "PL", "alpha3": "POL" }
+    },
+    {
+      "name": "no speeds at all",
+      "valid": true,
+      "policy": { "legalSpeedKmh": null, "warningSpeedKmh": null, "referenceSpeedKmh": null }
+    },
+    {
+      "name": "a warning without a limit",
+      "valid": true,
+      "policy": { "legalSpeedKmh": null, "referenceSpeedKmh": null }
+    },
+    {
+      "name": "a warning under the reference speed only",
+      "valid": true,
+      "policy": { "legalSpeedKmh": null }
+    },
+    { "name": "a warning text", "valid": true, "policy": { "warningText": "Careful" } },
+    { "name": "a leap day", "valid": true, "policy": { "checkedAt": "2028-02-29" } },
+    {
+      "name": "a source with spaces and accents",
+      "valid": true,
+      "policy": { "sourceUrl": "https://example.org/zákon č. 8" }
+    },
+    {
+      "name": "coordinates on the edge",
+      "valid": true,
+      "policy": { "labelCoordinate": [-180, 90] }
+    },
+
+    { "name": "no revision", "valid": false, "omitFromDocument": ["revision"] },
+    { "name": "revision zero", "valid": false, "document": { "revision": 0 } },
+    { "name": "a fractional revision", "valid": false, "document": { "revision": 1.5 } },
+    { "name": "a text revision", "valid": false, "document": { "revision": "1" } },
+    { "name": "a boolean revision", "valid": false, "document": { "revision": true } },
+    { "name": "no policies", "valid": false, "omitFromDocument": ["policies"] },
+    { "name": "empty policies", "valid": false, "document": { "policies": [] } },
+    { "name": "policies that are not objects", "valid": false, "document": { "policies": ["BE"] } },
+
+    { "name": "a lower case code", "valid": false, "policy": { "code": "be" } },
+    { "name": "a three letter code", "valid": false, "policy": { "code": "BEL" } },
+    { "name": "a two letter alpha3", "valid": false, "policy": { "alpha3": "BE" } },
+    { "name": "a repeated code", "valid": false, "second": { "alpha3": "POL" } },
+    { "name": "a repeated alpha3", "valid": false, "second": { "code": "PL" } },
+    {
+      "name": "one bad row among good ones",
+      "valid": false,
+      "second": { "code": "PL", "alpha3": "POL", "status": "legal" }
+    },
+
+    { "name": "an empty name", "valid": false, "policy": { "name": "" } },
+    { "name": "no speed limit basis", "valid": false, "omitFromPolicy": ["speedLimitBasis"] },
+    { "name": "no details", "valid": false, "omitFromPolicy": ["details"] },
+    {
+      "name": "an empty detail",
+      "valid": false,
+      "policy": {
+        "details": {
+          "vehicleScope": "Scope",
+          "where": "Where",
+          "equipment": "Equipment",
+          "insurance": "Insurance",
+          "notes": ""
+        }
+      }
+    },
+    {
+      "name": "a missing detail",
+      "valid": false,
+      "policy": {
+        "details": {
+          "vehicleScope": "Scope",
+          "where": "Where",
+          "equipment": "Equipment",
+          "insurance": "Insurance"
+        }
+      }
+    },
+
+    { "name": "a missing speed key", "valid": false, "omitFromPolicy": ["referenceSpeedKmh"] },
+    { "name": "a zero speed", "valid": false, "policy": { "legalSpeedKmh": 0 } },
+    { "name": "a negative speed", "valid": false, "policy": { "warningSpeedKmh": -5 } },
+    { "name": "a text speed", "valid": false, "policy": { "legalSpeedKmh": "25" } },
+    {
+      "name": "a boolean speed",
+      "valid": false,
+      "policy": { "legalSpeedKmh": null, "warningSpeedKmh": null, "referenceSpeedKmh": true }
+    },
+    { "name": "a warning at the legal speed", "valid": false, "policy": { "warningSpeedKmh": 25 } },
+    {
+      "name": "a warning over the reference speed",
+      "valid": false,
+      "policy": { "legalSpeedKmh": null, "referenceSpeedKmh": 15 }
+    },
+
+    { "name": "an unknown status value", "valid": false, "policy": { "status": "legal" } },
+    {
+      "name": "an unknown confidence value",
+      "valid": false,
+      "policy": { "confidence": "certain" }
+    },
+    {
+      "name": "a longitude out of range",
+      "valid": false,
+      "policy": { "labelCoordinate": [181, 50] }
+    },
+    { "name": "a latitude out of range", "valid": false, "policy": { "labelCoordinate": [4, 91] } },
+    { "name": "one coordinate", "valid": false, "policy": { "labelCoordinate": [4] } },
+    { "name": "three coordinates", "valid": false, "policy": { "labelCoordinate": [4, 50, 1] } },
+    { "name": "an empty warning text", "valid": false, "policy": { "warningText": "" } },
+    { "name": "a missing warning text key", "valid": false, "omitFromPolicy": ["warningText"] },
+    { "name": "an http source", "valid": false, "policy": { "sourceUrl": "http://example.org" } },
+    { "name": "a source without a host", "valid": false, "policy": { "sourceUrl": "https://" } },
+    { "name": "a source that is not a URL", "valid": false, "policy": { "sourceUrl": "the law" } },
+    {
+      "name": "a day that does not exist",
+      "valid": false,
+      "policy": { "checkedAt": "2026-02-30" }
+    },
+    {
+      "name": "a date with a time",
+      "valid": false,
+      "policy": { "checkedAt": "2026-07-30T00:00:00Z" }
+    },
+    { "name": "a short date", "valid": false, "policy": { "checkedAt": "2026-7-3" } }
+  ]
+}

@@ -25,6 +25,7 @@ import { useBleStore } from '@/modules/board/store/bleStore'
 import { useBoardConfigFields } from '@/modules/board/store/boardConfigValuesStore'
 import { useBoardStore } from '@/modules/board/store/boardStore'
 import { useLegalModeStore } from '@/modules/legal/store/legalModeStore'
+import { useLegalPolicyStore } from '@/modules/legal/store/legalPolicyStore'
 import { useSettingsStore } from '@/modules/settings/store/settingsStore'
 import { useReloadEmptyProfilesOnConfig } from '@/modules/tune/hooks/useTuneScreenData'
 import { tuneCompatibilityVersion } from '@/modules/tune/lib/tuneCompatibility'
@@ -71,10 +72,11 @@ export function BoardDrawer({ onNavigate, onOpenLegalLimits }: TuneDrawerProps) 
       state.boards.find((board) => board.id === state.activeBoardId)?.legalMode?.enabled ?? false,
   )
   const legalPolicyReference = useSettingsStore((state) => state.legalPolicy)
+  const legalPolicies = useLegalPolicyStore((state) => state.policies)
   const setLegalModeEnabled = useLegalModeStore((state) => state.setEnabled)
   const legalPolicy = useMemo(
-    () => legalPolicyFromReference(legalPolicyReference),
-    [legalPolicyReference],
+    () => legalPolicyFromReference(legalPolicies, legalPolicyReference),
+    [legalPolicies, legalPolicyReference],
   )
   const showLegalWarning =
     legalPolicy?.status === 'restricted' || legalPolicy?.status === 'notRoadLegal'

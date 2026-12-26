@@ -3,20 +3,22 @@ import { FillLayer, LineLayer, ShapeSource, SymbolLayer, VectorSource } from '@r
 import { theme } from '@/constants/theme'
 import { useResolvedAccentColors, useResolvedNeutralColors } from '@/hooks/useTheme'
 import {
-  getLegalLimitCountryByCode,
+  findLegalPolicy,
   legalCountryFilterExpression,
   legalStatusColorExpression,
-  type LegalLimitCountry,
 } from '@/modules/legal/lib/legalLimits'
 import { useLegalLimitLabelShape } from '@/modules/legal/hooks/useLegalLimitsFormat'
+import { useLegalPolicyStore } from '@/modules/legal/store/legalPolicyStore'
 
 export function LegalLimitsMapLayer({
   interactive = true,
   onSelectCountry,
 }: {
   interactive?: boolean
-  onSelectCountry: (country: LegalLimitCountry) => void
+  onSelectCountry: (countryCode: string) => void
 }) {
+  const policies = useLegalPolicyStore((state) => state.policies)
+  const countryFilter = legalCountryFilterExpression(policies)
   const labelShape = useLegalLimitLabelShape()
   const neutral = useResolvedNeutralColors()
   const accents = useResolvedAccentColors()
@@ -31,16 +33,14 @@ export function LegalLimitsMapLayer({
       .map((feature) => feature.properties?.iso_3166_1_alpha_3)
       .find((value): value is string => typeof value === 'string')
     if (!alpha3) return
-    const country = getLegalLimitCountryByCode(alpha3)
-    if (country) onSelectCountry(country)
+    const policy = findLegalPolicy(policies, alpha3)
+    if (policy) onSelectCountry(policy.code)
   }
   const handleLabelPress = (event: { features: GeoJSON.Feature[] }) => {
     const code = event.features
       .map((feature) => feature.properties?.code)
       .find((value): value is string => typeof value === 'string')
-    if (!code) return
-    const country = getLegalLimitCountryByCode(code)
-    if (country) onSelectCountry(country)
+    if (code) onSelectCountry(code)
   }
 
   return (
@@ -54,9 +54,9 @@ export function LegalLimitsMapLayer({
         <FillLayer
           id="legal-country-fill"
           sourceLayerID="country_boundaries"
-          filter={legalCountryFilterExpression() as never}
+          filter={countryFilter as never}
           style={{
-            fillColor: legalStatusColorExpression(statusColors) as never,
+            fillColor: legalStatusColorExpression(policies, statusColors) as never,
             fillOpacity: 0.48,
             fillOutlineColor: theme.alpha(neutral.textPrimary, 0.7),
           }}
@@ -64,7 +64,7 @@ export function LegalLimitsMapLayer({
         <LineLayer
           id="legal-country-outline"
           sourceLayerID="country_boundaries"
-          filter={legalCountryFilterExpression() as never}
+          filter={countryFilter as never}
           style={{
             lineColor: theme.alpha(neutral.textPrimary, 0.85),
             lineWidth: ['interpolate', ['linear'], ['zoom'], 3, 0.75, 6, 1.6],

@@ -2430,6 +2430,58 @@ export interface ServiceConfigEvent {
   config: ServiceConfig
 }
 
+export type LegalRoadStatus = 'likelyLegal' | 'restricted' | 'notRoadLegal' | 'unknown'
+
+/**
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/location/LegalPolicyDocument.kt `LegalPolicyDetails`
+ * @parity /modules/vescape-core/ios/location/LegalPolicyDocument.swift `LegalPolicyDetails`
+ */
+export interface LegalPolicyDetails {
+  vehicleScope: string
+  where: string
+  equipment: string
+  insurance: string
+  notes: string
+}
+
+/**
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/location/LegalPolicyDocument.kt `LegalPolicy`
+ * @parity /modules/vescape-core/ios/location/LegalPolicyDocument.swift `LegalPolicy`
+ */
+export interface LegalPolicy {
+  name: string
+  code: string
+  alpha3: string
+  legalSpeedKmh: number | null
+  warningSpeedKmh: number | null
+  referenceSpeedKmh: number | null
+  status: LegalRoadStatus
+  confidence: 'high' | 'medium' | 'low'
+  labelCoordinate: [number, number]
+  speedLimitBasis: string
+  warningText: string | null
+  sourceUrl: string
+  checkedAt: string
+  details: LegalPolicyDetails
+}
+
+/**
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/location/LegalPolicyDocument.kt `LegalPolicyDocument`
+ * @parity /modules/vescape-core/ios/location/LegalPolicyDocument.swift `LegalPolicyDocument`
+ */
+export interface LegalPolicyDocument {
+  revision: number
+  policies: readonly LegalPolicy[]
+}
+
+/**
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeSettingsModule.kt `onLegalPolicies`
+ * @parity /modules/vescape-core/ios/VescapeSettingsModule.swift `sendLegalPolicies`
+ */
+export interface LegalPoliciesEvent {
+  document: LegalPolicyDocument
+}
+
 /**
  * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/weather/Weather.kt `WeatherIcon`
  * @parity /modules/vescape-core/ios/weather/Weather.swift `WeatherIcon`
@@ -2661,6 +2713,7 @@ type VescapeHistoryEvents = {
 type VescapeSettingsEvents = {
   onAppStatus: (event: AppStatusEvent) => void
   onServiceConfig: (event: ServiceConfigEvent) => void
+  onLegalPolicies: (event: LegalPoliciesEvent) => void
   onNavigation: (event: NavigationEvent) => void
   onRouteProgress: (event: RouteProgressEvent) => void
   onWeather: (event: WeatherEvent) => void
@@ -2938,6 +2991,7 @@ type VescapeSettingsNativeModule = NativeEventEmitter<VescapeSettingsEvents> & {
   ): Promise<void>
   getAppStatus(): AppStatus | null
   getServiceConfig(): ServiceConfig
+  getLegalPolicies(): LegalPolicyDocument
   getWeather(): Weather | null
   refreshWeather(): void
   getWeatherAlertThresholds(): WeatherAlertThresholds
@@ -3544,6 +3598,10 @@ export function getAppStatus(): AppStatus | null {
 
 export function getServiceConfig(): ServiceConfig {
   return settingsNative.getServiceConfig()
+}
+
+export function getLegalPolicies(): LegalPolicyDocument {
+  return settingsNative.getLegalPolicies()
 }
 
 export function getWeather(): Weather | null {
@@ -4701,6 +4759,12 @@ export function addServiceConfigListener(
   cb: (event: ServiceConfigEvent) => void,
 ): EventSubscription {
   return settingsNative.addListener('onServiceConfig', cb)
+}
+
+export function addLegalPoliciesListener(
+  cb: (event: LegalPoliciesEvent) => void,
+): EventSubscription {
+  return settingsNative.addListener('onLegalPolicies', cb)
 }
 
 export function addWeatherListener(cb: (event: WeatherEvent) => void): EventSubscription {

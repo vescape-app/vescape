@@ -16,8 +16,6 @@ internal sealed interface LegalPolicyResolution {
  * @parity /modules/vescape-core/ios/location/LegalPolicyResolver.swift
  */
 internal class LegalPolicyResolver(private val context: Context) {
-    private val catalog = LegalPolicyCatalog(context)
-
     @Suppress("DEPRECATION")
     suspend fun resolve(latitude: Double, longitude: Double): LegalPolicyResolution = withContext(Dispatchers.IO) {
         val address = try {
@@ -28,8 +26,9 @@ internal class LegalPolicyResolver(private val context: Context) {
             return@withContext LegalPolicyResolution.Unavailable
         }
         val rawCode = address?.countryCode
-        if (!catalog.isAvailable || rawCode == null) LegalPolicyResolution.Unavailable
-        else LegalPolicyResolution.Resolved(normalizeCountryCode(rawCode, catalog.countryCodes))
+        val document = LegalPolicyCoordinator.get(context).current
+        if (document.policies.isEmpty() || rawCode == null) LegalPolicyResolution.Unavailable
+        else LegalPolicyResolution.Resolved(normalizeCountryCode(rawCode, document.countryCodesWithSpeeds))
     }
 }
 
