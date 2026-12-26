@@ -80,6 +80,7 @@ class RideTogetherObserverTest {
         var newNetwork: (() -> Unit)? = null
         var account: String? = "acc"
         var token: String? = "token"
+        var jitterValue = 0.5
         val links = mutableListOf<Link>()
         val demand = mutableListOf<Boolean>()
         val events = mutableListOf<Pair<String, Map<String, Any?>>>()
@@ -124,6 +125,8 @@ class RideTogetherObserverTest {
                 deviceCredential = { account?.let { id -> token?.let { DeviceCredential("https://example.com", it, id, null) } } },
                 onPublicRideDemandChanged = { demand += observerNeedsLink() },
                 now = { clock.currentTimeMs },
+                jitter = { jitterValue },
+                logWarn = {},
                 watchNetwork = { onNewNetwork ->
                     newNetwork = onNewNetwork
                     { newNetwork = null }
@@ -138,8 +141,15 @@ class RideTogetherObserverTest {
             link.message("""{"type":"snapshot","features":[$features]}""")
             flush()
         }
-        fun drop(link: Link = links.last()) {
-            link.listener.onClosed(link.socket, 1000, "lost")
+        fun drop(link: Link = links.last(), code: Int = 1000, reason: String = "lost") {
+            link.listener.onClosed(link.socket, code, reason)
+            flush()
+        }
+        fun fail(link: Link = links.last(), responseCode: Int? = null) {
+            val response = responseCode?.let {
+                Response.Builder().request(link.request).protocol(Protocol.HTTP_1_1).code(it).message("err").build()
+            }
+            link.listener.onFailure(link.socket, RuntimeException("failed"), response)
             flush()
         }
         fun offlineBuffer() {
@@ -320,16 +330,19 @@ class RideTogetherObserverTest {
     }
 
     @Test
-    fun `a lost link retries within seconds and at once on a new network or foreground`() {
+    fun `a lost link backs off with a cap and retries at once on a new network or foreground`() {
         val h = RelayHarness()
         h.observer.loadPublicRide(PublicRideSwitch(true, null), "acc")
         h.observer.setBoardConnected(true)
+        h.flush()
         h.observer.start("wss://example.com/ws/ride-together")
         h.ready()
-        repeat(6) {
+        for (expectedDelay in longArrayOf(500, 1_000, 2_000, 4_000, 8_000, 15_000, 30_000, 30_000)) {
             val count = h.links.size
             h.drop()
-            h.clock.advance(3_000)
+            h.clock.advance(expectedDelay - 1)
+            assertEquals(count, h.links.size)
+            h.clock.advance(1)
             assertEquals(count + 1, h.links.size)
         }
 
@@ -363,6 +376,67 @@ class RideTogetherObserverTest {
 
         h.observer.stop()
         assertNull(h.newNetwork)
+    }
+
+    @Test
+    fun `short-lived opens do not reset backoff until the link stays up past stability`() {
+        val h = RelayHarness()
+        h.observer.start("wss://example.com/ws/ride-together")
+        for (expectedDelay in longArrayOf(1_000, 2_000, 5_000, 10_000)) {
+            h.ready()
+            h.clock.advance(1_200)
+            val count = h.links.size
+            h.drop()
+            h.clock.advance(expectedDelay - 1)
+            assertEquals(count, h.links.size)
+            h.clock.advance(1)
+            assertEquals(count + 1, h.links.size)
+        }
+
+        h.ready()
+        h.clock.advance(15_000)
+        val stableCount = h.links.size
+        h.drop()
+        h.clock.advance(999)
+        assertEquals(stableCount, h.links.size)
+        h.clock.advance(1)
+        assertEquals(stableCount + 1, h.links.size)
+        h.observer.stop()
+    }
+
+    @Test
+    fun `server replaced revoked and 429 closes jump past fast retries and apply jitter`() {
+        val h = RelayHarness()
+        h.observer.start("wss://example.com/ws/ride-together")
+        h.ready()
+        h.clock.advance(20_000)
+
+        h.jitterValue = 0.0
+        val afterStable = h.links.size
+        h.drop(code = 4001, reason = "replaced")
+        h.clock.advance(3_749)
+        assertEquals(afterStable, h.links.size)
+        h.clock.advance(1)
+        assertEquals(afterStable + 1, h.links.size)
+
+        h.ready()
+        h.clock.advance(20_000)
+        h.jitterValue = 1.0
+        val afterSecond = h.links.size
+        h.drop(code = 4002, reason = "revoked")
+        h.clock.advance(12_499)
+        assertEquals(afterSecond, h.links.size)
+        h.clock.advance(1)
+        assertEquals(afterSecond + 1, h.links.size)
+
+        h.jitterValue = 0.5
+        val afterRateLimit = h.links.size
+        h.fail(responseCode = 429)
+        h.clock.advance(29_999)
+        assertEquals(afterRateLimit, h.links.size)
+        h.clock.advance(1)
+        assertEquals(afterRateLimit + 1, h.links.size)
+        h.observer.stop()
     }
 
     @Test

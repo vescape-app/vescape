@@ -20,6 +20,7 @@ public class VescapeSettingsModule: VescapeModuleBase, AnyModule {
       sendEvent("onNavigation", [
         "navigation": NavigationController.shared.current?.toMap(),
         "computing": NavigationController.shared.computing,
+        "nearTarget": NavigationController.shared.nearTarget,
       ])
     case "onRouteProgress":
       sendEvent("onRouteProgress", ["progress": NavigationController.shared.currentProgress?.toMap()])
@@ -300,6 +301,7 @@ public class VescapeSettingsModule: VescapeModuleBase, AnyModule {
     emitIfObserved("onNavigation", [
       "navigation": navigation?.toMap(),
       "computing": NavigationController.shared.computing,
+      "nearTarget": NavigationController.shared.nearTarget,
     ])
   }
 

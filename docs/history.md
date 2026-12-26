@@ -132,7 +132,7 @@ the job of **Maintenance Jobs**, which native runs by itself. There is no Rebuil
   `MaintenanceJobs.swift` list every job in run order. A job declares a `version`, the setting keys
   its output depends on (`inputKeys`, normalized by `inputs`), and `requiresNetwork`.
 - **Done state.** A job is done when the `app_settings` row `maintenanceJob.<id>` holds its
-  fingerprint `version|inputs`, e.g. `2|moving=300`. Anything
+  fingerprint `version|inputs`, e.g. `3|moving=300`. Anything
   else is stale. A done job costs one row read. Fingerprints travel with backups, so restoring an
   older backup makes its jobs stale again. There is no progress cursor and no pending-work state: a
   run that stops early restarts from zero, and the missing fingerprint is the only obligation. A job
