@@ -71,6 +71,7 @@ struct AppStatusVersion: Equatable {
 struct AppStatus: Equatable {
   let version: AppStatusVersion
   let messages: [CommunityMessage]
+  let legalPoliciesVersion: String?
 
   func toMap() -> [String: Any?] {
     ["version": version.toMap(), "messages": messages.map { $0.toMap() }]
@@ -86,7 +87,11 @@ func decodeAppStatus(_ body: Data) -> AppStatus? {
   guard let versionJson = root["version"] as? [String: Any],
         let version = decodeVersion(versionJson)
   else { return nil }
-  return AppStatus(version: version, messages: decodeMessages(root["messages"]))
+  return AppStatus(
+    version: version,
+    messages: decodeMessages(root["messages"]),
+    legalPoliciesVersion: root.nonEmptyString("legalPoliciesVersion")
+  )
 }
 
 private func decodeVersion(_ json: [String: Any]) -> AppStatusVersion? {

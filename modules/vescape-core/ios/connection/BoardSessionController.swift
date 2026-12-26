@@ -289,7 +289,6 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
   private var removeRideNoticesListener: (() -> Void)?
   private var removeLiveActivityNoticesListener: (() -> Void)?
   private var liveActivityNotice: RideNotice?
-  private let legalPolicyCatalog = LegalPolicyCatalog()
   private lazy var liveActivity = RideLiveActivityController()
   private lazy var watchMirror = iosWatchMirror(
     scheduler: scheduler,
@@ -899,10 +898,13 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
     let enabled = ((board?["legalMode"] ?? nil) as? [String: Any])?["enabled"] as? Bool ?? false
     let jurisdictionCode =
       ((settings["legalPolicy"] ?? nil) as? [String: Any])?["jurisdictionCode"] as? String
-    let speeds = jurisdictionCode.flatMap(legalPolicyCatalog.speeds)
+    let speeds = jurisdictionCode.flatMap(LegalPolicyCoordinator.shared.current.speeds)
     let alertRules: [AlertRule]
     do { alertRules = try appData.getEnabledAlertRules(boardId) }
-    catch { RecordingStorageFailure.reportRead(operation: "enabled_alert_rules_read", error: error); alertRules = [] }
+    catch {
+      RecordingStorageFailure.reportRead(operation: "enabled_alert_rules_read", error: error)
+      return
+    }
     alertCoordinator.replaceRules(withLegalModeOverlay(
       alertRules,
       boardId: boardId,
@@ -1228,7 +1230,7 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
     let legalModeEnabled = ((board?["legalMode"] ?? nil) as? [String: Any])?["enabled"] as? Bool ?? false
     let jurisdictionCode =
       ((sessionSettings["legalPolicy"] ?? nil) as? [String: Any])?["jurisdictionCode"] as? String
-    let legalSpeeds = jurisdictionCode.flatMap(legalPolicyCatalog.speeds)
+    let legalSpeeds = jurisdictionCode.flatMap(LegalPolicyCoordinator.shared.current.speeds)
     let alertRules: [AlertRule]
     do { alertRules = try appData.getEnabledAlertRules(config.appBoardId) }
     catch { RecordingStorageFailure.reportRead(operation: "enabled_alert_rules_read", error: error); alertRules = [] }

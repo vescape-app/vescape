@@ -4,7 +4,6 @@ import { Text } from '@/components/base/Text'
 import { InfoModal } from '@/components/modals/InfoModal'
 import { theme } from '@/constants/theme'
 import { LegalLimitCountrySheet } from '@/modules/legal/components/LegalLimitCountrySheet'
-import type { LegalLimitCountry } from '@/modules/legal/lib/legalLimits'
 import {
   HISTORY_MARKER_LABELS,
   type SelectedHistoryMarker,
@@ -19,7 +18,7 @@ const EDGE_GUARD_WIDTH = 40
 
 export function MainMapOverlays({
   selectedHistoryMarker,
-  selectedLegalCountry,
+  selectedLegalCountryCode,
   legalLimitsActive,
   weatherActive,
   showOffscreenIndicators,
@@ -29,7 +28,7 @@ export function MainMapOverlays({
   onOffscreenIndicatorPress,
 }: {
   selectedHistoryMarker: SelectedHistoryMarker | null
-  selectedLegalCountry: LegalLimitCountry | null
+  selectedLegalCountryCode: string | null
   legalLimitsActive: boolean
   weatherActive: boolean
   showOffscreenIndicators: boolean
@@ -53,7 +52,7 @@ export function MainMapOverlays({
         onDismiss={onDismissHistoryMarker}
       />
       <LegalLimitCountrySheet
-        country={legalLimitsActive ? selectedLegalCountry : null}
+        countryCode={legalLimitsActive ? selectedLegalCountryCode : null}
         onClose={onCloseLegalCountry}
       />
       {weatherActive ? (

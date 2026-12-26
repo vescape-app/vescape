@@ -219,7 +219,11 @@ internal class OkHttpAppStatusTransport(private val handler: Handler) : AppStatu
 
       @WorkerThread
       override fun onResponse(call: Call, response: Response) {
-        val body = response.use { if (it.isSuccessful) it.body?.string() else null }
+        val body = try {
+          response.use { if (it.isSuccessful) it.body?.string() else null }
+        } catch (_: IOException) {
+          null
+        }
         handler.post { onResult(body) }
       }
     })

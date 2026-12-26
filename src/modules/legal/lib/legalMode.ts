@@ -1,6 +1,6 @@
-import type { LegalPolicyReference } from 'vescape-core'
+import type { LegalPolicy, LegalPolicyReference } from 'vescape-core'
 
-import { getLegalLimitCountryByCode, type LegalLimitCountry } from '@/modules/legal/lib/legalLimits'
+import { findLegalPolicy } from '@/modules/legal/lib/legalLimits'
 
 export function normalizeLegalPolicyReference(raw: unknown): LegalPolicyReference | null {
   if (!raw || typeof raw !== 'object') return null
@@ -10,7 +10,10 @@ export function normalizeLegalPolicyReference(raw: unknown): LegalPolicyReferenc
   return normalized.length === 2 ? { jurisdictionCode: normalized } : null
 }
 
-export function legalPolicyFromReference(raw: unknown): LegalLimitCountry | null {
+export function legalPolicyFromReference(
+  policies: readonly LegalPolicy[],
+  raw: unknown,
+): LegalPolicy | null {
   const reference = normalizeLegalPolicyReference(raw)
-  return reference ? getLegalLimitCountryByCode(reference.jurisdictionCode) : null
+  return reference ? findLegalPolicy(policies, reference.jurisdictionCode) : null
 }

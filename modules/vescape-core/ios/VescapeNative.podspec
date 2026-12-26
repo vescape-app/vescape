@@ -59,7 +59,6 @@ Pod::Spec.new do |s|
   s.resource_bundles = {
     'VescapeCoreAssets' => [
       'cell-presets.json', 'alert-preset-definitions.json',
-      'legal-policies.json',
       'alert-packs',
       'fixtures/*.jsonl'
     ]

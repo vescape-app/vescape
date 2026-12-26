@@ -9,22 +9,18 @@ import {
   type Icon,
 } from 'phosphor-react-native'
 import { StyleSheet, View } from 'react-native'
+import type { LegalPolicy } from 'vescape-core'
 
 import { Text } from '@/components/base/Text'
 import { useResolvedSecondaryWidgetSurface } from '@/components/widgets/widgetSurface'
 import { theme, type ThemeColor } from '@/constants/theme'
-import {
-  getLegalLimitCountryDetail,
-  LEGAL_ROAD_STATUS_COLORS,
-  LEGAL_ROAD_STATUS_LABELS,
-  type LegalLimitCountry,
-} from '@/modules/legal/lib/legalLimits'
+import { LEGAL_ROAD_STATUS_COLORS, LEGAL_ROAD_STATUS_LABELS } from '@/modules/legal/lib/legalLimits'
 import { useLegalReferenceSpeedFormat } from '@/modules/legal/hooks/useLegalLimitsFormat'
 
 import { LEGAL_LIMIT_STATUS_ICONS } from '@/modules/legal/lib/legalLimitStatusIcon'
 
 interface LegalLimitCountryDetailsProps {
-  country: LegalLimitCountry
+  country: LegalPolicy
 }
 
 interface DetailRowProps {
@@ -41,7 +37,6 @@ interface AlertRowProps {
 export function LegalLimitCountryDetails({ country }: LegalLimitCountryDetailsProps) {
   const formatReferenceSpeed = useLegalReferenceSpeedFormat()
   const surface = useResolvedSecondaryWidgetSurface()
-  const detail = getLegalLimitCountryDetail(country)
   const statusColor = LEGAL_ROAD_STATUS_COLORS[country.status]
   const StatusIcon = LEGAL_LIMIT_STATUS_ICONS[country.status]
   const speedLabel = formatReferenceSpeed(country.referenceSpeedKmh)
@@ -76,15 +71,17 @@ export function LegalLimitCountryDetails({ country }: LegalLimitCountryDetailsPr
 
       {country.warningText ? <AlertRow color={statusColor} text={country.warningText} /> : null}
 
-      {detail ? (
-        <View style={styles.sections}>
-          <DetailRow icon={RoadHorizonIcon} title="Vehicle scope" body={detail.vehicleScope} />
-          <DetailRow icon={MapPinLineIcon} title="Where you can ride" body={detail.where} />
-          <DetailRow icon={LightbulbIcon} title="Requirements" body={detail.equipment} />
-          <DetailRow icon={BellIcon} title="Insurance" body={detail.insurance} />
-          <DetailRow icon={ShieldCheckIcon} title="Notes" body={detail.notes} />
-        </View>
-      ) : null}
+      <View style={styles.sections}>
+        <DetailRow
+          icon={RoadHorizonIcon}
+          title="Vehicle scope"
+          body={country.details.vehicleScope}
+        />
+        <DetailRow icon={MapPinLineIcon} title="Where you can ride" body={country.details.where} />
+        <DetailRow icon={LightbulbIcon} title="Requirements" body={country.details.equipment} />
+        <DetailRow icon={BellIcon} title="Insurance" body={country.details.insurance} />
+        <DetailRow icon={ShieldCheckIcon} title="Notes" body={country.details.notes} />
+      </View>
 
       <View style={[surface, styles.sourceCard]}>
         <Text style={styles.sourceLabel}>Checked</Text>
