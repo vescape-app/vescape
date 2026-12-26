@@ -1,9 +1,10 @@
 import { UserPreferencesContext, useUserPreferences } from '@/hooks/useUserPreferences'
 import type { TimeFormat } from '@/helpers/time'
-import { PageScrollView } from '@/components/base/PageScrollView'
+import { Page } from '@/components/base/Page'
 import { type DistanceUnit, presentQuantity } from '@/helpers/units'
-import { Pressable, StyleSheet, View } from 'react-native'
-import { SafeAreaView } from 'react-native-safe-area-context'
+import { StyleSheet, View } from 'react-native'
+
+import { Touchable } from '@/components/base/Touchable'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   Easing,
@@ -24,7 +25,6 @@ import { computeAutoRangeFromValues } from '@/components/charts/chartMath'
 import type { ChartSeriesData } from '@/components/charts/line/types'
 import { SingleGauge } from '@/modules/board/components/SingleGauge'
 import { DualGauge } from '@/modules/board/components/DualGauge'
-import { Sparkline, type SparklinePoint } from '@/components/charts/Sparkline'
 import {
   ExternalBatteryLinkPromptShowcase,
   ExternalBatteryShowcase,
@@ -33,7 +33,6 @@ import { BmsCellVoltagesView } from '@/modules/battery/components/BmsCellVoltage
 import { summarizeBms, summarizeBmsWindow } from '@/modules/battery/lib'
 import { ShowcaseCard } from '@/components/dev/ShowcaseCard'
 import { ChipRow, ToggleRow } from '@/components/dev/ShowcaseControls'
-import { theme } from '@/constants/theme'
 import { useResolvedNeutralColors } from '@/hooks/useTheme'
 import { telemetry } from '@/modules/board/constants/telemetry'
 import { getHistoryMetricHotRange } from '@/modules/history/lib/metricColorScale'
@@ -47,24 +46,6 @@ function seededRandom(seed: number) {
     state = (state * 1664525 + 1013904223) >>> 0
     return state / 0xffffffff
   }
-}
-
-function generateSparklineData(
-  count: number,
-  base: number,
-  variance: number,
-  seed: number,
-): SparklinePoint[] {
-  const now = Date.now()
-  const random = seededRandom(seed)
-  const points: SparklinePoint[] = []
-  let value = base
-  for (let i = 0; i < count; i++) {
-    value += (random() - 0.48) * variance
-    value = Math.max(base - variance * 3, Math.min(base + variance * 3, value))
-    points.push({ ts: now - (count - i) * 1000, value })
-  }
-  return points
 }
 
 function generateChartSeries({
@@ -92,43 +73,6 @@ function generateChartSeries({
     vs.push(Math.max(0, value))
   }
   return { ts, vs }
-}
-
-function SparklineShowcase() {
-  const colors = {
-    speed: telemetry.speed.color,
-    duty: telemetry.duty.color,
-    controller: telemetry.controllerTemp.color,
-    yellow: theme.palette.yellow.color,
-  } as const
-  const [colorKey, setColorKey] = useState<keyof typeof colors>('speed')
-  const [noSamples, setNoSamples] = useState(false)
-  const generated = useMemo(() => generateSparklineData(120, 42, 2, 11), [])
-  const points = noSamples ? [] : generated
-
-  return (
-    <ShowcaseCard
-      name="Sparkline"
-      controls={
-        <>
-          <ToggleRow label="no samples" value={noSamples} onToggle={setNoSamples} />
-          <ChipRow
-            label="color"
-            options={Object.keys(colors)}
-            selected={colorKey}
-            onSelect={(value) => setColorKey(value as keyof typeof colors)}
-          />
-        </>
-      }
-    >
-      <Sparkline
-        points={points}
-        color={colors[colorKey]}
-        height={32}
-        fmtMax={(v) => `${v.toFixed(1)} V`}
-      />
-    </ShowcaseCard>
-  )
 }
 
 function AnimatedSingleGaugeShowcase() {
@@ -351,12 +295,12 @@ function ChartLoadingOverlayShowcase() {
 
   return (
     <ShowcaseCard name="ChartLoadingOverlay">
-      <Pressable onPress={() => setLoading((on) => !on)}>
+      <Touchable onPress={() => setLoading((on) => !on)}>
         <View>
           <ChartStack charts={charts} containerStyle={styles.chartExample} />
           {loading ? <ChartLoadingOverlay /> : null}
         </View>
-      </Pressable>
+      </Touchable>
     </ShowcaseCard>
   )
 }
@@ -439,45 +383,40 @@ export default function ChartsPage() {
   const pagePreferences = { ...preferences, timeFormat, distanceUnit }
   return (
     <UserPreferencesContext value={pagePreferences}>
-      <SafeAreaView style={styles.container} edges={[]}>
-        <PageScrollView contentContainerStyle={styles.content}>
-          <IconHero
-            icons={SHOWCASE_ICONS.charts}
-            description="ChartStack, Sparkline, LinearGauge, SingleGauge, DualGauge, ChartLoadingOverlay, ChartGestureHint, BmsCellVoltages."
-          />
-          <ChipRow
-            label="time format"
-            options={['24h', '12h']}
-            selected={timeFormat}
-            onSelect={(value) => setTimeFormat(value as TimeFormat)}
-          />
-          <ChartStackShowcase />
-          <SparklineShowcase />
-          <LinearGaugeShowcase />
-          <ChipRow
-            label="units"
-            options={['km', 'mi']}
-            selected={distanceUnit}
-            onSelect={(value) => setUnits(value as DistanceUnit)}
-          />
-          <AnimatedSingleGaugeShowcase />
-          <AnimatedDualGaugeShowcase />
-          <ChartLoadingOverlayShowcase />
-          <ShowcaseCard name="ChartGestureHint">
-            <ChartGestureHint />
-            <ChartGestureHint compact />
-          </ShowcaseCard>
-          <BmsCellVoltagesShowcase />
-          <ExternalBatteryShowcase />
-          <ExternalBatteryLinkPromptShowcase />
-        </PageScrollView>
-      </SafeAreaView>
+      <Page>
+        <IconHero
+          icons={SHOWCASE_ICONS.charts}
+          description="ChartStack, LinearGauge, SingleGauge, DualGauge, ChartLoadingOverlay, ChartGestureHint, BmsCellVoltages."
+        />
+        <ChipRow
+          label="time format"
+          options={['24h', '12h']}
+          selected={timeFormat}
+          onSelect={(value) => setTimeFormat(value as TimeFormat)}
+        />
+        <ChartStackShowcase />
+        <LinearGaugeShowcase />
+        <ChipRow
+          label="units"
+          options={['km', 'mi']}
+          selected={distanceUnit}
+          onSelect={(value) => setUnits(value as DistanceUnit)}
+        />
+        <AnimatedSingleGaugeShowcase />
+        <AnimatedDualGaugeShowcase />
+        <ChartLoadingOverlayShowcase />
+        <ShowcaseCard name="ChartGestureHint">
+          <ChartGestureHint />
+          <ChartGestureHint compact />
+        </ShowcaseCard>
+        <BmsCellVoltagesShowcase />
+        <ExternalBatteryShowcase />
+        <ExternalBatteryLinkPromptShowcase />
+      </Page>
     </UserPreferencesContext>
   )
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: theme.neutral.bg },
-  content: { padding: 12, gap: 12, paddingBottom: 40 },
   chartExample: { marginBottom: 10 },
 })

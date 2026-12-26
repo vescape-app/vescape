@@ -12,7 +12,15 @@ Use `theme.neutral` for the white/read-only canvas, separators, and neutral copy
 
 When adding or changing a color, choose its role first: neutral content, navy control, accent, telemetry, or fixed map/chart visual. `theme.palette.slate` is never a shortcut for a dark-looking UI border or surface. Check the edited component in both appearances, including a light → dark switch while it stays mounted.
 
-For a separator, border, or surface that changes with the rider's theme, read the resolved palette inside the component and apply the color in render. A `StyleSheet.create` entry is created once; an iOS native dynamic color captured there can retain the previous forced appearance after a switch. In particular, compute `theme.alpha(neutral.border, 0.6)` from `useResolvedNeutralColors()` during render, rather than storing `theme.alpha(theme.neutral.border, 0.6)` in a static style. Keep geometry in `StyleSheet.create`.
+For styles that use theme colors, use `createThemedStyles` (`@/hooks/createThemedStyles`). It builds one cached `StyleSheet` per appearance from plain resolved strings and switches while mounted:
+
+```tsx
+const useStyles = createThemedStyles((t) => ({
+  card: { backgroundColor: t.neutral.surface, borderColor: t.alpha(t.palette.sky.color, 0.4) },
+}))
+```
+
+Call `const styles = useStyles()` in each component that renders them. `t` has `neutral`, `control`, `palette`, `status`, `telemetry`, and `alpha`; sizes come from `theme.space`, `theme.radius`, and `theme.iconSize`. Colors that depend on props are still computed in render from the resolved hooks. Do not put `theme.*` colors in `StyleSheet.create`: an iOS native dynamic color captured there can retain the previous forced appearance after a switch.
 
 Run `bun run theme:colors:check` as soon as a color edit is in place. It rejects raw hex/rgb/hsl literals outside the palette and reviewed fixed map-style files, new fixed-dark slate swatches, the known static divider pattern, and direct control foregrounds outside surface components (with a per-file ratchet list that can only shrink). Use `transparent` only to mean no paint. Run `bun run ts` when changing the boundary between native color objects and string-only renderers. The checker covers color sourcing and those patterns; visual verification covers token choice, contrast, and mounted transitions.
 
@@ -76,10 +84,16 @@ Use **`phosphor-react-native`** for stock icons. For a missing glyph, use the `c
 
 ## Core UI primitives
 
-Use the shared primitives rather than ad-hoc `Pressable` or OS dialogs (read each component's props directly):
+Use the shared primitives rather than ad-hoc `Pressable` or OS dialogs (read each component's props directly). `bun run ui:check` counts raw pressables, literal `fontSize`, and adaptive colors in static styles per file against `scripts/check-ui-kit-baseline.json`. The baseline is a ceiling: only growth fails. After a cleanup, lower it with `bun run ui:check --update`. When a file moves, move its baseline entry by hand.
 
-- **`Button`** (`@/components/Button`): all tappable button actions; keep `style` to layout only.
-- **`IconButton`** (`@/components/IconButton`): all circular icon-only pressables.
+- **`Button`** (`@/components/base/Button`): all tappable button actions; keep `style` to layout only. `variant="link"` is the inline text action: no background, accent text, `inline` size with a hit slop.
+- **`IconButton`** (`@/components/base/IconButton`): all circular icon-only pressables.
+- **`Touchable`** (`@/components/base/Touchable`): the pressable under everything else. It defaults to the `button` role, takes `selected`, `checked`, `expanded`, `busy`, and `disabled` as props (`busy` also blocks presses), and draws the pressed state from `feedback`: `opacity` (default), `row` (background highlight), `control` (fade plus Android ripple), `none`. `style` is not a function. It does not dim itself when disabled.
+- **`ListRow`** (`@/components/base/ListRow`): every icon, label, and hint row. `control="switch"` or `control="radio"` with `checked` and `onPress` draws the control, makes it part of the row's tap, and sets the role and state; `busy` shows an in-flight switch write, `disabled` dims the row. `truncate` keeps the label and hint on one line each. A row whose `children` or `right` hold their own controls must not be pressable, because a pressable row is one accessibility element. `SettingsRow` is its preset with search focus for settings screens and `DeviceRow` its preset for Bluetooth scan results.
+- **`Card`** (`@/components/base/Card`): the outlined box. `divided` draws hairlines between children, `raised` uses the lighter surface. `SettingsCard` is `<Card divided>`.
+- **`Text`** (`@/components/base/Text`): `variant`, `tone`, `weight`, and `mono` (JetBrains Mono in the resolved weight), see the Typography section of [`docs/design.md`](../design.md).
+- **`Page`** (`@/components/base/Page`): the root of every screen with a stack header. It paints the background and scrolls through `PageScrollView`. `padding` and `gap` take `theme.space` steps (`md` by default), and `contentContainerStyle` merges over them. `footer` and `footerStatus` add a `FloatingAction`, and the page's scroll or `PageFlatList` clears it. `centered` centers short content. A page that owns its list passes `scroll={false}` and renders a `PageFlatList`.
+  - Keep out of `Page`: a screen whose footer sits in the layout below the scroll and needs its own bottom safe area (`ReportProblemScreen`, `WizardStepLayout`), a screen whose container measures itself with `onLayout` or a ref, full-bleed map and canvas screens, and overlay content.
 - **`ConfirmModal`** (`@/components/ConfirmModal`): all confirmation prompts; never use `Alert.alert`.
 - **`useAsyncAction`** (`@/hooks/useAsyncAction`): every one-shot async action a rider starts. `run(task, failure, key?)` blocks re-entry per key, clears the previous error, treats a rejection or a resolved `false` as failure, and returns whether it succeeded. `failure` is the exact message, or a function that maps the cause (`errorMessage(cause, fallback)` keeps the native reason; `null` shows nothing). Use `pendingKeys` when one screen has several actions, and call `clearError` when the surface closes. State machines, native-owned pending state, and writes that must not be dropped (queues, debounced or overlapping edits) keep their own state.
 - **`useAsyncRead`** (`@/hooks/useAsyncRead`): one-shot reads keyed by their inputs. Late results of an old key are ignored; `reload` keeps the previous value while it runs or when it fails. Do not hand-write `cancelled` flags for this.
@@ -87,11 +101,11 @@ Use the shared primitives rather than ad-hoc `Pressable` or OS dialogs (read eac
 - **`Switch`** (`@/components/controls/Switch`): every boolean toggle (React Native's `Switch` is unused):
   - `value: boolean | null` (`null` rests the thumb in the centre when state is unknown).
   - Prefer `pending` over `disabled` for an in-flight write: `disabled` means "you may not", `pending` means "wait" (centres and spins the thumb until the owner answers).
-  - Inside a pressable row, wrap `Switch` in `<View pointerEvents="none">` so the row owns the tap.
-- **`RadioIndicator`** (`@/components/controls/RadioIndicator`): one-of-several choices on a pressable row.
+  - In a row, use `ListRow` or `SettingsRow` with `control="switch"` instead of placing a `Switch` in `right`.
+- **`RadioIndicator`** (`@/components/controls/RadioIndicator`): one-of-several choices. In a row, use `control="radio"`.
 - **`SurfaceProvider`** (`@/components/controls/surface`): declares the surface (`neutral` or `control`) behind its children. Read resolved plain foregrounds with `useSurfaceColors(override?)`.
 - **`AccentProvider`** (`@/components/controls/accent`): sets the hue (`AccentName`) of every control inside it (`Switch`, `Slider`, `RangeSlider`, `Stepper`, `SegmentedToggle`, `RadioIndicator`, `PillChoiceRow`, `DateField`, `Select` options). `SettingsRow` provides its `iconColor` hue this way. An explicit `accent` prop wins; `Button` and `IconButton` stay neutral unless given one. Read a surface- and role-aware resolved string with `useAccentColor(accent?, role?, override?)` (or raw token with `useAccent(accent)`).
-- **`PageScrollView`** / **`PageFlatList`** (`@/components/base`): the scroll container of every screen with a stack header. They make the header transparent, fade content out under it, and add the header and bottom insets. Do not use a bare `ScrollView` or `FlatList` as a screen's main scroll. When something fixed sits between the header and the scroll, put `ScrollTopFade` over the scroll's top edge.
+- **`PageScrollView`** / **`PageFlatList`** (`@/components/base`): the scroll containers behind `Page`. They make the header transparent, fade content out under it, and add the header and bottom insets. Do not use a bare `ScrollView` or `FlatList` as a screen's main scroll. When something fixed sits between the header and the scroll, put `ScrollTopFade` over the scroll's top edge.
 - **`SwipeTabPager`** (`@/components/controls/SwipeTabPager`): UI-thread horizontal swipe pager for tabbed views inside `PageScrollView` (or standalone with `clipOverflow`):
   - Share one `progress = useSharedValue(0)` with `PillSelector`'s `progress` prop (`showFullLabel`) so the tab pill highlight and auto-centering scroll track the finger 1:1.
   - Lazily mounts visited tabs (deferred inside the pager so tab highlight animations start immediately) and pre-mounts immediate neighbors (`activeIndex ± 1`) in a transition on the next frame; use React's `key` prop if the tab dataset can swap.

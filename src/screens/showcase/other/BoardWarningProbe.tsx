@@ -1,4 +1,4 @@
-import { Pressable, StyleSheet, View } from 'react-native'
+import { StyleSheet, View } from 'react-native'
 import {
   clearAllBoardWarnings,
   devInjectBoardWarning,
@@ -6,7 +6,10 @@ import {
 } from 'vescape-core'
 import { useCallback } from 'react'
 
+import { Button } from '@/components/base/Button'
+import { Card } from '@/components/base/Card'
 import { Text } from '@/components/base/Text'
+import { SettingsSectionTitle } from '@/components/settings/SettingsSectionTitle'
 import { theme } from '@/constants/theme'
 import { useBoardStore } from '@/modules/board/store/boardStore'
 import { EMPTY_WARNINGS, useBoardWarningsStore } from '@/modules/board/store/boardWarningsStore'
@@ -42,40 +45,38 @@ export function BoardWarningProbe() {
 
   return (
     <>
-      <Text style={styles.sectionTitle}>Board Warnings</Text>
-      <View style={styles.card}>
-        <Text style={styles.ttsHint}>
+      <SettingsSectionTitle>Board Warnings</SettingsSectionTitle>
+      <Card raised style={styles.card}>
+        <Text variant="caption" tone="dim" style={styles.hint}>
           Injects a fake warning through the native registry (fire → persist → emit). Target board:{' '}
           {warningBoardId}
         </Text>
         <View style={styles.warningButtonRow}>
-          <Pressable
-            style={[styles.warningButton, styles.warningButtonWarn]}
+          <Button
+            label="Inject warn"
+            variant="caution"
+            style={styles.warningButton}
             onPress={() => injectWarning('warn')}
-          >
-            <Text style={styles.warningButtonText}>Inject warn</Text>
-          </Pressable>
-          <Pressable
-            style={[styles.warningButton, styles.warningButtonCritical]}
+          />
+          <Button
+            label="Inject critical"
+            variant="destructive"
+            style={styles.warningButton}
             onPress={() => injectWarning('critical')}
-          >
-            <Text style={styles.warningButtonText}>Inject critical</Text>
-          </Pressable>
+          />
         </View>
         <View style={styles.warningButtonRow}>
-          <Pressable style={styles.warningButton} onPress={reportClean}>
-            <Text style={styles.warningButtonText}>Report clean</Text>
-          </Pressable>
-          <Pressable style={styles.warningButton} onPress={clearWarnings}>
-            <Text style={styles.warningButtonText}>Clear all</Text>
-          </Pressable>
+          <Button label="Report clean" style={styles.warningButton} onPress={reportClean} />
+          <Button label="Clear all" style={styles.warningButton} onPress={clearWarnings} />
         </View>
         {boardWarnings.length === 0 ? (
-          <Text style={styles.warningEmpty}>No warnings (mirror store empty)</Text>
+          <Text variant="hint" tone="dim" style={styles.warningEmpty}>
+            No warnings (mirror store empty)
+          </Text>
         ) : (
           boardWarnings.map((warning) => (
             <View key={warning.kind} style={styles.warningRow}>
-              <Text style={styles.warningRowKind}>
+              <Text variant="detail" weight="700">
                 {warning.kind} · {warning.severity}
               </Text>
               <Text style={styles.warningRowPayload} numberOfLines={1}>
@@ -84,33 +85,16 @@ export function BoardWarningProbe() {
             </View>
           ))
         )}
-      </View>
+      </Card>
     </>
   )
 }
 
 const styles = StyleSheet.create({
-  sectionTitle: {
-    color: theme.neutral.textMuted,
-    fontSize: 13,
-    fontWeight: '700',
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
-    marginTop: 8,
-    marginBottom: 4,
-    marginLeft: 4,
-  },
   card: {
-    backgroundColor: theme.neutral.surface,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: theme.neutral.border,
-    overflow: 'hidden',
     padding: 14,
   },
-  ttsHint: {
-    color: theme.neutral.textDim,
-    fontSize: 11,
+  hint: {
     marginBottom: 10,
     lineHeight: 16,
   },
@@ -121,37 +105,13 @@ const styles = StyleSheet.create({
   },
   warningButton: {
     flex: 1,
-    alignItems: 'center',
-    backgroundColor: theme.neutral.surfaceDeep,
-    borderWidth: 1,
-    borderColor: theme.neutral.border,
-    borderRadius: 8,
-    paddingVertical: 12,
-  },
-  warningButtonWarn: {
-    borderColor: theme.status.warning.color,
-  },
-  warningButtonCritical: {
-    borderColor: theme.status.error.color,
-  },
-  warningButtonText: {
-    color: theme.neutral.textPrimary,
-    fontSize: 13,
-    fontWeight: '700',
   },
   warningEmpty: {
-    color: theme.neutral.textDim,
-    fontSize: 12,
     marginTop: 12,
   },
   warningRow: {
     marginTop: 12,
     gap: 2,
-  },
-  warningRowKind: {
-    color: theme.neutral.textPrimary,
-    fontSize: 13,
-    fontWeight: '700',
   },
   warningRowPayload: {
     color: theme.neutral.textDim,

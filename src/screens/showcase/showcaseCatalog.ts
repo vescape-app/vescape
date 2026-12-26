@@ -63,11 +63,12 @@ export const SHOWCASE_GROUPS: readonly ShowcaseGroup[] = [
       {
         id: 'typography',
         label: 'Typography',
-        hint: 'Raleway across every UI text role, with weight and tabular-nums parity',
+        hint: 'Text variants and tones, with weight and tabular-nums parity',
         route: '/settings/components/typography',
         keywords: ['fonts', 'text', 'raleway'],
         items: [
-          item('Typography roles', ['heading', 'title', 'body', 'caption']),
+          item('Typography roles', ['variant', 'heading', 'title', 'body', 'caption']),
+          item('Text tones', ['color', 'surface', 'muted']),
           item('Font weights', ['bold', 'medium', 'semibold']),
           item('Tabular nums', ['numbers', 'digits', 'alignment']),
           item('Monospace', ['code', 'mono']),
@@ -93,6 +94,10 @@ export const SHOWCASE_GROUPS: readonly ShowcaseGroup[] = [
         route: '/settings/components/base',
         keywords: ['primitives', 'loading'],
         items: [
+          item('Touchable', ['pressable', 'feedback', 'ripple']),
+          item('ListRow', ['row', 'IconTile', 'chevron', 'destructive']),
+          item('Card', ['box', 'surface', 'divider']),
+          item('Page', ['screen', 'scroll', 'footer']),
           item('EmptyState', ['first use', 'empty screen', 'add']),
           item('Placeholder', ['empty state', 'ghost']),
           item('Banner', ['alert', 'warning', 'info', 'error', 'notice']),
@@ -126,7 +131,7 @@ export const SHOWCASE_GROUPS: readonly ShowcaseGroup[] = [
         route: '/settings/components/buttons',
         keywords: ['cta', 'pressable', 'action'],
         items: [
-          item('Button', ['primary', 'secondary', 'ghost', 'destructive']),
+          item('Button', ['primary', 'secondary', 'link', 'inline', 'destructive']),
           item('IconButton', ['icon', 'circle', 'toolbar']),
           item('IconButtonExtension', ['badge', 'pill', 'extended']),
         ],
@@ -168,7 +173,6 @@ export const SHOWCASE_GROUPS: readonly ShowcaseGroup[] = [
           item('Dropdown', ['menu', 'select']),
           item('Slider & RangeSlider', ['slider', 'range', 'volume']),
           item('SoundPicker', ['audio', 'alert sound']),
-          item('ColorPicker', ['swatch', 'hex', 'palette']),
         ],
       },
       {
@@ -210,11 +214,10 @@ export const SHOWCASE_GROUPS: readonly ShowcaseGroup[] = [
       {
         id: 'charts',
         label: 'Charts',
-        hint: 'Sparklines, gauges, and BMS cell voltage bars',
+        hint: 'Line charts, gauges, and BMS cell voltage bars',
         route: '/settings/components/charts',
         keywords: ['graphs', 'telemetry', 'skia'],
         items: [
-          item('Sparkline', ['mini chart', 'line']),
           item('SingleGauge / animated ramp', ['gauge', 'dial', 'arc']),
           item('DualGauge / animated ramp', ['gauge', 'dual']),
           item('LinearGauge', ['bar', 'progress']),
@@ -228,18 +231,12 @@ export const SHOWCASE_GROUPS: readonly ShowcaseGroup[] = [
       {
         id: 'widgets',
         label: 'Widgets',
-        hint: 'Dashboard tiles for displaying and editing live board data',
+        hint: 'Expanding tiles, dial tiles, and content tabs',
         route: '/settings/components/widgets',
         keywords: ['dashboard', 'tiles', 'grid'],
         items: [
           item('ExpandingWidget', ['tile', 'expand']),
-          item('SwitchWidget', ['toggle', 'tile']),
           item('DialWidget', ['gauge', 'tile']),
-          item('CanvasWidget', ['chart', 'tile']),
-          item('InputWidget', ['number', 'tile']),
-          item('LinkWidget', ['navigation', 'tile']),
-          item('SelectWidget', ['dropdown', 'tile']),
-          item('StepperWidget', ['increment', 'decrement', 'tile']),
           item('UnderlineTabs', ['tabs', 'widget tabs', 'underline']),
         ],
       },

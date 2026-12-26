@@ -1,6 +1,5 @@
-import { PageScrollView } from '@/components/base/PageScrollView'
+import { Page } from '@/components/base/Page'
 import { StyleSheet, View } from 'react-native'
-import { SafeAreaView } from 'react-native-safe-area-context'
 import { useState } from 'react'
 
 import { Text } from '@/components/base/Text'
@@ -51,22 +50,18 @@ function ShowcaseControlsShowcase() {
 
 export default function DevComponentsPage() {
   return (
-    <SafeAreaView style={styles.container} edges={[]}>
-      <PageScrollView contentContainerStyle={styles.content}>
-        <IconHero
-          icons={SHOWCASE_ICONS.dev}
-          description="DevBadge, ShowcaseCard, ShowcaseControls: dev-only surfaces and the scaffolding this browser is built from."
-        />
-        <DevBadgeShowcase />
-        <ShowcaseControlsShowcase />
-      </PageScrollView>
-    </SafeAreaView>
+    <Page>
+      <IconHero
+        icons={SHOWCASE_ICONS.dev}
+        description="DevBadge, ShowcaseCard, ShowcaseControls: dev-only surfaces and the scaffolding this browser is built from."
+      />
+      <DevBadgeShowcase />
+      <ShowcaseControlsShowcase />
+    </Page>
   )
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: theme.neutral.bg },
-  content: { padding: 12, gap: 12, paddingBottom: 40 },
   badgeStage: { height: 260, alignSelf: 'stretch' },
   caption: { color: theme.neutral.textPrimary, fontSize: 13, flex: 1 },
 })

@@ -1,9 +1,8 @@
 import { StyleSheet, View } from 'react-native'
-import { PageScrollView } from '@/components/base/PageScrollView'
+import { Page } from '@/components/base/Page'
 import { Text } from '@/components/base/Text'
 import { useMemo, useState } from 'react'
 
-import { ColorPicker } from '@/components/forms/ColorPicker'
 import { DateField } from '@/components/forms/DateField'
 import { Dropdown, useTriggerRef } from '@/components/forms/Dropdown'
 import { IconHero } from '@/components/settings/IconHero'
@@ -15,7 +14,6 @@ import { SoundPicker } from '@/components/forms/SoundPicker'
 import { ShowcaseCard } from '@/components/dev/ShowcaseCard'
 import { OpenButton } from '@/components/dev/ShowcaseControls'
 
-import { accentColors } from '@/constants/theme'
 import { theme } from '@/constants/theme'
 import type { AlertSound } from 'vescape-core'
 import { SHOWCASE_ICONS } from '@/screens/showcase/showcaseIcons'
@@ -151,21 +149,6 @@ function SoundPickerShowcase() {
   )
 }
 
-function ColorPickerShowcase() {
-  const [color, setColor] = useState<string | null>(
-    Object.values(accentColors.dark).map((accent) => accent.color)[0] ?? null,
-  )
-  return (
-    <ShowcaseCard name="ColorPicker">
-      <ColorPicker
-        value={color}
-        colors={Object.values(accentColors.dark).map((accent) => accent.color)}
-        onChange={setColor}
-      />
-    </ShowcaseCard>
-  )
-}
-
 function SliderShowcase() {
   const [volume, setVolume] = useState(40)
   const [low, setLow] = useState(10)
@@ -205,10 +188,10 @@ function SliderShowcase() {
 
 export default function FormsPage() {
   return (
-    <PageScrollView style={styles.container} contentContainerStyle={styles.content}>
+    <Page>
       <IconHero
         icons={SHOWCASE_ICONS.forms}
-        description="Select, Dropdown, Slider, ColorPicker, SoundPicker."
+        description="Select, Dropdown, Input, SearchInput, DateField, Slider, SoundPicker."
       />
       <InputShowcase />
       <SearchInputShowcase />
@@ -217,15 +200,12 @@ export default function FormsPage() {
       <SelectShowcase />
       <DropdownShowcase />
       <SliderShowcase />
-      <ColorPickerShowcase />
       <SoundPickerShowcase />
-    </PageScrollView>
+    </Page>
   )
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: theme.neutral.bg },
-  content: { padding: 12, gap: 12, paddingBottom: 40 },
   sliderShowcase: { gap: 8 },
   sliderLabel: { color: theme.neutral.textSecondary, fontSize: 12, fontWeight: '600' },
   previewHint: { color: theme.neutral.textDim, fontSize: 12, fontStyle: 'italic' },

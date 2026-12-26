@@ -69,9 +69,13 @@ Empty-state placeholders, including "No faults" and "No warnings", use the defau
 
 Icon sizing:
 
-- `14`: inline metadata, header stats
-- `16–18`: row icons in settings/lists
-- `20`: row icons inside icon boxes (legacy card rows)
+- `theme.iconSize.xs` 12, `sm` 14: inline metadata, header stats
+- `md` 16, `lg` 18: row icons, chevrons, icons in an outlined tile
+- `xl` 20, `xxl` 24: icons in a filled `IconTile` (32px and 42px)
+
+## Spacing and Shape
+
+Use the `theme.space` (`xs` 4, `sm` 8, `md` 12, `lg` 16, `xl` 24) and `theme.radius` (`xs` 4, `sm` 8, `md` 12, `lg` 16, `pill` 999) steps. Cards are `md`, icon tiles and compact rows `sm`, buttons and chips `pill`.
 
 ## Status & Selection Indicators
 
@@ -132,18 +136,29 @@ Every `Text` instance renders through the wrapper at `src/components/base/Text.t
 
 Watch companions use the same bundled families: Raleway for labels and JetBrains Mono for numeric readouts. Their native typography helpers keep watch-specific sizes; system symbols and the watchOS system clock keep the platform font. Watch targets reuse `assets/fonts/` rather than maintaining separate font files.
 
-Typography roles:
+Text variants (`src/constants/typography.ts`), used as `<Text variant="hint" tone="muted">`:
 
-| Role          | Size  | Weight | Token                         |
-| ------------- | ----- | ------ | ----------------------------- |
-| Screen title  | 20    | 700    | `theme.neutral.textPrimary`   |
-| Row label     | 15    | 600    | `theme.neutral.textPrimary`   |
-| Row hint      | 12    | 500    | `theme.neutral.textMuted`     |
-| Section title | 12–13 | 700    | `theme.neutral.textMuted`     |
-| Metadata      | 12    | 500    | `theme.neutral.textSecondary` |
-| Stepper value | 15    | 700    | `theme.neutral.textPrimary`   |
+| Variant     | Size | Weight | Line height | Use                                       |
+| ----------- | ---- | ------ | ----------- | ----------------------------------------- |
+| `hero`      | 28   | 700    | natural     | Icon hero title, large numbers            |
+| `title`     | 20   | 700    | natural     | Screen and empty-state titles             |
+| `heading`   | 16   | 700    | natural     | Card, modal, and drawer titles            |
+| `label`     | 15   | 600    | natural     | Row label, stepper value with weight 700  |
+| `body`      | 14   | 500    | natural     | Descriptions, status lines                |
+| `detail`    | 13   | 500    | natural     | Compact labels and values                 |
+| `paragraph` | 13   | 500    | 19          | Wrapping 13px copy, errors                |
+| `hint`      | 12   | 500    | natural     | Row hint, metadata                        |
+| `note`      | 12   | 500    | 17          | Wrapping 12px copy                        |
+| `caption`   | 11   | 500    | natural     | Secondary metadata under a hint           |
+| `micro`     | 10   | 600    | natural     | Badges and tags                           |
+| `section`   | 13   | 700    | natural     | Uppercase section title, muted by default |
 
-Preview every role live under **Settings → Components → Typography** (`src/app/settings/components/typography.tsx`).
+- `tone` is the text color role: `primary` (default), `secondary`, `muted`, `dim`, a status name (`error`, `caution`, ...) or an accent name (`sky`, ...). It resolves through the surface, so the same tone is right on a card and inside a navy control, where `muted` and `dim` both become the control's muted text.
+- `weight` overrides the variant's weight. A `style` still wins over all three. Pass a one-off size only when no variant fits.
+- `mono` switches to JetBrains Mono in the resolved weight (500 to 800). Do not set `fontFamily: theme.mono(...)` next to a variant.
+- `Text` without these props keeps the 14px platform size, weight 500, and the primary neutral color.
+
+Preview every variant and tone live under **Settings → Components → Typography** (`src/app/settings/components/typography.tsx`).
 
 > Raleway reads thinner than the platform default font, so the design system starts body text at `500` (Medium). Any `Text` without an explicit `fontWeight` resolves to `500`, see the wrapper at `src/components/base/Text.tsx`. Use `'400'` only when a deliberately thin label is intended (e.g. quiet chart axis ticks). Screens that need older behavior can pass `fontWeight: '400'` explicitly.
 
@@ -153,5 +168,5 @@ Preview every role live under **Settings → Components → Typography** (`src/a
 - Using the same icon color for adjacent items
 - Solid bright fills for status/selection (filled check discs, `weight="fill"` dots), use thin-bordered outline circles instead
 - `Alert.alert`: use `ConfirmModal` instead
-- Ad-hoc `Pressable` + `Text`: use `Button` or `IconButton`
+- Ad-hoc `Pressable` + `Text`: use `Button`, `IconButton`, `ListRow` or `Touchable`
 - Emoji or unicode as icon substitutes

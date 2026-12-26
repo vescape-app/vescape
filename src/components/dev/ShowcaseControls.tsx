@@ -1,6 +1,7 @@
-import { Pressable, StyleSheet, View } from 'react-native'
+import { StyleSheet, View } from 'react-native'
 import { Switch } from '@/components/controls/Switch'
 import { Text } from '@/components/base/Text'
+import { Touchable } from '@/components/base/Touchable'
 
 import { Button } from '@/components/base/Button'
 import { theme } from '@/constants/theme'
@@ -33,13 +34,14 @@ export function ChipRow({ label, options, selected, onSelect }: ChipRowProps) {
       <Text style={styles.label}>{label}</Text>
       <View style={styles.chips}>
         {options.map((o) => (
-          <Pressable
+          <Touchable
             key={o}
+            selected={o === selected}
             style={[styles.chip, o === selected && styles.chipActive]}
             onPress={() => onSelect(o)}
           >
             <Text style={[styles.chipText, o === selected && styles.chipTextActive]}>{o}</Text>
-          </Pressable>
+          </Touchable>
         ))}
       </View>
     </View>

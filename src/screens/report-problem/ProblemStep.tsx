@@ -1,4 +1,3 @@
-import { RadioIndicator } from '@/components/controls/RadioIndicator'
 import { SettingsCard } from '@/components/settings/SettingsCard'
 import { SettingsRow } from '@/components/settings/SettingsRow'
 import { PROBLEM_REPORT_CATEGORIES } from '@/screens/report-problem/problemReportProtocol'
@@ -19,7 +18,8 @@ export function ProblemStep({ report }: { report: ProblemReport }) {
             label={meta.label}
             hint={meta.hint}
             onPress={() => report.setCategory(category)}
-            right={<RadioIndicator selected={report.category === category} />}
+            control="radio"
+            checked={report.category === category}
           />
         )
       })}

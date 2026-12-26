@@ -8,8 +8,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import { Button } from '@/components/base/Button'
 import { IconButton } from '@/components/base/IconButton'
+import { InlineError } from '@/components/base/InlineError'
 import { Text } from '@/components/base/Text'
-import { theme } from '@/constants/theme'
 import { useResolvedNeutralColors } from '@/hooks/useTheme'
 import { RiderWelcomeSetup } from '@/modules/profile/components/RiderWelcomeSetup'
 import { useDeviceAccountId } from '@/modules/profile/hooks/useDeviceAccountReady'
@@ -81,7 +81,7 @@ export function ClerkAuthScreen() {
         <RiderWelcomeSetup onComplete={leaveAuth} />
       ) : step.kind === 'error' ? (
         <View style={styles.centered}>
-          <Text style={styles.error}>{step.message}</Text>
+          <InlineError message={step.message} align="center" />
           <View style={styles.actions}>
             <Button label="Try again" variant="primary" loading={retrying} onPress={handleRetry} />
             <Button label="Skip for now" variant="secondary" onPress={leaveAuth} />
@@ -90,7 +90,9 @@ export function ClerkAuthScreen() {
       ) : (
         <View style={styles.centered}>
           <ActivityIndicator color={neutral.textMuted} />
-          <Text style={styles.status}>Signing you in...</Text>
+          <Text variant="body" tone="secondary">
+            Signing you in...
+          </Text>
         </View>
       )}
       {Platform.OS === 'ios' ? (
@@ -115,17 +117,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 16,
     padding: 32,
-  },
-  status: {
-    color: theme.neutral.textSecondary,
-    fontSize: 14,
-    fontWeight: '500',
-  },
-  error: {
-    color: theme.status.error.text,
-    fontSize: 13,
-    lineHeight: 19,
-    textAlign: 'center',
   },
   actions: {
     alignItems: 'center',

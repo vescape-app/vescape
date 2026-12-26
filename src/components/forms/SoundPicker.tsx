@@ -1,5 +1,6 @@
-import { Pressable, StyleSheet, View } from 'react-native'
+import { StyleSheet, View } from 'react-native'
 import { Text } from '@/components/base/Text'
+import { Touchable } from '@/components/base/Touchable'
 
 import { theme } from '@/constants/theme'
 import { type AlertSound, previewAlertSound } from 'vescape-core'
@@ -43,18 +44,19 @@ export function SoundPicker({ presets, mySounds = [], selected, onSelect }: Soun
           {mySounds.map((sound) => {
             const isSelected = sound.uri === selected
             return (
-              <Pressable
+              <Touchable
                 key={sound.uri}
-                style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
+                feedback="row"
+                style={styles.row}
                 onPress={() => pick(sound.uri)}
                 accessibilityRole="radio"
-                accessibilityState={{ checked: isSelected }}
+                checked={isSelected}
               >
                 <RadioIndicator selected={isSelected} />
                 <Text style={styles.rowText} numberOfLines={1}>
                   {sound.name}
                 </Text>
-              </Pressable>
+              </Touchable>
             )
           })}
         </View>
@@ -83,9 +85,6 @@ const styles = StyleSheet.create({
     minHeight: 44,
     paddingHorizontal: 4,
     borderRadius: 8,
-  },
-  rowPressed: {
-    backgroundColor: theme.neutral.surfaceDeep,
   },
   rowText: {
     flexShrink: 1,

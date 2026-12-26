@@ -1,7 +1,8 @@
 import { useRef } from 'react'
-import { Pressable, StyleSheet, View } from 'react-native'
+import { StyleSheet, View } from 'react-native'
 import { CaretRightIcon } from 'phosphor-react-native'
 
+import { Touchable } from '@/components/base/Touchable'
 import { useWidgetFocus } from '@/components/overlays/widgetFocus'
 import { WidgetHeader, type WidgetHeaderProps } from '@/components/widgets/widgetHeader'
 import { useResolvedSecondaryWidgetSurface } from '@/components/widgets/widgetSurface'
@@ -19,15 +20,14 @@ export function ExpandingWidget({ body, surface = true, ...header }: ExpandingWi
 
   return (
     <View ref={rowRef} collapsable={false} style={surface && [surfaceStyle, styles.widget]}>
-      <Pressable
+      <Touchable
         onPress={() => focus.open(rowRef, header, body)}
-        style={({ pressed }) => [styles.header, pressed && styles.headerPressed]}
-        accessibilityRole="button"
+        style={styles.header}
         accessibilityLabel={header.title}
       >
         <WidgetHeader {...header} />
         <CaretRightIcon size={16} color={theme.neutral.textMuted} weight="bold" />
-      </Pressable>
+      </Touchable>
     </View>
   )
 }
@@ -42,8 +42,5 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     minHeight: 46,
     gap: 12,
-  },
-  headerPressed: {
-    opacity: 0.7,
   },
 })

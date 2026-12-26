@@ -1,8 +1,9 @@
 import { useState } from 'react'
-import { Platform, Pressable, StyleSheet, View } from 'react-native'
+import { Platform, StyleSheet, View } from 'react-native'
 import DateTimePicker from '@expo/ui/community/datetime-picker'
 
 import { Text } from '@/components/base/Text'
+import { Touchable } from '@/components/base/Touchable'
 import { useAccent } from '@/components/controls/accent'
 import { inputBase } from '@/components/forms/Input'
 import { theme, type ThemeColor } from '@/constants/theme'
@@ -50,8 +51,7 @@ export function DateField({
         />
       ) : (
         <>
-          <Pressable
-            accessibilityRole="button"
+          <Touchable
             accessibilityLabel={`${label} ${formattedValue}`}
             onPress={() => setDialogOpen(true)}
             style={[
@@ -60,7 +60,7 @@ export function DateField({
             ]}
           >
             <Text style={[styles.value, { color: control.text }]}>{formattedValue}</Text>
-          </Pressable>
+          </Touchable>
           {dialogOpen ? (
             <DateTimePicker
               value={value}

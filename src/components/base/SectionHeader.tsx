@@ -31,7 +31,11 @@ export function SectionHeader({
         {right ? <View style={styles.right}>{right}</View> : null}
       </View>
       {description ? (
-        <Text style={[styles.description, centered && styles.descriptionCentered]}>
+        <Text
+          variant="caption"
+          tone="secondary"
+          style={[styles.description, centered && styles.descriptionCentered]}
+        >
           {description}
         </Text>
       ) : null}
@@ -64,8 +68,6 @@ const styles = StyleSheet.create({
     marginLeft: 'auto',
   },
   description: {
-    color: theme.neutral.textSecondary,
-    fontSize: 11,
     letterSpacing: 0.3,
   },
   descriptionCentered: {

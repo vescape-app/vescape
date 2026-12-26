@@ -35,8 +35,14 @@ export function Banner({ variant = 'info', title, message }: BannerProps) {
       <View style={[styles.accent, { backgroundColor: accent }]} />
       <Icon size={18} color={accent} weight="duotone" style={styles.icon} />
       <View style={styles.body}>
-        {title ? <Text style={styles.title}>{title}</Text> : null}
-        <Text style={styles.message}>{message}</Text>
+        {title ? (
+          <Text variant="body" weight="700">
+            {title}
+          </Text>
+        ) : null}
+        <Text variant="paragraph" tone="secondary">
+          {message}
+        </Text>
       </View>
     </View>
   )
@@ -63,16 +69,5 @@ const styles = StyleSheet.create({
   body: {
     flex: 1,
     gap: 3,
-  },
-  title: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: theme.neutral.textPrimary,
-  },
-  message: {
-    fontSize: 13,
-    fontWeight: '500',
-    lineHeight: 19,
-    color: theme.neutral.textSecondary,
   },
 })

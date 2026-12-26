@@ -1,8 +1,7 @@
 import { useState } from 'react'
 import { StyleSheet, View } from 'react-native'
-import { SafeAreaView } from 'react-native-safe-area-context'
 
-import { PageScrollView } from '@/components/base/PageScrollView'
+import { Page } from '@/components/base/Page'
 import { Text } from '@/components/base/Text'
 import { ShowcaseCard } from '@/components/dev/ShowcaseCard'
 import { ChipRow } from '@/components/dev/ShowcaseControls'
@@ -28,58 +27,54 @@ export default function SyncShowcase() {
   }
 
   return (
-    <SafeAreaView style={styles.container} edges={[]}>
-      <PageScrollView contentContainerStyle={styles.content}>
-        <IconHero
-          icons={SHOWCASE_ICONS.sync}
-          description="Every state native sync reports, drawn by the Sync page's route and problem card."
-        />
-        {current ? (
-          <ShowcaseCard
-            name="SyncStatusPanel"
-            controls={
-              <ChipRow
-                label="state"
-                options={samples.map((sample) => sample.name)}
-                selected={current.name}
-                onSelect={setSelected}
-              />
-            }
-          >
-            <SyncStatusPanel
-              signedIn={current.signedIn}
-              status={current.status}
-              nowMs={nowMs}
-              runningAction={running}
-              onAction={press}
+    <Page>
+      <IconHero
+        icons={SHOWCASE_ICONS.sync}
+        description="Every state native sync reports, drawn by the Sync page's route and problem card."
+      />
+      {current ? (
+        <ShowcaseCard
+          name="SyncStatusPanel"
+          controls={
+            <ChipRow
+              label="state"
+              options={samples.map((sample) => sample.name)}
+              selected={current.name}
+              onSelect={setSelected}
             />
-          </ShowcaseCard>
-        ) : null}
-
-        <ShowcaseCard name="SyncDeleteForm">
-          <SyncDeleteForm onDelete={() => setSelected('Deleting the server copy')} />
+          }
+        >
+          <SyncStatusPanel
+            signedIn={current.signedIn}
+            status={current.status}
+            nowMs={nowMs}
+            runningAction={running}
+            onAction={press}
+          />
         </ShowcaseCard>
+      ) : null}
 
-        <SettingsSectionTitle>{`All ${samples.length} states`}</SettingsSectionTitle>
-        {samples.map((sample) => (
-          <View key={sample.name} style={styles.sample}>
-            <Text style={styles.caption}>{sample.name}</Text>
-            <SyncStatusPanel
-              signedIn={sample.signedIn}
-              status={sample.status}
-              nowMs={nowMs}
-              onAction={() => undefined}
-            />
-          </View>
-        ))}
-      </PageScrollView>
-    </SafeAreaView>
+      <ShowcaseCard name="SyncDeleteForm">
+        <SyncDeleteForm onDelete={() => setSelected('Deleting the server copy')} />
+      </ShowcaseCard>
+
+      <SettingsSectionTitle>{`All ${samples.length} states`}</SettingsSectionTitle>
+      {samples.map((sample) => (
+        <View key={sample.name} style={styles.sample}>
+          <Text style={styles.caption}>{sample.name}</Text>
+          <SyncStatusPanel
+            signedIn={sample.signedIn}
+            status={sample.status}
+            nowMs={nowMs}
+            onAction={() => undefined}
+          />
+        </View>
+      ))}
+    </Page>
   )
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: theme.neutral.bg },
-  content: { padding: 12, gap: 12, paddingBottom: 40 },
   sample: {
     gap: 8,
     paddingVertical: 12,

@@ -3,7 +3,7 @@ import { StyleSheet, View } from 'react-native'
 import { ChartLineUpIcon, WarningCircleIcon } from 'phosphor-react-native'
 
 import { Placeholder } from '@/components/base/Placeholder'
-import { UnderlineTabs, type UnderlineTab } from '@/components/widgets/UnderlineTabs'
+import { UnderlineTabs, type UnderlineTab } from '@/components/controls/UnderlineTabs'
 import { useResolvedSecondaryWidgetSurface } from '@/components/widgets/widgetSurface'
 import { theme } from '@/constants/theme'
 import {

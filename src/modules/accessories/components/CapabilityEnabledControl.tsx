@@ -4,7 +4,6 @@ import { setAccessoryCapabilityEnabled, type AccessoryCapability } from 'vescape
 import { InlineError } from '@/components/base/InlineError'
 import { SettingsCard } from '@/components/settings/SettingsCard'
 import { SettingsRow } from '@/components/settings/SettingsRow'
-import { Switch } from '@/components/controls/Switch'
 import { capabilityPresentation } from '../constants/accessoryCapabilities'
 import type { ThemeColor } from '@/constants/theme'
 import { useAsyncAction } from '@/hooks/useAsyncAction'
@@ -63,17 +62,13 @@ export function CapabilityEnabledSetting({
       <SettingsCard>
         <SettingsRow
           icon={icon}
-          {...(accent ? { iconColor: accent } : {})}
+          iconColor={accent}
           label={label}
-          right={
-            <Switch
-              value={enabled}
-              onValueChange={onChange}
-              {...(disabled ? { disabled } : {})}
-              {...(pending ? { pending } : {})}
-              accessibilityLabel={label}
-            />
-          }
+          control="switch"
+          checked={enabled}
+          disabled={disabled}
+          busy={pending}
+          onPress={() => onChange(!enabled)}
         />
       </SettingsCard>
       <InlineError message={error} />

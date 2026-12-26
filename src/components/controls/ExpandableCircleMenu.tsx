@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { Pressable, StyleSheet, View } from 'react-native'
+import { StyleSheet, View } from 'react-native'
 import Animated, { useAnimatedStyle, withTiming } from 'react-native-reanimated'
+import { Touchable } from '@/components/base/Touchable'
 import { useAccentColor } from '@/components/controls/accent'
 import { SurfaceProvider } from '@/components/controls/surface'
 import { theme, type ThemeColor } from '@/constants/theme'
@@ -184,10 +185,9 @@ export function ExpandableCircleMenu<Key extends string>({
         importantForAccessibility={expanded ? 'no-hide-descendants' : 'yes'}
         style={[styles.collapsed, collapsedStyle]}
       >
-        <Pressable
-          accessibilityRole="button"
+        <Touchable
           accessibilityLabel={collapsedAccessibilityLabel}
-          accessibilityState={{ expanded }}
+          expanded={expanded}
           style={[
             styles.collapsedButton,
             {
@@ -199,7 +199,7 @@ export function ExpandableCircleMenu<Key extends string>({
           onPress={onToggle}
         >
           <SurfaceProvider surface="control">{activeIcon}</SurfaceProvider>
-        </Pressable>
+        </Touchable>
       </Animated.View>
     </Animated.View>
   )
@@ -273,10 +273,9 @@ function CircleMenuOptionButton({
         style,
       ]}
     >
-      <Pressable
-        accessibilityRole="button"
+      <Touchable
         accessibilityLabel={label}
-        accessibilityState={{ selected }}
+        selected={selected}
         style={[styles.optionPressable, { paddingHorizontal: metrics.paddingHorizontal }]}
         onPress={onPress}
       >
@@ -298,7 +297,7 @@ function CircleMenuOptionButton({
         >
           {label}
         </Animated.Text>
-      </Pressable>
+      </Touchable>
     </Animated.View>
   )
 }

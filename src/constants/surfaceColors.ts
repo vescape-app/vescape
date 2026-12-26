@@ -3,6 +3,7 @@ import {
   controlColors,
   getAdaptiveColorMetadata,
   neutralColors,
+  theme,
   type AccentHue,
   type AccentName,
   type ResolvedTheme,
@@ -59,4 +60,25 @@ export function resolveAccentColor(
   const paletteTheme: ResolvedTheme = surface === 'control' ? 'dark' : appearance
   const entry = accentColors[paletteTheme][accentHue]
   return role === 'text' ? entry.text : entry.color
+}
+
+export type TextTone =
+  'primary' | 'secondary' | 'muted' | 'dim' | keyof typeof theme.status | AccentName
+
+export function resolveTextTone(
+  tone: TextTone,
+  surface: Surface,
+  appearance: ResolvedTheme,
+): string {
+  const surfaceColors = resolveSurfaceColors(surface, appearance)
+  if (tone === 'primary') return surfaceColors.text
+  if (tone === 'secondary') return surfaceColors.textMuted
+  if (tone === 'muted' || tone === 'dim') {
+    if (surface === 'control') return surfaceColors.textMuted
+    return neutralColors[appearance][tone === 'muted' ? 'textMuted' : 'textDim']
+  }
+  const accent = tone in theme.status ? theme.status[tone as keyof typeof theme.status].color : tone
+  const hue = accentNameFromColor(accent)
+  if (!hue) throw new Error(`Unknown text tone: ${tone}`)
+  return resolveAccentColor(hue, 'text', surface, appearance)
 }

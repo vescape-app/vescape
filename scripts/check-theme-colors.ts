@@ -45,8 +45,6 @@ const directControlForegroundUses: Record<string, number> = {
   'src/components/forms/DropdownOptionList.tsx': 1,
   'src/components/forms/Input.tsx': 2,
   'src/components/forms/SearchInput.tsx': 2,
-  'src/components/widgets/SelectWidget.tsx': 5,
-  'src/components/widgets/StepperWidget.tsx': 2,
   'src/modules/board/components/BoardAppearanceEditorSheet.tsx': 2,
   'src/modules/board/components/BoardConfigFieldEditor.tsx': 4,
   'src/modules/board/components/BoardPill.tsx': 1,
@@ -63,7 +61,7 @@ const directControlForegroundUses: Record<string, number> = {
 }
 
 const controlForegroundPattern =
-  /^(?:(?:theme\.)?control\.(?:text|textMuted|icon)|CONTROL_INK\.\w+)$/
+  /^(?:(?:theme\.|t\.)?control\.(?:text|textMuted|icon)|CONTROL_INK\.\w+)$/
 
 const rawColorPattern =
   /^(?:#[\da-f]{3,4}|#[\da-f]{6}|#[\da-f]{8}|(?:rgb|rgba|hsl|hsla)\([^)]*\))$/i

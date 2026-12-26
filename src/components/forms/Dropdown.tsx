@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { View } from 'react-native'
-import { Animated, Dimensions, Modal, Pressable, StyleSheet } from 'react-native'
+import { Animated, Dimensions, Modal, StyleSheet } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
+import { Touchable } from '@/components/base/Touchable'
 import { SurfaceProvider } from '@/components/controls/surface'
 import {
   getModalCoordinateOffset,
@@ -170,7 +171,12 @@ export function Dropdown({
       presentationStyle="overFullScreen"
       onRequestClose={handleClose}
     >
-      <Pressable style={styles.backdrop} onPress={handleClose} />
+      <Touchable
+        accessibilityRole="none"
+        feedback="none"
+        style={styles.backdrop}
+        onPress={handleClose}
+      />
       {layout ? (
         <Animated.View
           style={[styles.panel, dropdownPosition, { opacity, transform: [{ translateY }] }]}

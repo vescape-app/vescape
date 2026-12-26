@@ -1,4 +1,4 @@
-import { useLayoutEffect } from 'react'
+import { createContext, useContext, useLayoutEffect } from 'react'
 import {
   StyleSheet,
   View,
@@ -28,10 +28,13 @@ function PageHeaderBackground() {
   )
 }
 
+export const PageFooterClearance = createContext<number | undefined>(undefined)
+
 export function usePageScroll(contentContainerStyle: StyleProp<ViewStyle>) {
   const navigation = useNavigation()
   const headerHeight = useHeaderHeight()
   const { bottom: bottomInset } = useSafeAreaInsets()
+  const footerClearance = useContext(PageFooterClearance)
   const content = StyleSheet.flatten(contentContainerStyle) ?? {}
 
   useLayoutEffect(() => {
@@ -55,7 +58,13 @@ export function usePageScroll(contentContainerStyle: StyleProp<ViewStyle>) {
             Number(content.paddingTop ?? content.paddingVertical ?? content.padding ?? 0),
           paddingBottom:
             bottomInset +
-            Number(content.paddingBottom ?? content.paddingVertical ?? content.padding ?? 0) +
+            Number(
+              footerClearance ??
+                content.paddingBottom ??
+                content.paddingVertical ??
+                content.padding ??
+                0,
+            ) +
             16,
         },
       ],

@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native'
+import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native'
 import type { Icon } from 'phosphor-react-native'
 import Animated, {
   useAnimatedStyle,
@@ -9,6 +9,7 @@ import Animated, {
 } from 'react-native-reanimated'
 
 import { Text } from '@/components/base/Text'
+import { Touchable } from '@/components/base/Touchable'
 import { theme, type ThemeColor } from '@/constants/theme'
 import { useResolvedColor, useResolvedNeutralColors } from '@/hooks/useTheme'
 
@@ -132,14 +133,15 @@ function UnderlineTabItem<T extends string>({
   const TabIcon = tab.icon
 
   return (
-    <Pressable
+    <Touchable
       testID={tab.testID}
       accessibilityRole="tab"
       accessibilityLabel={tab.label}
-      accessibilityState={{ selected }}
+      selected={selected}
+      feedback={selected ? 'none' : 'opacity'}
       onPress={onPress}
       onLayout={(event) => onLayout(event.nativeEvent.layout.x, event.nativeEvent.layout.width)}
-      style={({ pressed }) => [styles.tab, pressed && !selected && styles.pressed]}
+      style={styles.tab}
     >
       {TabIcon ? (
         <TabIcon size={16} color={selected ? accent : theme.neutral.textMuted} weight="duotone" />
@@ -149,7 +151,7 @@ function UnderlineTabItem<T extends string>({
         {tab.label}
       </Text>
       {tab.badge}
-    </Pressable>
+    </Touchable>
   )
 }
 
@@ -184,7 +186,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
   },
-  pressed: { opacity: 0.6 },
   dot: {
     width: 6,
     height: 6,

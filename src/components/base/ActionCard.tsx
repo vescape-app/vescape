@@ -2,10 +2,10 @@ import { StyleSheet, View } from 'react-native'
 import { XIcon, type Icon } from 'phosphor-react-native'
 
 import { Button } from '@/components/base/Button'
+import { Card } from '@/components/base/Card'
 import { IconButton } from '@/components/base/IconButton'
 import { InlineError } from '@/components/base/InlineError'
 import { Text } from '@/components/base/Text'
-import { useResolvedSecondaryWidgetSurface } from '@/components/widgets/widgetSurface'
 import { theme, type ThemeColor } from '@/constants/theme'
 import { useResolvedColor } from '@/hooks/useTheme'
 
@@ -43,11 +43,14 @@ export function ActionCard({
   dismissTestID,
   testID,
 }: ActionCardProps) {
-  const surface = useResolvedSecondaryWidgetSurface()
   const color = useResolvedColor(accent)
   const busy = action?.loading === true
   return (
-    <View testID={testID} style={[styles.card, surface, { borderColor: theme.alpha(color, 0.4) }]}>
+    <Card
+      testID={testID}
+      padding="lg"
+      style={[styles.card, { borderColor: theme.alpha(color, 0.4) }]}
+    >
       <View
         pointerEvents="none"
         style={[styles.wash, { backgroundColor: theme.alpha(color, 0.1) }]}
@@ -57,8 +60,10 @@ export function ActionCard({
           <CardIcon size={22} color={color} weight="duotone" />
         </View>
         <View style={styles.copy}>
-          <Text style={styles.title}>{title}</Text>
-          <Text style={styles.message}>{message}</Text>
+          <Text variant="heading">{title}</Text>
+          <Text variant="paragraph" tone="secondary">
+            {message}
+          </Text>
         </View>
         {onDismiss ? (
           <IconButton
@@ -86,9 +91,11 @@ export function ActionCard({
       {error ? (
         <InlineError message={error} align="center" />
       ) : note ? (
-        <Text style={styles.note}>{note}</Text>
+        <Text variant="hint" tone="muted" style={styles.note}>
+          {note}
+        </Text>
       ) : null}
-    </View>
+    </Card>
   )
 }
 
@@ -97,10 +104,7 @@ const BADGE = 44
 const styles = StyleSheet.create({
   card: {
     gap: 14,
-    paddingTop: 16,
-    paddingBottom: 16,
-    paddingHorizontal: 16,
-    overflow: 'hidden',
+    borderRadius: 18,
   },
   wash: {
     ...StyleSheet.absoluteFill,
@@ -124,23 +128,11 @@ const styles = StyleSheet.create({
     gap: 4,
     paddingTop: 2,
   },
-  title: {
-    color: theme.neutral.textPrimary,
-    fontSize: 16,
-    fontWeight: '700',
-  },
-  message: {
-    color: theme.neutral.textSecondary,
-    fontSize: 13,
-    lineHeight: 19,
-  },
   dismiss: {
     marginTop: -8,
     marginRight: -10,
   },
   note: {
-    color: theme.neutral.textMuted,
-    fontSize: 12,
     textAlign: 'center',
   },
 })

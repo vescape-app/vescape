@@ -12,11 +12,14 @@ export interface SettingsSectionTitleProps {
 
 export function SettingsSectionTitle({ children, icon: IconComp }: SettingsSectionTitleProps) {
   const neutral = useResolvedNeutralColors()
-  if (!IconComp) return <Text style={styles.title}>{children}</Text>
   return (
     <View style={styles.row}>
-      <IconComp size={14} color={neutral.textMuted} weight="duotone" />
-      <Text style={styles.rowTitle}>{children}</Text>
+      {IconComp ? (
+        <IconComp size={theme.iconSize.sm} color={neutral.textMuted} weight="duotone" />
+      ) : null}
+      <Text variant="section" style={styles.title}>
+        {children}
+      </Text>
     </View>
   )
 }
@@ -30,21 +33,5 @@ const styles = StyleSheet.create({
     marginBottom: 4,
     marginLeft: 4,
   },
-  rowTitle: {
-    color: theme.neutral.textMuted,
-    fontSize: 13,
-    fontWeight: '700',
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
-  },
-  title: {
-    color: theme.neutral.textMuted,
-    fontSize: 13,
-    fontWeight: '700',
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
-    marginTop: 8,
-    marginBottom: 4,
-    marginLeft: 4,
-  },
+  title: { flexShrink: 1 },
 })

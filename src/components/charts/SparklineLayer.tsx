@@ -8,16 +8,10 @@ export interface SparklinePoint {
   value: number
 }
 
-export interface SparklineRange {
-  min: number
-  max: number
-}
-
 export interface SparklinePathOptions {
   points: SparklinePoint[]
   width: number
   height: number
-  range?: SparklineRange
   minSpan?: number
   windowMs?: number
 }
@@ -40,11 +34,10 @@ function singlePointPaths(
   point: SparklinePoint,
   width: number,
   height: number,
-  range: SparklinePathOptions['range'],
   minSpan: number,
 ): SparklinePaths {
-  let yMin = range?.min ?? point.value - minSpan / 2
-  let yMax = range?.max ?? point.value + minSpan / 2
+  let yMin = point.value - minSpan / 2
+  let yMax = point.value + minSpan / 2
   if (yMax <= yMin) {
     yMin = point.value - 1
     yMax = point.value + 1
@@ -62,10 +55,8 @@ function singlePointPaths(
 
 function resolveValueRange(
   points: SparklinePoint[],
-  range: SparklinePathOptions['range'],
   minSpan: number,
 ): { yMin: number; yMax: number } {
-  if (range) return { yMin: range.min, yMax: range.max }
   let yMin = Number.POSITIVE_INFINITY
   let yMax = Number.NEGATIVE_INFINITY
   for (const p of points) {
@@ -85,7 +76,6 @@ export function buildSparklinePaths({
   points,
   width,
   height,
-  range,
   minSpan = 0,
   windowMs,
 }: SparklinePathOptions): SparklinePaths {
@@ -97,13 +87,13 @@ export function buildSparklinePaths({
     minPos: null,
   }
   if (width < 1) return empty
-  if (points.length === 1) return singlePointPaths(points[0], width, height, range, minSpan)
+  if (points.length === 1) return singlePointPaths(points[0], width, height, minSpan)
   if (points.length < 2) return { ...empty, baselinePath: makeBaseline(0, width, height / 2) }
 
   const xMax = points[points.length - 1].ts
   const xMin = windowMs ? xMax - windowMs : points[0].ts
   const xSpan = xMax - xMin
-  const { yMin, yMax } = resolveValueRange(points, range, minSpan)
+  const { yMin, yMax } = resolveValueRange(points, minSpan)
   const ySpan = yMax - yMin
   if (xSpan <= 0 || ySpan <= 0) {
     return { ...empty, baselinePath: makeBaseline(0, width, height / 2) }

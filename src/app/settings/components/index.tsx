@@ -1,10 +1,9 @@
 import { Fragment, useMemo, useState } from 'react'
 import { StyleSheet } from 'react-native'
-import { SafeAreaView } from 'react-native-safe-area-context'
 import { router, type Href } from 'expo-router'
 import { CubeIcon, CursorClickIcon, SwatchesIcon } from 'phosphor-react-native'
 
-import { PageScrollView } from '@/components/base/PageScrollView'
+import { Page } from '@/components/base/Page'
 import { Text } from '@/components/base/Text'
 import { SearchInput } from '@/components/forms/SearchInput'
 import { IconHero } from '@/components/settings/IconHero'
@@ -37,79 +36,75 @@ export default function ComponentsIndex() {
   const results = useMemo(() => (searching ? searchShowcase(query) : []), [query, searching])
 
   return (
-    <SafeAreaView style={styles.container} edges={[]}>
-      <PageScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        <IconHero
-          icons={COMPONENTS_ICONS}
-          description="Browse and preview all UI components with live controls."
-        />
-        <SearchInput
-          value={query}
-          onChangeText={setQuery}
-          placeholder="Search components"
-          accessibilityLabel="Search components"
-          testID="components-search"
-          style={styles.search}
-        />
-        {searching ? (
-          results.length > 0 ? (
+    <Page padding="lg" gap="sm" keyboardShouldPersistTaps="handled">
+      <IconHero
+        icons={COMPONENTS_ICONS}
+        description="Browse and preview all UI components with live controls."
+      />
+      <SearchInput
+        value={query}
+        onChangeText={setQuery}
+        placeholder="Search components"
+        accessibilityLabel="Search components"
+        testID="components-search"
+        style={styles.search}
+      />
+      {searching ? (
+        results.length > 0 ? (
+          <SettingsCard>
+            {results.map((hit) => {
+              const visual = sectionVisual(hit.section.id)
+              return (
+                <SettingsRow
+                  key={hit.id}
+                  icon={visual.icon}
+                  iconColor={visual.color}
+                  label={hit.label}
+                  hint={hit.hint}
+                  onPress={() =>
+                    router.push(
+                      hit.focus
+                        ? ({
+                            pathname: hit.route,
+                            params: { focus: hit.focus },
+                          } as Href)
+                        : (hit.route as Href),
+                    )
+                  }
+                />
+              )
+            })}
+          </SettingsCard>
+        ) : (
+          <Text style={styles.noResults}>{`No components match “${query.trim()}”.`}</Text>
+        )
+      ) : (
+        SHOWCASE_GROUPS.map((group) => (
+          <Fragment key={group.title}>
+            <SettingsSectionTitle>{group.title}</SettingsSectionTitle>
             <SettingsCard>
-              {results.map((hit) => {
-                const visual = sectionVisual(hit.section.id)
+              {group.sections.map((section) => {
+                const visual = sectionVisual(section.id)
                 return (
                   <SettingsRow
-                    key={hit.id}
+                    key={section.id}
                     icon={visual.icon}
                     iconColor={visual.color}
-                    label={hit.label}
-                    hint={hit.hint}
-                    onPress={() =>
-                      router.push(
-                        hit.focus
-                          ? ({
-                              pathname: hit.route,
-                              params: { focus: hit.focus },
-                            } as Href)
-                          : (hit.route as Href),
-                      )
-                    }
+                    label={section.label}
+                    hint={section.hint}
+                    onPress={() => router.push(section.route as Href)}
                   />
                 )
               })}
             </SettingsCard>
-          ) : (
-            <Text style={styles.noResults}>{`No components match “${query.trim()}”.`}</Text>
-          )
-        ) : (
-          SHOWCASE_GROUPS.map((group) => (
-            <Fragment key={group.title}>
-              <SettingsSectionTitle>{group.title}</SettingsSectionTitle>
-              <SettingsCard>
-                {group.sections.map((section) => {
-                  const visual = sectionVisual(section.id)
-                  return (
-                    <SettingsRow
-                      key={section.id}
-                      icon={visual.icon}
-                      iconColor={visual.color}
-                      label={section.label}
-                      hint={section.hint}
-                      onPress={() => router.push(section.route as Href)}
-                    />
-                  )
-                })}
-              </SettingsCard>
-            </Fragment>
-          ))
-        )}
-      </PageScrollView>
-    </SafeAreaView>
+          </Fragment>
+        ))
+      )}
+    </Page>
   )
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: theme.neutral.bg },
-  content: { padding: 16, gap: 8 },
   search: {
     alignSelf: 'center',
     width: '70%',

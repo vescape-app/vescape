@@ -1,4 +1,4 @@
-import { PageScrollView } from '@/components/base/PageScrollView'
+import { Page } from '@/components/base/Page'
 import { Text } from '@/components/base/Text'
 import { useState } from 'react'
 import { FadersIcon, WavesIcon } from 'phosphor-react-native'
@@ -6,8 +6,6 @@ import { TuneProfileSelectCard } from '@/modules/tune/components/TuneProfileSele
 import { tuneProfileColorTheme } from '@/modules/tune/components/TuneProfileMetadataModal'
 import { PillSelector, PillSelectorItem } from '@/components/controls/PillSelector'
 import { ChipRow } from '@/components/dev/ShowcaseControls'
-import { StyleSheet } from 'react-native'
-import { SafeAreaView } from 'react-native-safe-area-context'
 
 import { IconHero } from '@/components/settings/IconHero'
 import { theme } from '@/constants/theme'
@@ -32,92 +30,85 @@ export default function TunePage() {
   const [color, setColor] = useState('purple')
   const [tabCount, setTabCount] = useState('2')
   return (
-    <SafeAreaView style={styles.container} edges={[]}>
-      <PageScrollView contentContainerStyle={styles.content}>
-        <IconHero
-          icons={SHOWCASE_ICONS.tune}
-          description="TuneDial, BasicSliderCell, Tune Preview, Movement Board Test, TuneSyncBar, TuneGroupGrid."
-        />
-        <ChipRow
-          label="Tune color"
-          options={['purple', 'green', 'orange', 'cyan']}
-          selected={color}
-          onSelect={setColor}
-        />
-        <ChipRow
-          label="Profile count"
-          options={['2', '4', '8']}
-          selected={tabCount}
-          onSelect={setTabCount}
-        />
-        <Text style={{ color: theme.neutral.textMuted, fontSize: 12 }}>
-          Preview · illustrative stats
-        </Text>
-        <TuneProfileSelectCard
-          title
-          activeProfile={{
-            name: selected,
-            icon: selected === 'Flow' ? 'waves' : undefined,
-            color: selected === 'Flow' ? 'green' : color,
-          }}
-          onEdit={() => {}}
-          stats={
-            selected === 'Flow'
-              ? { aggression: 2, turning: 4, atr: 3 }
-              : { aggression: 4, turning: 3, atr: 2 }
-          }
+    <Page>
+      <IconHero
+        icons={SHOWCASE_ICONS.tune}
+        description="TuneDial, BasicSliderCell, Tune Preview, Movement Board Test, TuneSyncBar, TuneGroupGrid."
+      />
+      <ChipRow
+        label="Tune color"
+        options={['purple', 'green', 'orange', 'cyan']}
+        selected={color}
+        onSelect={setColor}
+      />
+      <ChipRow
+        label="Profile count"
+        options={['2', '4', '8']}
+        selected={tabCount}
+        onSelect={setTabCount}
+      />
+      <Text style={{ color: theme.neutral.textMuted, fontSize: 12 }}>
+        Preview · illustrative stats
+      </Text>
+      <TuneProfileSelectCard
+        title
+        activeProfile={{
+          name: selected,
+          icon: selected === 'Flow' ? 'waves' : undefined,
+          color: selected === 'Flow' ? 'green' : color,
+        }}
+        onEdit={() => {}}
+        stats={
+          selected === 'Flow'
+            ? { aggression: 2, turning: 4, atr: 3 }
+            : { aggression: 4, turning: 3, atr: 2 }
+        }
+      >
+        <PillSelector
+          size="lg"
+          activeId={selected}
+          contained
+          fitContent
+          variant="lightTabs"
+          style={{ marginHorizontal: 0 }}
         >
-          <PillSelector
-            size="lg"
-            activeId={selected}
-            contained
-            fitContent
-            variant="lightTabs"
-            style={{ marginHorizontal: 0 }}
-          >
+          <PillSelectorItem
+            id="Main"
+            label="Main"
+            icon={FadersIcon}
+            color={tuneProfileColorTheme(color)}
+            onPress={() => setSelected('Main')}
+          />
+          <PillSelectorItem
+            id="Flow"
+            label="Flow"
+            icon={WavesIcon}
+            color={tuneProfileColorTheme('green')}
+            onPress={() => setSelected('Flow')}
+          />
+          {Array.from({ length: Number(tabCount) - 2 }, (_, index) => (
             <PillSelectorItem
-              id="Main"
-              label="Main"
+              key={index}
+              id={`Extra ${index + 1}`}
+              label={`Extra ${index + 1}`}
               icon={FadersIcon}
               color={tuneProfileColorTheme(color)}
-              onPress={() => setSelected('Main')}
+              onPress={() => setSelected(`Extra ${index + 1}`)}
             />
-            <PillSelectorItem
-              id="Flow"
-              label="Flow"
-              icon={WavesIcon}
-              color={tuneProfileColorTheme('green')}
-              onPress={() => setSelected('Flow')}
-            />
-            {Array.from({ length: Number(tabCount) - 2 }, (_, index) => (
-              <PillSelectorItem
-                key={index}
-                id={`Extra ${index + 1}`}
-                label={`Extra ${index + 1}`}
-                icon={FadersIcon}
-                color={tuneProfileColorTheme(color)}
-                onPress={() => setSelected(`Extra ${index + 1}`)}
-              />
-            ))}
-          </PillSelector>
-        </TuneProfileSelectCard>
-        <TuneProfileSelectCard title activeProfile={null} onEdit={() => {}} />
-        <ManualTuneEditorShowcase />
-        <TuneDialShowcase />
-        <CompactTuneDialShowcase />
-        <AlertPercentageTuneDialShowcase />
-        <GeigerAlertTuneDialShowcase />
-        <BasicSliderCellShowcase />
-        <TuneSyncBarShowcase />
-        <TuneProfileMetadataModalShowcase />
-        <TunePreviewShowcase />
-        <UnsupportedTunePreviewShowcase />
-      </PageScrollView>
-    </SafeAreaView>
+          ))}
+        </PillSelector>
+      </TuneProfileSelectCard>
+      <TuneProfileSelectCard title activeProfile={null} onEdit={() => {}} />
+      <ManualTuneEditorShowcase />
+      <TuneDialShowcase />
+      <CompactTuneDialShowcase />
+      <AlertPercentageTuneDialShowcase />
+      <GeigerAlertTuneDialShowcase />
+      <BasicSliderCellShowcase />
+      <TuneSyncBarShowcase />
+      <TuneProfileMetadataModalShowcase />
+      <TunePreviewShowcase />
+      <UnsupportedTunePreviewShowcase />
+    </Page>
   )
 }
-
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: theme.neutral.bg },
-  content: { padding: 12, gap: 12, paddingBottom: 40 },
-})
