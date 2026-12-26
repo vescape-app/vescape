@@ -19,6 +19,7 @@ internal final class RideTogetherObserver: NSObject {
   private var webSocket: RideTogetherSocket?
   private var serverUrl: String?
   private var reconnectAttempt = 0
+  private var penalizedBackoff = false
   private var openedAtMs: Int64?
   private var stopped = true
   private var signalNotices = RiderSignalNotices()
@@ -148,6 +149,7 @@ internal final class RideTogetherObserver: NSObject {
     stopped = false
     serverUrl = url
     reconnectAttempt = 0
+    penalizedBackoff = false
     onlineUnsub?()
     onlineUnsub = online.addListener { [weak self] in self?.onOnlineChanged() }
     networkUnsub?()
@@ -161,6 +163,7 @@ internal final class RideTogetherObserver: NSObject {
   func stop() {
     stopped = true
     openedAtMs = nil
+    penalizedBackoff = false
     cancelReconnect()
     onlineUnsub?()
     onlineUnsub = nil
@@ -220,6 +223,7 @@ internal final class RideTogetherObserver: NSObject {
     guard !stopped, !online.onlineBlocked, lastConnection != "blocked", !linkOpen else { return }
     if webSocket != nil && !restartPending { return }
     reconnectAttempt = 0
+    penalizedBackoff = false
     connect()
   }
 
@@ -249,6 +253,7 @@ internal final class RideTogetherObserver: NSObject {
     webSocket?.close()
     webSocket = nil
     reconnectAttempt = 0
+    penalizedBackoff = false
     stopHeartbeat()
     stopPing()
     publicRide.linkLost()
@@ -356,12 +361,16 @@ internal final class RideTogetherObserver: NSObject {
     onMain { [self] in
       let changed = publicRide.setAccount(accountId)
       let credential = deviceCredential()
-      guard !stopped, changed || credential?.token != socketCredential?.token || credential?.serverUrl != socketCredential?.serverUrl,
-            let ws = webSocket else { return }
-      webSocket = nil
-      ws.close()
+      guard !stopped, changed || credential?.token != socketCredential?.token || credential?.serverUrl != socketCredential?.serverUrl else { return }
       reconnectAttempt = 0
-      scheduleReconnect()
+      penalizedBackoff = false
+      if let ws = webSocket {
+        webSocket = nil
+        ws.close()
+        scheduleReconnect()
+      } else if !online.onlineBlocked && lastConnection != "blocked" {
+        connect()
+      }
     }
   }
 
@@ -466,12 +475,21 @@ internal final class RideTogetherObserver: NSObject {
     stopHeartbeat()
     publicRide.linkLost()
     emitConnection("disconnected")
-    if stable {
+    if penalize {
+      if !penalizedBackoff { reconnectAttempt = 0 }
+      penalizedBackoff = true
+    } else if stable {
       reconnectAttempt = 0
-    } else if penalize {
-      reconnectAttempt = max(reconnectAttempt, Self.penalizedMinAttempt)
+      penalizedBackoff = false
     }
-    let delays = publicRide.needsLink ? Self.sharingReconnectDelaysSeconds : Self.idleReconnectDelaysSeconds
+    let delays: [TimeInterval]
+    if penalizedBackoff {
+      delays = Self.penalizedReconnectDelaysSeconds
+    } else if publicRide.needsLink {
+      delays = Self.sharingReconnectDelaysSeconds
+    } else {
+      delays = Self.idleReconnectDelaysSeconds
+    }
     let base = delays[min(reconnectAttempt, delays.count - 1)]
     let clampedJitter = min(max(jitter(), 0), 1)
     let factor = 1.0 - Self.jitterFraction + 2.0 * Self.jitterFraction * clampedJitter
@@ -677,10 +695,10 @@ internal final class RideTogetherObserver: NSObject {
   private static let connectTimeoutSeconds: TimeInterval = 5
   private static let heartbeatIntervalSeconds: TimeInterval = 3
   private static let stableConnectionMs: Int64 = 15_000
-  private static let penalizedMinAttempt = 2
   private static let jitterFraction = 0.25
-  private static let sharingReconnectDelaysSeconds: [TimeInterval] = [0.5, 1, 2, 4, 8, 15, 30]
+  private static let sharingReconnectDelaysSeconds: [TimeInterval] = [0.5, 1, 2, 3]
   private static let idleReconnectDelaysSeconds: [TimeInterval] = [1, 2, 5, 10, 30, 60]
+  private static let penalizedReconnectDelaysSeconds: [TimeInterval] = [5, 10, 30, 60]
 }
 
 extension RideTogetherObserver: URLSessionWebSocketDelegate {
