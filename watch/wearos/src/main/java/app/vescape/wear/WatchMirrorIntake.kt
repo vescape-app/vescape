@@ -3,6 +3,8 @@ package app.vescape.wear
 import expo.modules.vescapecore.watch.RideTogetherFrameCodec
 import expo.modules.vescapecore.watch.RideNoticeFrameCodec
 import expo.modules.vescapecore.watch.RideNoticeFrameItem
+import expo.modules.vescapecore.watch.WatchDirectionPoint
+import expo.modules.vescapecore.watch.WatchDirectionPointCodec
 import expo.modules.vescapecore.watch.WatchRouteStatus
 import expo.modules.vescapecore.watch.WatchRouteStatusCodec
 import androidx.annotation.MainThread
@@ -18,6 +20,8 @@ internal class WatchMirrorIntake(
     var route: WatchRoute? = null
         private set
     var routeStatus: WatchRouteStatus? = null
+        private set
+    var directionPoint: WatchDirectionPoint? = null
         private set
     var settings = WatchSettings()
         private set
@@ -59,6 +63,7 @@ internal class WatchMirrorIntake(
     }
 
     fun acceptRoute(bytes: ByteArray?) { route = bytes?.let(WatchRouteDecoder::decode) }
+    fun acceptDirectionPoint(bytes: ByteArray?) { directionPoint = bytes?.let(WatchDirectionPointCodec::decode) }
     fun acceptSettings(payload: Map<String, Any?>?) { settings = WatchSettings.decode(payload.orEmpty()) }
     fun acceptWeather(payload: Map<String, Any?>?) { weather = decodeWatchWeather(payload) }
     fun acceptBoard(payload: Map<String, Any?>?) { board = decodeBoardLightsPayload(payload) }
@@ -80,8 +85,10 @@ internal class WatchMirrorIntake(
         weather: Map<String, Any?>?,
         board: Map<String, Any?>?,
         rideNotices: ByteArray?,
+        directionPoint: ByteArray? = null,
     ): Boolean {
         acceptRoute(route)
+        acceptDirectionPoint(directionPoint)
         acceptSettings(settings)
         acceptWeather(weather)
         acceptBoard(board)
@@ -110,6 +117,7 @@ internal object MirrorIntakeState {
         TelemetryState.mirrorState.value = intake.mirror
         RouteState.accept(intake.route)
         RouteState.status.value = intake.routeStatus
+        RouteState.directionPoint.value = intake.directionPoint
         SettingsState.accept(intake.settings)
         WeatherState.accept(intake.weather)
         BoardState.accept(intake.board)

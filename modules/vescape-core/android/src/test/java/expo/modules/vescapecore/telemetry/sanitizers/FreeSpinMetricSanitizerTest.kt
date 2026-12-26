@@ -81,11 +81,40 @@ class FreeSpinMetricSanitizerTest {
   }
 
   @Test
-  fun spinTimesOutAfterFifteenSecondsWhileTheMotorWorks() {
-    val result = sanitize(spinUp + (1..17).map { sample(500L + it * 1_000L, 40.0, 10.0) })
+  fun spinTimesOutAfterTenSecondsWhileTheMotorWorks() {
+    val result = sanitize(spinUp + (1..12).map { sample(500L + it * 1_000L, 40.0, 6.0) })
 
-    assertTrue(result.freeSpin().subList(1, 16).all { it })
+    assertTrue(result.freeSpin().subList(1, 11).all { it })
     assertEquals(listOf(false, false), result.freeSpin().takeLast(2))
+  }
+
+  @Test
+  fun steadyRidingAfterASpinReleasesTheLatchWellUnderTimeout() {
+    val atTwoHz = sanitize(spinUp + (1..6).map { sample(500L + it * 500L, 40.0, 10.0) })
+    assertEquals(listOf(false, true, true, true, false, false, false, false), atTwoHz.freeSpin())
+
+    val atTenHz = sanitize(spinUp + (1..25).map { sample(500L + it * 100L, 40.0, 10.0) })
+    val firstReleasedAtMs = atTenHz.samples.indices.first { it >= 2 && !atTenHz.samples[it].excludedFromMaxSpeed }
+    assertTrue(500L + (firstReleasedAtMs - 1) * 100L <= 2_000L)
+
+    val coastThenSteady = sanitize(
+      spinUp +
+        (1..6).map { sample(500L + it * 500L, 40.0, 2.0) } +
+        (7..10).map { sample(500L + it * 500L, 40.0, 12.0) },
+    )
+    assertTrue(coastThenSteady.freeSpin().subList(1, 8).all { it })
+    assertEquals(listOf(false, false), coastThenSteady.freeSpin().takeLast(2))
+  }
+
+  @Test
+  fun shortSampleWobbleAt100MsIsNotASpin() {
+    val wobble = (0..20).map { i ->
+      sample(i * 100L, if (i % 2 == 0) 20.0 else 21.0, 5.0)
+    }
+
+    val result = sanitize(wobble)
+
+    assertTrue(result.freeSpin().none { it })
   }
 
   @Test
@@ -104,6 +133,41 @@ class FreeSpinMetricSanitizerTest {
     )
 
     assertEquals(listOf(true, true), second.freeSpin())
+  }
+
+  @Test
+  fun aSpinWindowCrossingAFlushBoundaryIsStillDetected() {
+    val first = sanitize(listOf(sample(0, 20.0, 10.0), sample(100, 20.0, 10.0), sample(200, 20.0, 10.0)))
+    val second = sanitizeTelemetrySamples(
+      listOf(sample(300, 40.0, 5.0), sample(400, 40.0, 1.0)),
+      freeSpinCarry = first.freeSpinCarry,
+    )
+
+    assertEquals(listOf(false, false, false), first.freeSpin())
+    assertEquals(listOf(true, true), second.freeSpin())
+  }
+
+  @Test
+  fun fullRateAndTwoHzSubsetAgreeOnSharedSamples() {
+    val fullRate = (0..90).map { i ->
+      val atMs = i * 100L
+      when {
+        atMs <= 2_000L -> sample(atMs, if (i % 2 == 0) 20.0 else 21.0, 5.0)
+        atMs <= 2_500L -> sample(atMs, 20.0 + (atMs - 2_000L) / 500.0 * 20.0, 5.0)
+        atMs <= 4_000L -> sample(atMs, 40.0, 1.0)
+        else -> sample(atMs, 40.0, 12.0)
+      }
+    }
+    val twoHz = fullRate.filter { it.capturedAtMs % 500L == 0L }
+
+    val fullResult = sanitize(fullRate)
+    val twoHzResult = sanitize(twoHz)
+
+    val fullShared = fullRate.indices
+      .filter { fullRate[it].capturedAtMs % 500L == 0L }
+      .map { fullResult.samples[it].excludedFromMaxSpeed }
+    assertTrue(twoHzResult.freeSpin().any { it })
+    assertEquals(twoHzResult.freeSpin(), fullShared)
   }
 
   @Test

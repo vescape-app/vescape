@@ -3,6 +3,7 @@ package expo.modules.vescapecore.navigation
 import android.content.Context
 import expo.modules.vescapecore.api.VescapeApi
 import expo.modules.vescapecore.appstatus.AppStatusCoordinator
+import expo.modules.vescapecore.geo.GeoMath
 import expo.modules.vescapecore.recording.RecordingStorageFailure
 import expo.modules.vescapecore.telemetry.AppDataRepository
 import expo.modules.vescapecore.watch.WatchRouteMirror
@@ -121,6 +122,8 @@ class NavigationController(
   private val lock = Any()
 
   private var state: Navigation? = null
+  private var target: Pair<Double, Double>? = null
+  private var nearTargetState = false
   private var revision = 0L
 
   private var profile: NavigationProfile = NavigationProfile.DEFAULT
@@ -128,6 +131,10 @@ class NavigationController(
   private var profileChosen = false
 
   val current: Navigation? get() = synchronized(lock) { state }
+
+  val currentTarget: Pair<Double, Double>? get() = synchronized(lock) { target }
+
+  val nearTarget: Boolean get() = synchronized(lock) { nearTargetState }
 
   private var computingRequest: Int? = null
 
@@ -144,6 +151,11 @@ class NavigationController(
    * @parity /modules/vescape-core/ios/navigation/NavigationController.swift `onPathChange`
    */
   var onPathChange: ((List<Pair<Double, Double>>?) -> Unit)? = null
+
+  /**
+   * @parity /modules/vescape-core/ios/navigation/NavigationController.swift `onTargetChange`
+   */
+  var onTargetChange: ((Pair<Double, Double>?, Boolean) -> Unit)? = null
 
   private var progress: RouteProgress? = null
   private data class Fix(val latitude: Double, val longitude: Double, val speedMps: Double?)
@@ -179,17 +191,55 @@ class NavigationController(
     }
   }
 
+  private fun isValidCoordinate(latitude: Double, longitude: Double): Boolean =
+    latitude.isFinite() && longitude.isFinite() && latitude in -90.0..90.0 && longitude in -180.0..180.0
+
+  private fun updateProximityLocked(): Boolean {
+    val activeTarget = target
+    val next = if (activeTarget == null) {
+      false
+    } else {
+      val fix = latestFix
+      if (fix == null ||
+        !isValidCoordinate(fix.latitude, fix.longitude) ||
+        !isValidCoordinate(activeTarget.first, activeTarget.second)
+      ) {
+        nearTargetState
+      } else {
+        val distanceMeters = GeoMath.distanceMeters(
+          fix.latitude, fix.longitude, activeTarget.first, activeTarget.second,
+        )
+        if (nearTargetState) distanceMeters <= NEAR_TARGET_EXIT_METERS
+        else distanceMeters <= NEAR_TARGET_ENTER_METERS
+      }
+    }
+    if (next == nearTargetState) return false
+    nearTargetState = next
+    if (nearTargetState && automaticRequest != null) {
+      automaticRequest = null
+      claimRequestLocked()
+    }
+    return true
+  }
+
   fun onFix(latitude: Double, longitude: Double, speedMps: Double?) {
+    if (!isValidCoordinate(latitude, longitude)) return
     val work = synchronized(lock) {
       latestFix = Fix(latitude, longitude, speedMps)
+      if (updateProximityLocked()) {
+        onChange?.invoke(state)
+        onTargetChange?.invoke(target, nearTargetState)
+        onWatchChange?.invoke()
+      }
       val next = progressAtLatestFix()
       if (progress != next) {
         progress = next
         onProgressChange?.invoke(next)
       }
       val navigation = state
-      if (next == null || navigation == null || computingRequest != null || automaticRequest != null ||
-        next.deviationMeters <= rerouteDistanceMeters || nowMillis() < nextAutomaticAtMs) return
+      if (nearTargetState || next == null || navigation == null || computingRequest != null ||
+        automaticRequest != null || next.deviationMeters <= rerouteDistanceMeters ||
+        nowMillis() < nextAutomaticAtMs) return
       val request = claimRequestLocked()
       automaticRequest = request
       beginComputingLocked(request)
@@ -205,10 +255,12 @@ class NavigationController(
         publish(request, replacement, keepUsablePath = true, automatic = true)
       } finally {
         synchronized(lock) {
-          if (automaticRequest == request) automaticRequest = null
-          nextAutomaticAtMs = nowMillis() + automaticBackoffMs
-          automaticBackoffMs = if (found) AUTOMATIC_MIN_BACKOFF_MS
-          else minOf(automaticBackoffMs * 2, AUTOMATIC_MAX_BACKOFF_MS)
+          if (automaticRequest == request) {
+            automaticRequest = null
+            nextAutomaticAtMs = nowMillis() + automaticBackoffMs
+            automaticBackoffMs = if (found) AUTOMATIC_MIN_BACKOFF_MS
+            else minOf(automaticBackoffMs * 2, AUTOMATIC_MAX_BACKOFF_MS)
+          }
         }
         endComputing(request)
       }
@@ -224,7 +276,6 @@ class NavigationController(
       store.loadProfile()?.let { stored ->
         synchronized(lock) { if (!profileChosen) profile = stored }
       }
-      val stored = store.load() ?: return@launch
       val directionPoint = try {
         store.directionPoint()
       } catch (error: CancellationException) {
@@ -233,6 +284,20 @@ class NavigationController(
         RecordingStorageFailure.reportRead("direction_point_read", error)
         return@launch
       }
+      synchronized(lock) {
+        if (request != generation) return@launch
+        val previousTarget = target
+        val previousNear = nearTargetState
+        target = directionPoint
+        nearTargetState = false
+        updateProximityLocked()
+        if (previousTarget != target || previousNear != nearTargetState) {
+          onTargetChange?.invoke(target, nearTargetState)
+          if (previousNear != nearTargetState) onChange?.invoke(state)
+          onWatchChange?.invoke()
+        }
+      }
+      val stored = store.load() ?: return@launch
       val usable = stored.takeIf {
         directionPoint != null &&
           it.targetLatitude == directionPoint.first &&
@@ -249,7 +314,20 @@ class NavigationController(
     fromLatitude: Double?,
     fromLongitude: Double?,
   ) {
-    val request = claimRequest()
+    val request = synchronized(lock) {
+      val claimed = claimRequestLocked()
+      automaticRequest = null
+      nextAutomaticAtMs = 0L
+      automaticBackoffMs = AUTOMATIC_MIN_BACKOFF_MS
+      val previousNear = nearTargetState
+      target = toLatitude to toLongitude
+      nearTargetState = false
+      updateProximityLocked()
+      onTargetChange?.invoke(target, nearTargetState)
+      if (previousNear != nearTargetState) onChange?.invoke(state)
+      onWatchChange?.invoke()
+      claimed
+    }
     publish(request, null)
 
     if (fromLatitude == null || fromLongitude == null) {
@@ -288,8 +366,20 @@ class NavigationController(
     fromLatitude: Double?,
     fromLongitude: Double?,
   ) {
-    val request = claimRequest()
-    val requested = currentProfile
+    val (request, requested) = synchronized(lock) {
+      val claimed = claimRequestLocked()
+      val nextTarget = toLatitude to toLongitude
+      if (target != nextTarget) {
+        val previousNear = nearTargetState
+        target = nextTarget
+        nearTargetState = false
+        updateProximityLocked()
+        onTargetChange?.invoke(target, nearTargetState)
+        if (previousNear != nearTargetState) onChange?.invoke(state)
+        onWatchChange?.invoke()
+      }
+      claimed to profile
+    }
 
     if (fromLatitude == null || fromLongitude == null) {
       publish(request, failed(toLatitude, toLongitude, requested, NavigationStatus.FETCH_FAILED), keepUsablePath = true)
@@ -371,7 +461,25 @@ class NavigationController(
     points = emptyList(),
   )
 
-  fun clear() = publish(claimRequest(), null)
+  fun clear() {
+    val request = synchronized(lock) {
+      val claimed = claimRequestLocked()
+      val hadTarget = target != null
+      val wasNear = nearTargetState
+      target = null
+      nearTargetState = false
+      automaticRequest = null
+      nextAutomaticAtMs = 0L
+      automaticBackoffMs = AUTOMATIC_MIN_BACKOFF_MS
+      if (hadTarget || wasNear) {
+        onTargetChange?.invoke(null, false)
+        if (wasNear && state == null) onChange?.invoke(null)
+        onWatchChange?.invoke()
+      }
+      claimed
+    }
+    publish(request, null)
+  }
 
   private fun claimRequest(): Int = synchronized(lock) { claimRequestLocked() }
 
@@ -423,6 +531,14 @@ class NavigationController(
   private val writes = Mutex()
 
   companion object {
+    /**
+     * @parity /modules/vescape-core/ios/navigation/NavigationController.swift `nearTargetEnterMeters`
+     */
+    const val NEAR_TARGET_ENTER_METERS = 100.0
+    /**
+     * @parity /modules/vescape-core/ios/navigation/NavigationController.swift `nearTargetExitMeters`
+     */
+    const val NEAR_TARGET_EXIT_METERS = 125.0
     private const val AUTOMATIC_MIN_BACKOFF_MS = 30_000L
     private const val AUTOMATIC_MAX_BACKOFF_MS = 300_000L
 

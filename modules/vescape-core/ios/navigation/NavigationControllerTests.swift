@@ -821,6 +821,137 @@ final class NavigationControllerTests: XCTestCase {
     XCTAssertNil(mirror.origin)
   }
 
+  func testNearTargetHidesRouteAt100mSuppressesReroutesWithHysteresisAndResumesOnClearExit() {
+    var now = 0.0
+    let routes = FixedRoutes(.path(
+      points: [(riderLatitude, riderLongitude), (targetLatitude, targetLongitude)],
+      distanceMeters: 1_000,
+      durationSeconds: 600
+    ))
+    let old = Navigation(
+      targetLatitude: targetLatitude, targetLongitude: targetLongitude, profile: .walking,
+      computedAtMs: 1, status: .ready, distanceMeters: 1_000, durationSeconds: 600,
+      points: [(riderLatitude, riderLongitude), (riderLatitude, targetLongitude)]
+    )
+    let controller = NavigationController(
+      api: routes,
+      store: FakeStore(stored: old, directionPoint: (targetLatitude, targetLongitude)),
+      loadRerouteDistanceMeters: { 1.0 },
+      nowMillis: { now }
+    )
+    controller.restore()
+    settle()
+
+    controller.onFix(latitude: offsetNorthLat(targetLatitude, meters: 105), longitude: targetLongitude, speedMps: 0)
+    XCTAssertFalse(controller.nearTarget)
+    settle()
+    XCTAssertEqual(routes.calls, 1)
+
+    now = 60_000
+    controller.onFix(latitude: offsetNorthLat(targetLatitude, meters: 100), longitude: targetLongitude, speedMps: 0)
+    XCTAssertTrue(controller.nearTarget)
+    for _ in 0..<5 {
+      now += 60_000
+      controller.onFix(latitude: offsetNorthLat(targetLatitude, meters: 80), longitude: targetLongitude, speedMps: 0)
+    }
+    settle()
+    XCTAssertEqual(routes.calls, 1)
+
+    now += 60_000
+    controller.onFix(latitude: offsetNorthLat(targetLatitude, meters: 115), longitude: targetLongitude, speedMps: 0)
+    XCTAssertTrue(controller.nearTarget)
+    settle()
+    XCTAssertEqual(routes.calls, 1)
+
+    now += 60_000
+    controller.onFix(latitude: offsetNorthLat(targetLatitude, meters: 130), longitude: targetLongitude, speedMps: 0)
+    XCTAssertFalse(controller.nearTarget)
+    settle()
+    XCTAssertEqual(routes.calls, 2)
+  }
+
+  func testEntering100mCancelsInFlightAutomaticRerouteAndKeepsManualResponsesQuiet() {
+    let routes = GatedRoutes()
+    let old = Navigation(
+      targetLatitude: targetLatitude, targetLongitude: targetLongitude, profile: .walking,
+      computedAtMs: 1, status: .ready, distanceMeters: 1_000, durationSeconds: 600,
+      points: [(riderLatitude, riderLongitude), (targetLatitude, targetLongitude)]
+    )
+    let controller = NavigationController(
+      api: routes,
+      store: FakeStore(stored: old, directionPoint: (targetLatitude, targetLongitude)),
+      loadRerouteDistanceMeters: { 1.0 },
+      nowMillis: { 0 }
+    )
+    controller.restore()
+    settle()
+    let initialRevision = controller.current?.revision
+
+    controller.onFix(latitude: riderLatitude + 0.01, longitude: riderLongitude, speedMps: 0)
+    wait(for: [routes.started], timeout: 2)
+    XCTAssertTrue(controller.computing)
+
+    controller.onFix(latitude: offsetNorthLat(targetLatitude, meters: 50), longitude: targetLongitude, speedMps: 0)
+    XCTAssertTrue(controller.nearTarget)
+    XCTAssertFalse(controller.computing)
+    routes.release(targetLatitude)
+    settle()
+    XCTAssertEqual(controller.current?.revision, initialRevision)
+    XCTAssertTrue(controller.nearTarget)
+
+    let manualRoutes = GatedRoutes()
+    let manual = NavigationController(api: manualRoutes, store: FakeStore())
+    manual.onFix(latitude: offsetNorthLat(targetLatitude, meters: 50), longitude: targetLongitude, speedMps: 0)
+    manual.setTarget(
+      toLatitude: targetLatitude, toLongitude: targetLongitude,
+      fromLatitude: riderLatitude, fromLongitude: riderLongitude
+    )
+    XCTAssertTrue(manual.nearTarget)
+    manualRoutes.release(targetLatitude)
+    settle()
+    XCTAssertEqual(manual.current?.status, .ready)
+    XCTAssertTrue(manual.nearTarget)
+  }
+
+  func testReplacingOrClearingTargetResetsProximityAndRestorePublishesColdStartTarget() {
+    let store = FakeStore(stored: nil, directionPoint: (targetLatitude, targetLongitude))
+    let controller = NavigationController(api: GatedRoutes(), store: store)
+    let targetPushes = PayloadLog()
+    let mirror = WatchRouteMirror()
+    mirror.attach(to: controller, push: { _ in }, pushDirectionPoint: { targetPushes.append($0) })
+    controller.onFix(latitude: offsetNorthLat(targetLatitude, meters: 40), longitude: targetLongitude, speedMps: 0)
+    controller.restore()
+    settle()
+
+    XCTAssertEqual(controller.currentTarget?.latitude, targetLatitude)
+    XCTAssertTrue(controller.nearTarget)
+    let restored = WatchDirectionPoint.decode(payload: targetPushes.values.last)
+    XCTAssertEqual(restored, WatchDirectionPoint(latitude: targetLatitude, longitude: targetLongitude, nearTarget: true))
+
+    let nextLat = offsetNorthLat(targetLatitude, meters: 150)
+    controller.setTarget(
+      toLatitude: nextLat, toLongitude: targetLongitude,
+      fromLatitude: riderLatitude, fromLongitude: riderLongitude
+    )
+    XCTAssertEqual(controller.currentTarget?.latitude, nextLat)
+    XCTAssertFalse(controller.nearTarget)
+    XCTAssertEqual(
+      WatchDirectionPoint.decode(payload: targetPushes.values.last),
+      WatchDirectionPoint(latitude: nextLat, longitude: targetLongitude, nearTarget: false)
+    )
+
+    controller.onFix(latitude: offsetNorthLat(nextLat, meters: 30), longitude: targetLongitude, speedMps: 0)
+    XCTAssertTrue(controller.nearTarget)
+    controller.clear()
+    XCTAssertNil(controller.currentTarget)
+    XCTAssertFalse(controller.nearTarget)
+    XCTAssertNil(WatchDirectionPoint.decode(payload: targetPushes.values.last))
+  }
+
+  private func offsetNorthLat(_ latitude: Double, meters: Double) -> Double {
+    latitude + meters / 111_195.0
+  }
+
   private final class PathLog: @unchecked Sendable {
     private let lock = NSLock()
     private var storage: [[(latitude: Double, longitude: Double)]?] = []

@@ -36,14 +36,22 @@ internal class FreeSpinMetricSanitizer(carry: FreeSpinCarry) : MetricSampleSanit
 internal data class FreeSpinCarry(val boards: Map<String?, FreeSpinState> = emptyMap())
 
 internal data class FreeSpinState(
-  val previous: BucketTelemetryPoint? = null,
+  val recent: List<BucketTelemetryPoint> = emptyList(),
   val latch: FreeSpinLatch? = null,
+) {
+  val previous: BucketTelemetryPoint? get() = recent.lastOrNull()
+}
+
+internal data class FreeSpinSteadySample(
+  val atMs: Long,
+  val currentA: Double,
 )
 
 internal data class FreeSpinLatch(
   val startedAtMs: Long,
   val speedBeforeCentiKmh: Int,
   val loadedStreak: Int = 0,
+  val steadySamples: List<FreeSpinSteadySample> = emptyList(),
 )
 
 private const val LOADED_EFFORT_A_PER_KMH_S = 6.5
@@ -53,26 +61,71 @@ private const val LOADED_EFFORT_RATIO = 0.7
 private const val LOADED_MIN_ACCEL_KMH_S = 2.0
 private const val LOADED_STREAK_TO_RELEASE = 3
 private const val RETURN_MARGIN_CENTI_KMH = 500
-private const val LATCH_TIMEOUT_MS = 15_000L
+private const val LATCH_TIMEOUT_MS = 10_000L
 private const val STUCK_CURRENT_A = 5.0
-private const val PAIR_MIN_GAP_MS = 5L
+private const val STEADY_WINDOW_MS = 1_000L
+private const val STEADY_MIN_CURRENT_A = 8.0
+private const val PAIR_MIN_GAP_MS = 300L
 private const val PAIR_MAX_GAP_MS = 1_500L
 
 internal fun FreeSpinState.advance(point: BucketTelemetryPoint): Pair<FreeSpinState, Boolean> {
-  val pair = previous?.let { SamplePair.of(it, point) }
+  val anchor = recent.lastOrNull { point.capturedAtMs - it.capturedAtMs >= PAIR_MIN_GAP_MS }
+  val pair = anchor?.let { SamplePair.of(it, point) }
+  val nextRecent = appendRecent(recent, point)
   latch?.let { latch ->
     val streak = if (pair?.loaded == true) latch.loadedStreak + 1 else 0
+    val steadySamples = nextSteadySamples(latch.steadySamples, pair, point)
+    val steadyRiding = isSteadyRiding(steadySamples)
     val returned = abs(point.speedCentiKmh) <= latch.speedBeforeCentiKmh + RETURN_MARGIN_CENTI_KMH
     val stuck = pair != null && abs(pair.currentA) < STUCK_CURRENT_A
     val timedOut = point.capturedAtMs - latch.startedAtMs > LATCH_TIMEOUT_MS && !stuck
-    if (!returned && streak < LOADED_STREAK_TO_RELEASE && !timedOut) {
-      return FreeSpinState(point, latch.copy(loadedStreak = streak)) to true
+    if (!returned && streak < LOADED_STREAK_TO_RELEASE && !steadyRiding && !timedOut) {
+      return FreeSpinState(nextRecent, latch.copy(loadedStreak = streak, steadySamples = steadySamples)) to true
     }
   }
-  if (pair?.spinUp == true) {
-    return FreeSpinState(point, FreeSpinLatch(point.capturedAtMs, abs(previous!!.speedCentiKmh))) to true
+  if (anchor != null && pair?.spinUp == true) {
+    return FreeSpinState(nextRecent, FreeSpinLatch(point.capturedAtMs, abs(anchor.speedCentiKmh))) to true
   }
-  return FreeSpinState(point) to false
+  return FreeSpinState(nextRecent) to false
+}
+
+private fun appendRecent(
+  recent: List<BucketTelemetryPoint>,
+  point: BucketTelemetryPoint,
+): List<BucketTelemetryPoint> {
+  val updated = recent + point
+  val cutoffMs = point.capturedAtMs - PAIR_MIN_GAP_MS
+  val newestAtOrBeforeCutoff = updated.indexOfLast { it.capturedAtMs <= cutoffMs }
+  val startIndex = if (newestAtOrBeforeCutoff > 0) newestAtOrBeforeCutoff else 0
+  return updated.drop(startIndex).filter { point.capturedAtMs - it.capturedAtMs in 0L..PAIR_MAX_GAP_MS }
+}
+
+private fun nextSteadySamples(
+  previous: List<FreeSpinSteadySample>,
+  pair: SamplePair?,
+  point: BucketTelemetryPoint,
+): List<FreeSpinSteadySample> {
+  if (pair == null || abs(pair.accelKmhS) >= LOADED_MIN_ACCEL_KMH_S) return emptyList()
+  val sample = FreeSpinSteadySample(point.capturedAtMs, abs(point.motorCurrentMa) / 1_000.0)
+  val base = if (previous.isNotEmpty() && point.capturedAtMs < previous.last().atMs) emptyList() else previous
+  val updated = base + sample
+  var startIndex = 0
+  while (updated.size - startIndex >= 2 && point.capturedAtMs - updated[startIndex + 1].atMs >= STEADY_WINDOW_MS) {
+    startIndex++
+  }
+  return if (startIndex == 0) updated else updated.drop(startIndex)
+}
+
+private fun isSteadyRiding(samples: List<FreeSpinSteadySample>): Boolean {
+  if (samples.size < 2) return false
+  val spanMs = samples.last().atMs - samples.first().atMs
+  if (spanMs < STEADY_WINDOW_MS) return false
+  var area = 0.0
+  for (i in 1 until samples.size) {
+    val dt = samples[i].atMs - samples[i - 1].atMs
+    area += (samples[i - 1].currentA + samples[i].currentA) / 2.0 * dt
+  }
+  return area / spanMs >= STEADY_MIN_CURRENT_A
 }
 
 private class SamplePair private constructor(

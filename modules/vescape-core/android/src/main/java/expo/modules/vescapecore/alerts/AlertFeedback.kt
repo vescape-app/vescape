@@ -131,7 +131,7 @@ internal class AlertFeedback(
     private val handler: Handler,
     private val speedScaleAllowed: Boolean = true,
     private val onDiagnostic: (String, Map<String, Any?>) -> Unit = { _, _ -> },
-) {
+) : AlertFeedbackSink {
     // @parity /modules/vescape-core/ios/alerts/AlertAudioPlayer.swift
     // @platform-diff Android selects alarm/media streams; iOS retains its playback session.
     private data class PendingTts(val text: String, val done: PlaybackCompletion, val gain: Float)
@@ -178,7 +178,7 @@ internal class AlertFeedback(
     /**
      * @parity /modules/vescape-core/ios/alerts/AlertAudioPlayer.swift `updateSessionSpeed`
      */
-    fun updateSessionSpeed(speedKmh: Double?) {
+    override fun updateSessionSpeed(speedKmh: Double?) {
         if (android.os.Looper.myLooper() != handler.looper) {
             handler.post { updateSessionSpeed(speedKmh) }
             return
@@ -198,7 +198,7 @@ internal class AlertFeedback(
         }
     }
 
-    val presetVoiceEnabled: Boolean get() = voiceLevel != "off"
+    override val presetVoiceEnabled: Boolean get() = voiceLevel != "off"
     private var voiceTrack: AudioTrack? = null
     private var voiceGeneration = 0
     private val playback = PlaybackTracker { handler.post(it) }
@@ -212,7 +212,7 @@ internal class AlertFeedback(
 
     private fun voicePack(): String = voicePackId(voice, EffectsPackAssets.voice(context, soundPack))
 
-    fun setSoundSettings(settings: AppSettings) {
+    override fun setSoundSettings(settings: AppSettings) {
         if (android.os.Looper.myLooper() != handler.looper) {
             handler.post { setSoundSettings(settings) }
             return
@@ -236,7 +236,7 @@ internal class AlertFeedback(
     /**
      * @parity /modules/vescape-core/ios/alerts/AlertAudioPlayer.swift `prepare`
      */
-    fun prepare(Specs: List<String>) {
+    override fun prepare(Specs: List<String>) {
         if (android.os.Looper.myLooper() != handler.looper) {
             handler.post { prepare(Specs) }
             return
@@ -286,7 +286,7 @@ internal class AlertFeedback(
     /**
      * @parity /modules/vescape-core/ios/alerts/AlertAudioPlayer.swift `wake`
      */
-    fun wake() {
+    override fun wake() {
         if (android.os.Looper.myLooper() != handler.looper) {
             handler.post { wake() }
             return
@@ -299,7 +299,7 @@ internal class AlertFeedback(
     /**
      * @parity /modules/vescape-core/ios/alerts/AlertAudioPlayer.swift `goIdle`
      */
-    fun goIdle() {
+    override fun goIdle() {
         if (android.os.Looper.myLooper() != handler.looper) {
             handler.post { goIdle() }
             return
@@ -400,7 +400,7 @@ internal class AlertFeedback(
     /**
      * @parity /modules/vescape-core/ios/alerts/AlertAudioPlayer.swift `boardLinkCue`
      */
-    fun boardLinkCue(cue: BoardLinkCue, playCue: Boolean) {
+    override fun boardLinkCue(cue: BoardLinkCue, playCue: Boolean) {
         if (android.os.Looper.myLooper() != handler.looper) {
             handler.post { boardLinkCue(cue, playCue) }
             return
@@ -416,7 +416,7 @@ internal class AlertFeedback(
     /**
      * @parity /modules/vescape-core/ios/alerts/AlertAudioPlayer.swift `playAppCue`
      */
-    fun playAppCue(cue: String, onDone: PlaybackDone = {}) {
+    override fun playAppCue(cue: String, onDone: PlaybackDone) {
         if (android.os.Looper.myLooper() != handler.looper) {
             handler.post { playAppCue(cue, onDone) }
             return
@@ -660,7 +660,7 @@ internal class AlertFeedback(
         handler.post { utterances.remove(id)?.finish(outcome) }
     }
 
-    fun playSingle(spec: String, requestedAt: Long = SystemClock.uptimeMillis(), onDone: PlaybackDone = {}) {
+    override fun playSingle(spec: String, requestedAt: Long, onDone: PlaybackDone) {
         if (android.os.Looper.myLooper() != handler.looper) {
             handler.post { playSingle(spec, requestedAt, onDone) }
             return
@@ -697,12 +697,12 @@ internal class AlertFeedback(
     /**
      * @parity /modules/vescape-core/ios/alerts/AlertAudioPlayer.swift `speakAfterSeverity`
      */
-    fun speakAfterSeverity(
+    override fun speakAfterSeverity(
         severity: AlertSeverity,
         text: String,
-        requestedAt: Long = SystemClock.uptimeMillis(),
-        ignoreSpeedScale: Boolean = false,
-        onDone: PlaybackDone = {},
+        requestedAt: Long,
+        ignoreSpeedScale: Boolean,
+        onDone: PlaybackDone,
     ) {
         if (android.os.Looper.myLooper() != handler.looper) {
             handler.post { speakAfterSeverity(severity, text, requestedAt, ignoreSpeedScale, onDone) }
@@ -729,12 +729,12 @@ internal class AlertFeedback(
     /**
      * @parity /modules/vescape-core/ios/alerts/AlertAudioPlayer.swift `speakVoice`
      */
-    fun speakVoice(
+    override fun speakVoice(
         announcement: VoiceAnnouncement,
-        slot: String = announcement.severity.slot,
-        requestedAt: Long = SystemClock.uptimeMillis(),
-        ignoreSpeedScale: Boolean = false,
-        onDone: PlaybackDone = {},
+        slot: String,
+        requestedAt: Long,
+        ignoreSpeedScale: Boolean,
+        onDone: PlaybackDone,
     ) {
         if (android.os.Looper.myLooper() != handler.looper) {
             handler.post { speakVoice(announcement, slot, requestedAt, ignoreSpeedScale, onDone) }
@@ -746,7 +746,7 @@ internal class AlertFeedback(
     /**
      * @parity /modules/vescape-core/ios/alerts/AlertAudioPlayer.swift `speakAdvisory`
      */
-    fun speakAdvisory(announcement: VoiceAnnouncement, onDone: PlaybackDone = {}) {
+    override fun speakAdvisory(announcement: VoiceAnnouncement, onDone: PlaybackDone) {
         if (android.os.Looper.myLooper() != handler.looper) {
             handler.post { speakAdvisory(announcement, onDone) }
             return
@@ -809,7 +809,7 @@ internal class AlertFeedback(
         if (voiceTrack == null) done.finish(PlaybackOutcome.FAILED)
     }
 
-    fun preview(spec: String) {
+    override fun preview(spec: String) {
         if (android.os.Looper.myLooper() != handler.looper) {
             handler.post { preview(spec) }
             return
@@ -837,7 +837,7 @@ internal class AlertFeedback(
         }
     }
 
-    fun updateGeiger(ruleId: String, spec: String, rangeDepth: Double) {
+    override fun updateGeiger(ruleId: String, spec: String, rangeDepth: Double) {
         if (android.os.Looper.myLooper() != handler.looper) {
             handler.post { updateGeiger(ruleId, spec, rangeDepth) }
             return
@@ -888,7 +888,7 @@ internal class AlertFeedback(
         }
     }
 
-    fun stopGeiger(ruleId: String) {
+    override fun stopGeiger(ruleId: String) {
         if (android.os.Looper.myLooper() != handler.looper) {
             handler.post { stopGeiger(ruleId) }
             return
@@ -899,7 +899,7 @@ internal class AlertFeedback(
         loop.streamId?.let { soundPool.stop(it) }
     }
 
-    fun stopAllGeiger() {
+    private fun stopAllGeiger() {
         if (android.os.Looper.myLooper() != handler.looper) {
             handler.post { stopAllGeiger() }
             return
@@ -908,7 +908,7 @@ internal class AlertFeedback(
         for (ruleId in geigerLoops.keys.toList()) stopGeiger(ruleId)
     }
 
-    fun release() {
+    override fun release() {
         if (android.os.Looper.myLooper() != handler.looper) {
             handler.post { release() }
             return
@@ -934,7 +934,7 @@ internal class AlertFeedback(
         ttsReady = false
     }
 
-    fun vibrate(rangeDepth: Double?) {
+    override fun vibrate(rangeDepth: Double?) {
         if (released) return
         try {
             val v = context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator ?: return

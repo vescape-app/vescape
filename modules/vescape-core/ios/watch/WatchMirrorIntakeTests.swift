@@ -165,4 +165,28 @@ final class WatchMirrorIntakeTests: XCTestCase {
     intake.restoreColdState([watchMapTilesChannel: ["style": "a/b", "tiles": [String]()]])
     XCTAssertEqual(intake.mapTiles?.tiles, [])
   }
+
+  func testDirectionPointRestoresOnColdStartSurvivesDisconnectAndUpdatesOrClearsOnReconnect() {
+    var intake = WatchMirrorIntake()
+    let first = WatchDirectionPoint(latitude: 51.13185, longitude: 16.98653, nearTarget: false)
+    let second = WatchDirectionPoint(latitude: 51.14, longitude: 16.99, nearTarget: true)
+    intake.restoreColdState([watchDirectionPointChannel: WatchDirectionPointCodec.payload(first)])
+    XCTAssertEqual(intake.directionPoint, first)
+
+    intake.acceptTelemetry(WatchMirrorReplayAdapter.telemetry(frame), receivedAtMs: 1_000, appliedAtMs: 1_000)
+    intake.refresh(nowMs: 6_001)
+    XCTAssertEqual(intake.mirror.status, .disconnected)
+    XCTAssertEqual(intake.directionPoint, first)
+
+    intake.acceptDirectionPoint(WatchDirectionPointCodec.payload(second))
+    XCTAssertEqual(intake.directionPoint, second)
+
+    intake.acceptDirectionPoint(WatchDirectionPointCodec.payload(nil))
+    XCTAssertNil(intake.directionPoint)
+
+    intake.restoreColdState([watchDirectionPointChannel: WatchDirectionPointCodec.payload(second)])
+    XCTAssertEqual(intake.directionPoint, second)
+    intake.restoreColdState([:])
+    XCTAssertNil(intake.directionPoint)
+  }
 }

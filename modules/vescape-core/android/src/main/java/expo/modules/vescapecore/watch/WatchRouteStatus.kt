@@ -8,6 +8,49 @@ import java.nio.ByteOrder
  */
 const val WATCH_ROUTE_STATUS_PATH = "/route-status"
 
+/**
+ * @parity /modules/vescape-core/ios/watch/WatchRouteStatus.swift `watchDirectionPointChannel`
+ */
+const val WATCH_DIRECTION_POINT_PATH = "/direction-point"
+
+/**
+ * @parity /modules/vescape-core/ios/watch/WatchRouteStatus.swift `WatchDirectionPoint`
+ */
+data class WatchDirectionPoint(
+    val latitude: Double,
+    val longitude: Double,
+    val nearTarget: Boolean = false,
+)
+
+/**
+ * @parity /modules/vescape-core/ios/watch/WatchRouteStatus.swift `WatchDirectionPointCodec`
+ */
+object WatchDirectionPointCodec {
+    private const val VERSION = 1
+    private const val FLAG_NEAR_TARGET = 1
+    private const val BYTES = 18
+
+    fun encode(target: WatchDirectionPoint): ByteArray = ByteBuffer.allocate(BYTES).order(ByteOrder.LITTLE_ENDIAN)
+        .put(VERSION.toByte())
+        .put((if (target.nearTarget) FLAG_NEAR_TARGET else 0).toByte())
+        .putDouble(target.latitude)
+        .putDouble(target.longitude)
+        .array()
+
+    fun decode(bytes: ByteArray): WatchDirectionPoint? {
+        if (bytes.size != BYTES || bytes[0].toInt() != VERSION) return null
+        val buf = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+        buf.get()
+        val flags = buf.get().toInt() and 0xFF
+        val latitude = buf.double
+        val longitude = buf.double
+        if (!latitude.isFinite() || !longitude.isFinite() || latitude !in -90.0..90.0 || longitude !in -180.0..180.0) {
+            return null
+        }
+        return WatchDirectionPoint(latitude, longitude, nearTarget = (flags and FLAG_NEAR_TARGET) != 0)
+    }
+}
+
 enum class WatchRoutePhase(val wire: Int) { IDLE(0), COMPUTING(1), READY(2), FAILED(3) }
 enum class WatchRouteNotice { COMPUTING, RECEIVING, LOCATION, FAILED }
 
