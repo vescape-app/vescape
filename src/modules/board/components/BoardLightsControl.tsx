@@ -2,6 +2,7 @@ import { Pressable, StyleSheet, View } from 'react-native'
 import { HeadlightsIcon, LightbulbIcon, type Icon } from 'phosphor-react-native'
 
 import { Switch } from '@/components/controls/Switch'
+import { InlineError } from '@/components/base/InlineError'
 import { Text } from '@/components/base/Text'
 import { useResolvedSecondaryWidgetSurface } from '@/components/widgets/widgetSurface'
 import { useBoardLights } from '@/modules/board/hooks/useBoardLights'
@@ -77,7 +78,7 @@ export function BoardLightsControl({ enabled }: { enabled: boolean }) {
           onValueChange={lights.setHeadlights}
         />
       </View>
-      {lights.error ? <Text style={styles.error}>{lights.error}</Text> : null}
+      <InlineError message={lights.error} />
     </View>
   )
 }
@@ -120,9 +121,5 @@ const styles = StyleSheet.create({
     color: theme.neutral.textPrimary,
     fontSize: 15,
     fontWeight: '700',
-  },
-  error: {
-    color: theme.status.error.text,
-    fontSize: 12,
   },
 })

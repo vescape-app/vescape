@@ -1,8 +1,8 @@
 import { StyleSheet, View } from 'react-native'
 import { router, type Href } from 'expo-router'
 
-import { useMemo, useState, type ReactNode } from 'react'
-import { useAnimatedReaction, type SharedValue } from 'react-native-reanimated'
+import { useState, type ReactNode } from 'react'
+import { useAnimatedReaction } from 'react-native-reanimated'
 import { scheduleOnRN } from 'react-native-worklets'
 import { GearSixIcon, PulseIcon } from 'phosphor-react-native'
 
@@ -10,13 +10,8 @@ import { IconButton } from '@/components/base/IconButton'
 import { SectionHeader } from '@/components/base/SectionHeader'
 import { theme } from '@/constants/theme'
 
-import { useUserPreferences } from '@/hooks/useUserPreferences'
-import { LiveMetricCard } from '@/modules/board/components/LiveMetricCard'
-import {
-  presentTelemetryMetric,
-  telemetry,
-  type TelemetryMetricConfig,
-} from '@/modules/board/constants/telemetry'
+import { LiveMetricCard, type LiveMetricLine } from '@/modules/board/components/LiveMetricCard'
+import { telemetry } from '@/modules/board/constants/telemetry'
 import { liveTelemetryRuntime } from '@/modules/board/lib/liveTelemetryRuntime'
 import { useLiveSeriesGroup, useLiveSeriesMetrics } from '@/modules/board/hooks/useLiveMetric'
 import { formatLiveTelemetryDetail } from '@/modules/board/lib/focusedSeriesHeader'
@@ -24,13 +19,7 @@ import { useLiveWindowMs, useSettingsStore } from '@/modules/settings/store/sett
 import { routes } from '@/navigation/routes'
 
 interface ListCard {
-  lines: {
-    title: string
-    key: string
-    metric: TelemetryMetricConfig
-    value: SharedValue<number | null>
-    route?: Href
-  }[]
+  lines: (Pick<LiveMetricLine, 'title' | 'metric' | 'value'> & { route?: Href })[]
   route?: Href
   testID: string
   peaks?: 'max' | 'range'
@@ -40,29 +29,22 @@ const live = liveTelemetryRuntime.values
 
 const CARDS: ListCard[] = [
   {
-    lines: [{ title: 'Speed', key: 'speed', metric: telemetry.speed, value: live.speedKmh }],
+    lines: [{ metric: telemetry.speed, value: live.speedKmh }],
     route: routes.controlSpeed,
     testID: 'telemetry-list-speed',
     peaks: 'max',
   },
   {
-    lines: [{ title: 'Duty cycle', key: 'duty', metric: telemetry.duty, value: live.dutyPercent }],
+    lines: [{ metric: telemetry.duty, value: live.dutyPercent }],
     route: routes.controlDuty,
     testID: 'telemetry-list-duty',
     peaks: 'max',
   },
   {
     lines: [
-      {
-        title: 'Motor temp',
-        key: 'motorTemp',
-        metric: telemetry.motorTemp,
-        value: live.motorTemp,
-        route: routes.controlMotorTemp,
-      },
+      { metric: telemetry.motorTemp, value: live.motorTemp, route: routes.controlMotorTemp },
       {
         title: 'Ctrl temp',
-        key: 'controllerTemp',
         metric: telemetry.controllerTemp,
         value: live.controllerTemp,
         route: routes.controlControllerTemp,
@@ -72,27 +54,13 @@ const CARDS: ListCard[] = [
     peaks: 'max',
   },
   {
-    lines: [
-      {
-        title: 'Motor current',
-        key: 'motorCurrent',
-        metric: telemetry.motorCurrent,
-        value: live.motorCurrent,
-      },
-    ],
+    lines: [{ metric: telemetry.motorCurrent, value: live.motorCurrent }],
     route: routes.controlMotorCurrent,
     testID: 'telemetry-list-motor-current',
     peaks: 'range',
   },
   {
-    lines: [
-      {
-        title: 'Battery current',
-        key: 'batteryCurrent',
-        metric: telemetry.battCurrent,
-        value: live.batteryCurrent,
-      },
-    ],
+    lines: [{ metric: telemetry.battCurrent, value: live.batteryCurrent }],
     route: routes.controlBatteryCurrent,
     testID: 'telemetry-list-battery-current',
     peaks: 'range',
@@ -100,8 +68,7 @@ const CARDS: ListCard[] = [
   {
     lines: [
       {
-        title: 'Battery',
-        key: 'batteryVoltage',
+        title: telemetry.battVoltage.shortLabel,
         metric: telemetry.battVoltage,
         value: live.batteryVoltage,
       },
@@ -111,33 +78,23 @@ const CARDS: ListCard[] = [
   },
   {
     lines: [
-      {
-        title: 'Footpad ADC 1',
-        key: 'footpadAdc1',
-        metric: telemetry.footpadAdc1,
-        value: live.adc1,
-      },
-      {
-        title: 'Footpad ADC 2',
-        key: 'footpadAdc2',
-        metric: telemetry.footpadAdc2,
-        value: live.adc2,
-      },
+      { metric: telemetry.footpadAdc1, value: live.adc1 },
+      { metric: telemetry.footpadAdc2, value: live.adc2 },
     ],
     route: routes.controlFootpad,
     testID: 'telemetry-list-footpad',
   },
   {
     lines: [
-      { title: 'Pitch', key: 'pitch', metric: telemetry.pitch, value: live.pitch },
-      { title: 'Roll', key: 'roll', metric: telemetry.roll, value: live.roll },
+      { metric: telemetry.pitch, value: live.pitch },
+      { metric: telemetry.roll, value: live.roll },
     ],
     route: routes.controlImu,
     testID: 'telemetry-list-imu',
   },
 ]
 
-const SERIES_KEYS = CARDS.flatMap((card) => card.lines.map((line) => line.key))
+const SERIES_KEYS = CARDS.flatMap((card) => card.lines.map((line) => line.metric.liveKey))
 
 interface LiveTelemetryListProps {
   headerStart?: ReactNode
@@ -147,24 +104,12 @@ export function LiveTelemetryList({ headerStart }: LiveTelemetryListProps) {
   useLiveSeriesMetrics(SERIES_KEYS)
   const series = useLiveSeriesGroup(SERIES_KEYS)
   const windowMs = useLiveWindowMs()
-  const { distanceUnit, temperatureUnit } = useUserPreferences()
   const configuredMinutes = useSettingsStore((s) => s.liveHistoryLimit)
   const rateHz = useRoundedPacketRate()
   let spanMs = 0
   for (const points of Object.values(series)) {
     if (points.length > 1) spanMs = Math.max(spanMs, points[points.length - 1].ts - points[0].ts)
   }
-  const presented = useMemo(
-    () =>
-      CARDS.map((card) =>
-        card.lines.map((line) => ({
-          ...line,
-          metric: presentTelemetryMetric(line.metric, distanceUnit, temperatureUnit),
-        })),
-      ),
-    [distanceUnit, temperatureUnit],
-  )
-
   return (
     <View style={styles.list}>
       <View style={styles.header}>
@@ -185,14 +130,12 @@ export function LiveTelemetryList({ headerStart }: LiveTelemetryListProps) {
         />
       </View>
       <View style={styles.cards}>
-        {CARDS.map((card, cardIndex) => (
+        {CARDS.map((card) => (
           <LiveMetricCard
             key={card.testID}
-            lines={presented[cardIndex].map(({ title, key, metric, value, route }) => ({
-              title,
-              metric,
-              value,
-              points: series[key],
+            lines={card.lines.map(({ route, ...line }) => ({
+              ...line,
+              points: series[line.metric.liveKey],
               onPress: route ? () => router.push(route) : undefined,
             }))}
             windowMs={windowMs}

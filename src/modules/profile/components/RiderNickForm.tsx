@@ -1,13 +1,12 @@
-import { useEffect, useRef, useState } from 'react'
+import { useState } from 'react'
 import { StyleSheet, View } from 'react-native'
 
+import { InlineError } from '@/components/base/InlineError'
 import { Text } from '@/components/base/Text'
 import { Input } from '@/components/forms/Input'
 import { theme } from '@/constants/theme'
-import { useLocationStore } from '@/modules/location/store/locationStore'
-import { reverseGeocodeCountry } from '@/modules/map/lib/search'
 import { CountryPicker } from '@/modules/profile/components/CountryPicker'
-import { countryByCode } from '@/modules/profile/lib/countries'
+import { useSuggestedCountry } from '@/modules/profile/hooks/useSuggestedCountry'
 import { NICK_MAX_LENGTH, parseRiderProfileDraft } from '@/modules/profile/lib/riderProfile'
 import { useRiderProfileStore } from '@/modules/profile/store/riderProfileStore'
 
@@ -19,25 +18,7 @@ export function RiderNickForm({ title }: { title?: string }) {
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [savedNick, setSavedNick] = useState(profile?.nick)
-  const countryPicked = useRef(false)
-  const hasFix = useLocationStore((s) => s.latestApproximateLocation != null)
-
-  const suggestCountry = profile == null && hasFix
-  useEffect(() => {
-    const fix = useLocationStore.getState().latestApproximateLocation
-    if (!suggestCountry || !fix) return
-    let live = true
-    // intentional-suppression: no suggestion offline or signed out; the rider picks by hand.
-    reverseGeocodeCountry(fix.latitude, fix.longitude)
-      .then((code) => {
-        const country = countryByCode(code)
-        if (live && !countryPicked.current && country) setNationality(country.code)
-      })
-      .catch(() => undefined)
-    return () => {
-      live = false
-    }
-  }, [suggestCountry])
+  const { markPicked } = useSuggestedCountry(profile == null, setNationality)
 
   if (profile?.nick !== savedNick) {
     setSavedNick(profile?.nick)
@@ -86,12 +67,12 @@ export function RiderNickForm({ title }: { title?: string }) {
         returnKeyType="done"
         accessibilityLabel="Nick"
       />
-      {error ? <Text style={styles.error}>{error}</Text> : null}
+      <InlineError message={error} />
       <Text style={styles.label}>Country (optional)</Text>
       <CountryPicker
         value={nationality}
         onChange={(code) => {
-          countryPicked.current = true
+          markPicked()
           setNationality(code)
           setError(null)
           void commit(nick, code)
@@ -124,10 +105,6 @@ const styles = StyleSheet.create({
   },
   saving: {
     color: theme.neutral.textMuted,
-    fontSize: 12,
-  },
-  error: {
-    color: theme.status.error.text,
     fontSize: 12,
   },
 })

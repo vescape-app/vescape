@@ -13,9 +13,10 @@ import type { BoardWarningSeverity } from 'vescape-core'
 
 import { ProgressRing } from '@/components/base/ProgressRing'
 import { Text } from '@/components/base/Text'
+import { useAccentColor } from '@/components/controls/accent'
+import { SurfaceProvider, useSurfaceColors } from '@/components/controls/surface'
 import { severityStatus } from '@/modules/board/constants/boardWarnings'
 import { theme, type ThemeColor } from '@/constants/theme'
-import { useColoredActionForeground } from '@/hooks/useTheme'
 
 interface PillAction {
   onPress: () => void
@@ -74,76 +75,79 @@ export const BoardPill = forwardRef<View, BoardPillProps>(function BoardPill(
     bleStatus === 'reconnecting' ||
     bleStatus === 'rescanning' ||
     bleStatus === 'waiting_for_telemetry'
-  const statusColor = useColoredActionForeground(boardStatusDotColor(bleStatus))
+  const surface = useSurfaceColors('control')
+  const statusColor = useAccentColor(boardStatusDotColor(bleStatus), 'icon', 'control')
 
   return (
     <View ref={ref} collapsable={false} style={[styles.pill, { maxWidth }]}>
-      {accessory && (
-        <BoardPillButton
-          icon={accessory.icon}
-          onPress={accessory.onPress}
-          label={accessory.label}
-          testID="board-accessory-button"
-          color={theme.status.success.color}
-          dividerSide="after"
-        />
-      )}
-      <Pressable
-        style={({ pressed }) => [styles.boardButton, pressed && styles.pressed]}
-        onPress={onOpenSelector}
-        testID="board-selector-trigger"
-        accessibilityRole="button"
-        accessibilityLabel={`${name ?? 'No board'}, board selector`}
-      >
-        <View style={[styles.statusDot, { backgroundColor: statusColor }]} />
-        <Text style={styles.boardText} numberOfLines={1}>
-          {name ?? 'No board'}
-        </Text>
-      </Pressable>
-      {canDisconnect ? (
-        <BoardPillPowerButton
-          onDisconnect={onDisconnect}
-          onPowerOff={onPowerOff}
-          poweringOff={poweringOff}
-        />
-      ) : onConnect ? (
-        <BoardPillButton
-          icon={PowerIcon}
-          onPress={onConnect}
-          label="Connect board"
-          testID="board-connect-button"
-          color={theme.control.textMuted}
-        />
-      ) : null}
-      {onStopRecording && (
-        <BoardPillButton
-          icon={RecordIcon}
-          onPress={onStopRecording}
-          label="Debug recording active"
-          testID="debug-recording-button"
-          color={theme.status.warning.color}
-        />
-      )}
-      {warning && (
-        <BoardPillButton
-          icon={EngineIcon}
-          onPress={warning.onPress}
-          anchorRef={warning.ref}
-          label="Board warnings"
-          testID="board-warnings-button"
-          color={severityStatus(warning.severity).color}
-        />
-      )}
-      {fault && (
-        <BoardPillButton
-          icon={WarningDiamondIcon}
-          onPress={fault.onPress}
-          anchorRef={fault.ref}
-          label="VESC faults"
-          testID="vesc-faults-button"
-          color={theme.status.caution.color}
-        />
-      )}
+      <SurfaceProvider surface="control">
+        {accessory && (
+          <BoardPillButton
+            icon={accessory.icon}
+            onPress={accessory.onPress}
+            label={accessory.label}
+            testID="board-accessory-button"
+            color={theme.status.success.color}
+            dividerSide="after"
+          />
+        )}
+        <Pressable
+          style={({ pressed }) => [styles.boardButton, pressed && styles.pressed]}
+          onPress={onOpenSelector}
+          testID="board-selector-trigger"
+          accessibilityRole="button"
+          accessibilityLabel={`${name ?? 'No board'}, board selector`}
+        >
+          <View style={[styles.statusDot, { backgroundColor: statusColor }]} />
+          <Text style={[styles.boardText, { color: surface.text }]} numberOfLines={1}>
+            {name ?? 'No board'}
+          </Text>
+        </Pressable>
+        {canDisconnect ? (
+          <BoardPillPowerButton
+            onDisconnect={onDisconnect}
+            onPowerOff={onPowerOff}
+            poweringOff={poweringOff}
+          />
+        ) : onConnect ? (
+          <BoardPillButton
+            icon={PowerIcon}
+            onPress={onConnect}
+            label="Connect board"
+            testID="board-connect-button"
+            color={surface.textMuted}
+          />
+        ) : null}
+        {onStopRecording && (
+          <BoardPillButton
+            icon={RecordIcon}
+            onPress={onStopRecording}
+            label="Debug recording active"
+            testID="debug-recording-button"
+            color={theme.status.warning.color}
+          />
+        )}
+        {warning && (
+          <BoardPillButton
+            icon={EngineIcon}
+            onPress={warning.onPress}
+            anchorRef={warning.ref}
+            label="Board warnings"
+            testID="board-warnings-button"
+            color={severityStatus(warning.severity).color}
+          />
+        )}
+        {fault && (
+          <BoardPillButton
+            icon={WarningDiamondIcon}
+            onPress={fault.onPress}
+            anchorRef={fault.ref}
+            label="VESC faults"
+            testID="vesc-faults-button"
+            color={theme.status.caution.color}
+          />
+        )}
+      </SurfaceProvider>
     </View>
   )
 })
@@ -161,7 +165,7 @@ function BoardPillPowerButton({
   onPowerOff?: () => void
   poweringOff: boolean
 }) {
-  const foreground = useColoredActionForeground(theme.status.error.color)
+  const foreground = useAccentColor(theme.status.error.color, 'icon')
   const holdProgress = useSharedValue(0)
   const [holding, setHolding] = useState(false)
   const graceTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -267,11 +271,7 @@ function BoardPillPowerButton({
         >
           {activeHolding ? (
             <View pointerEvents="none" style={styles.holdRing}>
-              <ProgressRing
-                dim={POWER_OFF_RING_DIM}
-                color={theme.status.error.color}
-                progress={holdProgress}
-              />
+              <ProgressRing dim={POWER_OFF_RING_DIM} color={foreground} progress={holdProgress} />
             </View>
           ) : null}
           {poweringOff ? (
@@ -291,7 +291,7 @@ function BoardPillButton({
   anchorRef,
   label,
   testID,
-  color = theme.control.text,
+  color,
   dividerSide = 'before',
 }: {
   icon: Icon
@@ -302,7 +302,13 @@ function BoardPillButton({
   color?: ThemeColor
   dividerSide?: 'before' | 'after'
 }) {
-  const foreground = useColoredActionForeground(onPress ? color : theme.control.textMuted)
+  const surface = useSurfaceColors()
+  const accentColor = useAccentColor(color, 'icon')
+  const foreground = onPress
+    ? color !== undefined
+      ? accentColor
+      : surface.text
+    : surface.textMuted
   const divider = <View style={styles.divider} />
   return (
     <>
@@ -352,7 +358,6 @@ const styles = StyleSheet.create({
   },
   statusDot: { width: 7, height: 7, borderRadius: 4 },
   boardText: {
-    color: theme.control.text,
     fontSize: 13,
     fontWeight: '800',
     maxWidth: 180,

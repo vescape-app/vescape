@@ -19,6 +19,7 @@ internal final class RideTogetherObserver: NSObject {
   private var webSocket: RideTogetherSocket?
   private var serverUrl: String?
   private var reconnectAttempt = 0
+  private var openedAtMs: Int64?
   private var stopped = true
   private var signalNotices = RiderSignalNotices()
   private var hazardCues = RideHazardCues()
@@ -44,6 +45,8 @@ internal final class RideTogetherObserver: NSObject {
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/RideTogetherObserver.kt `watchNetwork`
   private let watchNetwork: (@escaping () -> Void) -> () -> Void
   private let lastKnownLocation: () -> (lat: Double, lng: Double)?
+  private let now: () -> Int64
+  private let jitter: () -> Double
   private var expiryWork: Cancellable?
 
   private var publicRide: PublicRide!
@@ -60,12 +63,15 @@ internal final class RideTogetherObserver: NSObject {
     persistPublicRide: @escaping (PublicRideSwitch) -> Void = { _ in },
     lastKnownLocation: @escaping () -> (lat: Double, lng: Double)? = { nil },
     now: @escaping () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) },
+    jitter: @escaping () -> Double = { Double.random(in: 0..<1) },
     watchNetwork: @escaping (@escaping () -> Void) -> () -> Void = { _ in {} },
     makeSocket: ((URLRequest) -> RideTogetherSocket)? = nil
   ) {
     self.deviceCredential = deviceCredential
     self.watchNetwork = watchNetwork
     self.lastKnownLocation = lastKnownLocation
+    self.now = now
+    self.jitter = jitter
     self.signalContext = signalContext
     self.makeSocket = makeSocket
     self.onCue = onCue
@@ -154,6 +160,7 @@ internal final class RideTogetherObserver: NSObject {
 
   func stop() {
     stopped = true
+    openedAtMs = nil
     cancelReconnect()
     onlineUnsub?()
     onlineUnsub = nil
@@ -219,6 +226,7 @@ internal final class RideTogetherObserver: NSObject {
   private func dropSocket() {
     cancelReconnect()
     stopPing()
+    openedAtMs = nil
     guard let previous = webSocket else { return }
     webSocket = nil
     previous.close()
@@ -237,6 +245,7 @@ internal final class RideTogetherObserver: NSObject {
 
   private func tearDownForBlock() {
     cancelReconnect()
+    openedAtMs = nil
     webSocket?.close()
     webSocket = nil
     reconnectAttempt = 0
@@ -422,14 +431,14 @@ internal final class RideTogetherObserver: NSObject {
   func onOpen(_ task: RideTogetherSocket) {
     onMain { [self] in
       guard isCurrentSocket(task) else { return }
-      reconnectAttempt = 0
+      openedAtMs = now()
       stopPing()
       schedulePing()
       emitConnection("connected")
     }
   }
 
-  func onClosed(_ task: RideTogetherSocket, responseCode: Int?) {
+  func onClosed(_ task: RideTogetherSocket, responseCode: Int?, closeCode: Int? = nil) {
     onMain { [self] in
       guard isCurrentSocket(task) else { return }
       if responseCode == RideTogetherOnlineGate.versionRejectionCode {
@@ -437,22 +446,39 @@ internal final class RideTogetherObserver: NSObject {
         tearDownForBlock()
         return
       }
-      scheduleReconnect()
+      let serverPenalized =
+        responseCode == Self.rateLimitStatusCode ||
+        closeCode == Self.closeCodeReplaced ||
+        closeCode == Self.closeCodeRevoked
+      if let closeCode, closeCode == Self.closeCodeReplaced || closeCode == Self.closeCodeRevoked {
+        NSLog("[RideTogether] relay closed socket: code=\(closeCode)")
+      }
+      scheduleReconnect(penalize: serverPenalized)
     }
   }
 
-  private func scheduleReconnect() {
+  private func scheduleReconnect(penalize: Bool = false) {
+    let stable = !penalize && openedAtMs.map { now() - $0 >= Self.stableConnectionMs } == true
+    openedAtMs = nil
     webSocket = nil
     stopPing()
     if stopped { return }
     stopHeartbeat()
     publicRide.linkLost()
     emitConnection("disconnected")
+    if stable {
+      reconnectAttempt = 0
+    } else if penalize {
+      reconnectAttempt = max(reconnectAttempt, Self.penalizedMinAttempt)
+    }
     let delays = publicRide.needsLink ? Self.sharingReconnectDelaysSeconds : Self.idleReconnectDelaysSeconds
-    let delay = delays[min(reconnectAttempt, delays.count - 1)]
+    let base = delays[min(reconnectAttempt, delays.count - 1)]
+    let clampedJitter = min(max(jitter(), 0), 1)
+    let factor = 1.0 - Self.jitterFraction + 2.0 * Self.jitterFraction * clampedJitter
+    let delayMs = max(Int64((base * factor * 1000).rounded()), 1)
     reconnectAttempt += 1
     cancelReconnect()
-    reconnectWork = scheduler.postDelayed(Int64(delay * 1000)) { [weak self] in self?.connect() }
+    reconnectWork = scheduler.postDelayed(delayMs) { [weak self] in self?.connect() }
   }
 
   private func cancelReconnect() {
@@ -644,11 +670,17 @@ internal final class RideTogetherObserver: NSObject {
     if Thread.isMainThread { block() } else { DispatchQueue.main.async(execute: block) }
   }
 
+  private static let closeCodeReplaced = 4001
+  private static let closeCodeRevoked = 4002
+  private static let rateLimitStatusCode = 429
   private static let pingIntervalSeconds: TimeInterval = 5
   private static let connectTimeoutSeconds: TimeInterval = 5
   private static let heartbeatIntervalSeconds: TimeInterval = 3
-  private static let sharingReconnectDelaysSeconds: [TimeInterval] = [0.5, 1, 2, 3]
-  private static let idleReconnectDelaysSeconds: [TimeInterval] = [1, 2, 5, 10, 30]
+  private static let stableConnectionMs: Int64 = 15_000
+  private static let penalizedMinAttempt = 2
+  private static let jitterFraction = 0.25
+  private static let sharingReconnectDelaysSeconds: [TimeInterval] = [0.5, 1, 2, 4, 8, 15, 30]
+  private static let idleReconnectDelaysSeconds: [TimeInterval] = [1, 2, 5, 10, 30, 60]
 }
 
 extension RideTogetherObserver: URLSessionWebSocketDelegate {
@@ -666,13 +698,13 @@ extension RideTogetherObserver: URLSessionWebSocketDelegate {
     didCloseWith closeCode: URLSessionWebSocketTask.CloseCode,
     reason: Data?
   ) {
-    onClosed(webSocketTask, responseCode: nil)
+    onClosed(webSocketTask, responseCode: nil, closeCode: closeCode.rawValue)
   }
 
   func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
     guard let webSocketTask = task as? URLSessionWebSocketTask else { return }
     if let error { NSLog("[RideTogether] observe WS failure: \(error.localizedDescription)") }
-    onClosed(webSocketTask, responseCode: (task.response as? HTTPURLResponse)?.statusCode)
+    onClosed(webSocketTask, responseCode: (task.response as? HTTPURLResponse)?.statusCode, closeCode: nil)
   }
 }
 

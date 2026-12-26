@@ -1,51 +1,26 @@
-import { useEffect, useState } from 'react'
 import { ActivityIndicator, StyleSheet, View } from 'react-native'
 import { WarningDiamondIcon } from 'phosphor-react-native'
 import { readVescFaultLog, setVescFaultDismissed, type VescFaultOccurrence } from 'vescape-core'
 
+import { InlineError } from '@/components/base/InlineError'
 import { Placeholder } from '@/components/base/Placeholder'
 import { Text } from '@/components/base/Text'
 import { VescFaultRow } from '@/modules/board/components/VescFaultRow'
 import { theme } from '@/constants/theme'
 import { useVescFaultsStore } from '@/modules/board/store/vescFaultsStore'
+import { useAsyncAction } from '@/hooks/useAsyncAction'
+import { useAsyncRead } from '@/hooks/useAsyncRead'
+import { errorMessage } from '@/helpers/error'
 
 interface VescFaultsSheetProps {
   boardId: string
-  visible: boolean
   faults: VescFaultOccurrence[]
 }
 
-export function VescFaultsSheet({ boardId, faults, visible }: VescFaultsSheetProps) {
-  const [faultLog, setFaultLog] = useState<string | null>(null)
-  const [faultLogError, setFaultLogError] = useState<string | null>(null)
-  const [readingFaultLog, setReadingFaultLog] = useState(false)
-  const [dismissError, setDismissError] = useState<string | null>(null)
+export function VescFaultsSheet({ boardId, faults }: VescFaultsSheetProps) {
+  const log = useAsyncRead<string | null>(() => readVescFaultLog(boardId), null, boardId)
+  const { run, error } = useAsyncAction<string>()
   const readError = useVescFaultsStore((state) => state.error)
-
-  useEffect(() => {
-    if (!visible) return
-    let cancelled = false
-    setReadingFaultLog(true)
-    setFaultLog(null)
-    setFaultLogError(null)
-    void readVescFaultLog(boardId)
-      .then((output) => {
-        if (!cancelled) setFaultLog(output)
-      })
-      .catch((error: unknown) => {
-        if (!cancelled) {
-          setFaultLogError(
-            error instanceof Error ? error.message : 'Could not read controller fault log',
-          )
-        }
-      })
-      .finally(() => {
-        if (!cancelled) setReadingFaultLog(false)
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [boardId, visible])
 
   return (
     <View style={styles.list}>
@@ -63,20 +38,19 @@ export function VescFaultsSheet({ boardId, faults, visible }: VescFaultsSheetPro
             <VescFaultRow
               key={fault.id}
               fault={fault}
-              onSetDismissed={(id, value) => {
-                setDismissError(null)
-                void setVescFaultDismissed(id, value).catch(() => {
-                  setDismissError('Fault dismissal could not be saved.')
-                })
-              }}
+              onSetDismissed={(id, value) =>
+                void run(
+                  () => setVescFaultDismissed(id, value),
+                  'Fault dismissal could not be saved.',
+                  id,
+                )
+              }
             />
           ))}
         </View>
       )}
       <View style={styles.consoleSection}>
-        {dismissError || readError ? (
-          <Text style={styles.consoleError}>{dismissError ?? readError}</Text>
-        ) : null}
+        <InlineError message={error ?? readError} />
         <View style={styles.consoleHeader}>
           <View style={styles.consoleCopy}>
             <Text style={styles.consoleTitle}>Controller fault log</Text>
@@ -84,12 +58,16 @@ export function VescFaultsSheet({ boardId, faults, visible }: VescFaultsSheetPro
               Read when opened. Board must be connected and stopped.
             </Text>
           </View>
-          {readingFaultLog && <ActivityIndicator color={theme.status.caution.color} />}
+          {log.loading && <ActivityIndicator color={theme.status.caution.color} />}
         </View>
-        {faultLogError && <Text style={styles.consoleError}>{faultLogError}</Text>}
-        {faultLog != null && (
+        <InlineError
+          message={
+            log.error ? errorMessage(log.error, 'Could not read controller fault log') : null
+          }
+        />
+        {log.value != null && (
           <View style={styles.consoleOutput}>
-            <Text style={styles.consoleText}>{faultLog.trim() || '(no output)'}</Text>
+            <Text style={styles.consoleText}>{log.value.trim() || '(no output)'}</Text>
           </View>
         )}
       </View>
@@ -128,10 +106,6 @@ const styles = StyleSheet.create({
   consoleHint: {
     color: theme.neutral.textMuted,
     fontSize: 11,
-  },
-  consoleError: {
-    color: theme.status.error.text,
-    fontSize: 12,
   },
   consoleOutput: {
     padding: 10,

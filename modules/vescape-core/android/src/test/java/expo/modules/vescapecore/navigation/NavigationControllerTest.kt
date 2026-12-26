@@ -4,6 +4,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -608,6 +609,122 @@ class NavigationControllerTest {
         assertNull(controller.current)
         assertNull(controller.currentProgress)
     }
+
+    @Test
+    fun `near target hides route at 100 m, suppresses reroutes with hysteresis, and resumes on clear exit`() {
+        var now = 0L
+        val routes = FixedRoutes(DirectionsResult.Path(
+            listOf(RIDER_LAT to RIDER_LNG, TARGET_LAT to TARGET_LNG),
+            distanceMeters = 1_000.0,
+            durationSeconds = 600.0,
+        ))
+        val old = Navigation(TARGET_LAT, TARGET_LNG, NavigationProfile.WALKING,
+            1L, NavigationStatus.READY, 1_000.0, 600.0,
+            listOf(RIDER_LAT to RIDER_LNG, RIDER_LAT to TARGET_LNG))
+        val controller = NavigationController(
+            routes,
+            FakeStore(old, TARGET_LAT to TARGET_LNG),
+            loadRerouteDistanceMeters = { 1.0 },
+            nowMillis = { now },
+        )
+        val targets = mutableListOf<Pair<Pair<Double, Double>?, Boolean>>()
+        controller.onTargetChange = { target, near -> synchronized(targets) { targets += target to near } }
+        controller.restore()
+        Thread.sleep(SETTLE_MS)
+
+        controller.onFix(offsetNorthLat(TARGET_LAT, 105.0), TARGET_LNG, 0.0)
+        assertFalse(controller.nearTarget)
+        Thread.sleep(SETTLE_MS)
+        assertEquals(1, routes.calls.get())
+
+        now = 60_000L
+        controller.onFix(offsetNorthLat(TARGET_LAT, 100.0), TARGET_LNG, 0.0)
+        assertTrue(controller.nearTarget)
+        now = 120_000L
+        repeat(5) {
+            now += 60_000L
+            controller.onFix(offsetNorthLat(TARGET_LAT, 80.0), TARGET_LNG, 0.0)
+        }
+        Thread.sleep(SETTLE_MS)
+        assertEquals(1, routes.calls.get())
+
+        now += 60_000L
+        controller.onFix(offsetNorthLat(TARGET_LAT, 115.0), TARGET_LNG, 0.0)
+        assertTrue(controller.nearTarget)
+        Thread.sleep(SETTLE_MS)
+        assertEquals(1, routes.calls.get())
+
+        now += 60_000L
+        controller.onFix(offsetNorthLat(TARGET_LAT, 130.0), TARGET_LNG, 0.0)
+        assertFalse(controller.nearTarget)
+        Thread.sleep(SETTLE_MS)
+        assertEquals(2, routes.calls.get())
+    }
+
+    @Test
+    fun `entering 100 m cancels an in-flight automatic reroute and keeps manual responses quiet`() {
+        val routes = GatedRoutes()
+        val old = Navigation(TARGET_LAT, TARGET_LNG, NavigationProfile.WALKING,
+            1L, NavigationStatus.READY, 1_000.0, 600.0,
+            listOf(RIDER_LAT to RIDER_LNG, TARGET_LAT to TARGET_LNG))
+        val controller = NavigationController(
+            routes,
+            FakeStore(old, TARGET_LAT to TARGET_LNG),
+            loadRerouteDistanceMeters = { 1.0 },
+            nowMillis = { 0L },
+        )
+        controller.restore()
+        Thread.sleep(SETTLE_MS)
+        val initialRevision = controller.current!!.revision
+
+        controller.onFix(RIDER_LAT + 0.01, RIDER_LNG, 0.0)
+        assertTrue(routes.started.await(WAIT_SECONDS, TimeUnit.SECONDS))
+        assertTrue(controller.computing)
+
+        controller.onFix(offsetNorthLat(TARGET_LAT, 50.0), TARGET_LNG, 0.0)
+        assertTrue(controller.nearTarget)
+        assertFalse(controller.computing)
+        routes.gate(TARGET_LAT).countDown()
+        Thread.sleep(SETTLE_MS)
+        assertEquals(initialRevision, controller.current!!.revision)
+        assertTrue(controller.nearTarget)
+
+        val manualRoutes = GatedRoutes()
+        val (manual, _) = controller(manualRoutes)
+        manual.onFix(offsetNorthLat(TARGET_LAT, 50.0), TARGET_LNG, 0.0)
+        manual.setTarget(TARGET_LAT, TARGET_LNG, RIDER_LAT, RIDER_LNG)
+        assertTrue(manual.nearTarget)
+        manualRoutes.gate(TARGET_LAT).countDown()
+        Thread.sleep(SETTLE_MS)
+        assertEquals(NavigationStatus.READY, manual.current?.status)
+        assertTrue(manual.nearTarget)
+    }
+
+    @Test
+    fun `replacing or clearing target resets proximity and restore publishes cold-start target`() {
+        val store = FakeStore(stored = null, directionPoint = TARGET_LAT to TARGET_LNG)
+        val (controller, _) = controller(GatedRoutes(), store)
+        controller.onFix(offsetNorthLat(TARGET_LAT, 40.0), TARGET_LNG, 0.0)
+        controller.restore()
+        Thread.sleep(SETTLE_MS)
+
+        assertEquals(TARGET_LAT to TARGET_LNG, controller.currentTarget)
+        assertTrue(controller.nearTarget)
+
+        val nextLat = offsetNorthLat(TARGET_LAT, 150.0)
+        controller.setTarget(nextLat, TARGET_LNG, RIDER_LAT, RIDER_LNG)
+        assertEquals(nextLat to TARGET_LNG, controller.currentTarget)
+        assertFalse(controller.nearTarget)
+
+        controller.onFix(offsetNorthLat(nextLat, 30.0), TARGET_LNG, 0.0)
+        assertTrue(controller.nearTarget)
+        controller.clear()
+        assertNull(controller.currentTarget)
+        assertFalse(controller.nearTarget)
+    }
+
+    private fun offsetNorthLat(latitude: Double, meters: Double): Double =
+        latitude + meters / 111_195.0
 
     private companion object {
         const val RIDER_LAT = 52.2

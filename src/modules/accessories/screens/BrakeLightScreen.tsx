@@ -1,4 +1,5 @@
 import type { TrioIcons } from '@/components/base/IconTrio'
+import { InlineError } from '@/components/base/InlineError'
 import { PageScrollView } from '@/components/base/PageScrollView'
 import { useEffect, useRef, useState } from 'react'
 import { AppState, StyleSheet } from 'react-native'
@@ -180,7 +181,7 @@ export function BrakeLightScreen({
               />
             </SettingsCard>
 
-            {problem ? <Text style={styles.problem}>{problem}</Text> : null}
+            <InlineError message={problem} />
           </>
         )}
       </PageScrollView>
@@ -192,5 +193,4 @@ const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: theme.neutral.bg },
   content: { padding: 12, gap: 10, paddingBottom: 40 },
   hint: { color: theme.neutral.textMuted, fontSize: 12, lineHeight: 16 },
-  problem: { color: theme.palette.red.color, fontSize: 12 },
 })

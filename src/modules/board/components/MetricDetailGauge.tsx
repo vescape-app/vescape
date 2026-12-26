@@ -4,6 +4,8 @@ import type { SharedValue } from 'react-native-reanimated'
 import { SpeakerHighIcon, StopIcon } from 'phosphor-react-native'
 
 import { Button } from '@/components/base/Button'
+import { presentQuantity } from '@/helpers/units'
+import { useUserPreferences } from '@/hooks/useUserPreferences'
 import { useAlertTest } from '@/modules/alerts/hooks/useAlertTest'
 import { useResolvedAlertRules } from '@/modules/alerts/hooks/useResolvedAlertRules'
 import { toTestRule } from '@/modules/alerts/lib/alertTest'
@@ -25,6 +27,7 @@ export function MetricDetailGauge({
   max = metric.chartRange.max,
 }: MetricDetailGaugeProps) {
   const { alerts, hotRange } = useMetricGaugeDecor(metric)
+  const presentation = presentQuantity(metric, useUserPreferences())
   const alertRules = useResolvedAlertRules()
   const testRules = useMemo(
     () => alertRules.filter((rule) => rule.controlId === metric.controlId).map(toTestRule),
@@ -44,8 +47,7 @@ export function MetricDetailGauge({
       min={min}
       max={max}
       color={metric.color}
-      unit={metric.unit}
-      decimals={metric.decimals}
+      presentation={presentation}
       alerts={alerts}
       hotRange={hotRange}
       headerRight={

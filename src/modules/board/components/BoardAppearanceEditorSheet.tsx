@@ -1,10 +1,12 @@
-import { useRef, useState, type RefObject } from 'react'
-import { Alert, Pressable, StyleSheet, View } from 'react-native'
+import { useState, type RefObject } from 'react'
+import { Pressable, StyleSheet, View } from 'react-native'
 import { CaretRightIcon, PencilSimpleIcon } from 'phosphor-react-native'
 
+import { InlineError } from '@/components/base/InlineError'
 import { Text } from '@/components/base/Text'
 import { EdgeDrawer } from '@/components/overlays/EdgeDrawer'
 import { theme } from '@/constants/theme'
+import { useAsyncAction } from '@/hooks/useAsyncAction'
 import { useResolvedNeutralColors } from '@/hooks/useTheme'
 import { AnimatedBoardPreview } from '@/modules/board/components/add-board-wizard/AnimatedBoardPreview'
 import { BoardColorPicker } from '@/modules/board/components/add-board-wizard/BoardColorPicker'
@@ -34,23 +36,16 @@ export function BoardAppearanceEditorSheet({
   const selectedColor = validColorId(railColorId)
   const [railPage, setRailPage] = useState(false)
   const [brand, setBrand] = useState<RailBrand | null>(null)
-  const [saving, setSaving] = useState(false)
-  const pending = useRef(false)
+  const { run, pending, error, clearError } = useAsyncAction()
 
-  const select = async (rail: RailId, color: RailColorId) => {
-    if (pending.current) return
+  const select = (rail: RailId, color: RailColorId) => {
+    if (pending) return
     setRailPage(false)
     if (rail === selectedRail && color === selectedColor) return
-    pending.current = true
-    setSaving(true)
-    try {
-      await onSave(rail, color)
-    } catch {
-      Alert.alert('Could not save board appearance', 'Please select it again to retry.')
-    } finally {
-      pending.current = false
-      setSaving(false)
-    }
+    void run(
+      () => onSave(rail, color),
+      'Could not save board appearance. Select it again to retry.',
+    )
   }
 
   return (
@@ -58,8 +53,10 @@ export function BoardAppearanceEditorSheet({
       visible={visible}
       triggerRef={triggerRef}
       onBack={railPage ? () => setRailPage(false) : undefined}
+      beforeClose={async () => !pending}
       onClose={() => {
         setRailPage(false)
+        clearError()
         onClose()
       }}
       title={railPage ? 'Rails' : 'Board appearance'}
@@ -72,17 +69,18 @@ export function BoardAppearanceEditorSheet({
         <RailGrid
           brand={brand}
           railId={selectedRail}
-          onSelect={(rail) => void select(rail, selectedColor)}
+          onSelect={(rail) => select(rail, selectedColor)}
         />
       ) : (
-        <View style={styles.content} pointerEvents={saving ? 'none' : 'auto'}>
+        <View style={styles.content} pointerEvents={pending ? 'none' : 'auto'}>
           <View style={styles.preview}>
             <AnimatedBoardPreview railId={selectedRail} railColorId={selectedColor} size={220} />
           </View>
           <BoardColorPicker
             railColorId={selectedColor}
-            onRailColorChange={(color) => void select(selectedRail, color)}
+            onRailColorChange={(color) => select(selectedRail, color)}
           />
+          <InlineError message={error} align="center" />
           <Pressable
             style={[styles.railButton, { borderColor: neutral.border }]}
             onPress={() => {

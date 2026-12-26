@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { type LayoutChangeEvent, StyleSheet, View } from 'react-native'
 import { Canvas } from '@shopify/react-native-skia'
+import { InlineError } from '@/components/base/InlineError'
 import { MonoText } from '@/components/base/MonoValue'
 import { Gesture, GestureDetector } from 'react-native-gesture-handler'
 import Animated, {
@@ -372,7 +373,7 @@ export function RemoteTiltPad({
           height={24}
         />
       </Canvas>
-      {error ? <Text accessibilityRole="alert">{error}</Text> : null}
+      <InlineError message={error} />
       {readOnly ? (
         <Text style={styles.readOnlyNote}>{readOnlyLabel ?? 'Sensor controlled'}</Text>
       ) : (

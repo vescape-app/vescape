@@ -29,25 +29,41 @@ const fixedMapStyleFiles = new Set([
   'src/modules/map/constants/satelliteDarkMapStyle.ts',
 ])
 
-const reviewedInheritedControlSurfaces = new Set([
-  'src/components/controls/PillSelector.tsx',
-  'src/components/forms/SearchInput.tsx',
-  'src/modules/board/components/BrandPills.tsx',
-  'src/modules/history/components/HistoryPanelNav.tsx',
-  'src/modules/history/components/HistoryRideLabel.tsx',
-  'src/modules/map/components/MapStyleSwitch.tsx',
-  'src/modules/ride-together/components/BroadcastGlyph.tsx',
-  'src/screens/showcase/controls/ExpandableCircleMenuShowcase.tsx',
+const surfaceComponentFiles = new Set([
+  'src/constants/theme.ts',
+  'src/components/controls/surface.tsx',
 ])
+
+const directControlForegroundUses: Record<string, number> = {
+  'src/app/settings/components/theme.tsx': 4,
+  'src/components/controls/PillSelector.tsx': 2,
+  'src/components/controls/RadioIndicator.tsx': 1,
+  'src/components/controls/SegmentedToggle.tsx': 2,
+  'src/components/controls/Switch.tsx': 3,
+  'src/components/controls/pillSelectorShared.ts': 4,
+  'src/components/forms/DateField.tsx': 1,
+  'src/components/forms/DropdownOptionList.tsx': 1,
+  'src/components/forms/Input.tsx': 2,
+  'src/components/forms/SearchInput.tsx': 2,
+  'src/components/widgets/SelectWidget.tsx': 5,
+  'src/components/widgets/StepperWidget.tsx': 2,
+  'src/modules/board/components/BoardAppearanceEditorSheet.tsx': 2,
+  'src/modules/board/components/BoardConfigFieldEditor.tsx': 4,
+  'src/modules/board/components/BoardPill.tsx': 1,
+  'src/modules/board/components/BrandPills.tsx': 1,
+  'src/modules/board/components/FloatingBar.tsx': 3,
+  'src/modules/diagnostics/DiagnosticErrorBoundary.tsx': 1,
+  'src/modules/history/components/HistoryMetricTabs.tsx': 2,
+  'src/modules/map-points/components/MapTargetSheetHost.tsx': 2,
+  'src/modules/profile/components/CountryPicker.tsx': 3,
+  'src/modules/ride-together/components/BroadcastGlyph.tsx': 1,
+  'src/screens/main/history/HistoryStatsBar.tsx': 2,
+  'src/screens/main/overlays/ActiveNavigationTopBar.tsx': 2,
+  'src/screens/showcase/controls/ButtonShowcases.tsx': 2,
+}
 
 const controlForegroundPattern =
   /^(?:(?:theme\.)?control\.(?:text|textMuted|icon)|CONTROL_INK\.\w+)$/
-const controlBackgroundPattern = /^(?:theme\.)?control\.background\w*$/
-const controlBackgroundHelpers = new Set([
-  'useColoredAction',
-  'resolveColoredAction',
-  'useColoredControlSurface',
-])
 
 const rawColorPattern =
   /^(?:#[\da-f]{3,4}|#[\da-f]{6}|#[\da-f]{8}|(?:rgb|rgba|hsl|hsla)\([^)]*\))$/i
@@ -56,7 +72,11 @@ function sourceFiles(directory: string): string[] {
   return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
     const path = join(directory, entry.name)
     if (entry.isDirectory()) return sourceFiles(path)
-    return /\.(ts|tsx)$/.test(entry.name) && !entry.name.endsWith('.test.ts') ? [path] : []
+    return /\.(ts|tsx)$/.test(entry.name) &&
+      !entry.name.endsWith('.test.ts') &&
+      !entry.name.endsWith('.test.tsx')
+      ? [path]
+      : []
   })
 }
 
@@ -64,23 +84,8 @@ function isThemePath(node: ts.Node, path: string): boolean {
   return ts.isPropertyAccessExpression(node) && node.getText() === path
 }
 
-function isCallTo(node: ts.Node, matches: (name: string) => boolean): boolean {
-  return ts.isCallExpression(node) && matches(node.expression.getText())
-}
-
-function isControlForeground(node: ts.Node): boolean {
-  return (
-    (ts.isPropertyAccessExpression(node) && controlForegroundPattern.test(node.getText())) ||
-    isCallTo(node, (name) => name === 'useColoredActionForeground')
-  )
-}
-
-function paintsControlSurface(node: ts.Node): boolean {
-  return (
-    (ts.isPropertyAccessExpression(node) && controlBackgroundPattern.test(node.getText())) ||
-    (ts.isSpreadAssignment(node) && node.expression.getText() === 'widgetSurface') ||
-    isCallTo(node, (name) => controlBackgroundHelpers.has(name))
-  )
+function isDirectControlForeground(node: ts.Node): boolean {
+  return ts.isPropertyAccessExpression(node) && controlForegroundPattern.test(node.getText())
 }
 
 function isInsideStaticStyle(node: ts.Node): boolean {
@@ -95,8 +100,7 @@ export function checkThemeColors(source: string, filename: string): string[] {
   const file = ts.createSourceFile(filename, source, ts.ScriptTarget.Latest, true)
   const problems: string[] = []
   let fixedDarkCount = 0
-  let controlForeground: ts.Node | undefined
-  let hasControlSurface = false
+  let directControlForegroundCount = 0
 
   function report(node: ts.Node, message: string) {
     const { line } = file.getLineAndCharacterOfPosition(node.getStart(file))
@@ -105,8 +109,9 @@ export function checkThemeColors(source: string, filename: string): string[] {
 
   function visit(node: ts.Node) {
     if (isThemePath(node, 'theme.palette.slate')) fixedDarkCount++
-    if (isControlForeground(node)) controlForeground ??= node
-    if (paintsControlSurface(node)) hasControlSurface = true
+    if (!surfaceComponentFiles.has(filename) && isDirectControlForeground(node)) {
+      directControlForegroundCount++
+    }
 
     if (
       (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) &&
@@ -130,17 +135,14 @@ export function checkThemeColors(source: string, filename: string): string[] {
   }
 
   visit(file)
-  const inheritsControlSurface = controlForeground !== undefined && !hasControlSurface
-  const reviewed = reviewedInheritedControlSurfaces.has(filename)
-  if (controlForeground && inheritsControlSurface && !reviewed) {
-    report(
-      controlForeground,
-      'control foreground without a control surface; use theme.neutral or review the parent surface',
+
+  const approvedControlForegrounds = directControlForegroundUses[filename] ?? 0
+  if (directControlForegroundCount !== approvedControlForegrounds) {
+    problems.push(
+      `${filename}: direct control foreground uses: ${directControlForegroundCount}, approved: ${approvedControlForegrounds} (use useSurfaceColors or useAccentColor)`,
     )
   }
-  if (reviewed && !inheritsControlSurface) {
-    problems.push(`${filename}: remove the stale reviewed control surface entry`)
-  }
+
   const expected = fixedDarkUses[filename] ?? 0
   if (fixedDarkCount !== expected) {
     problems.push(

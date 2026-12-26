@@ -20,7 +20,8 @@ import { SettingsSheet } from '@/screens/main/overlays/SettingsSheet'
 import { ConnectedBoardPill } from '@/modules/board/components/ConnectedBoardPill'
 import { BoardIssueDrawers } from '@/modules/board/components/BoardIssueDrawers'
 import type { BoardPowerOffFeedback } from '@/modules/board/lib/boardPowerOffFeedback'
-import { useColoredActionForeground } from '@/hooks/useTheme'
+import { useAccentColor } from '@/components/controls/accent'
+import { useSurfaceColors } from '@/components/controls/surface'
 import { BoardSelectorAccessories } from '@/screens/main/overlays/BoardSelectorAccessories'
 import { AccessoryIcon } from '@/modules/accessories/constants/accessoryIcon'
 import {
@@ -116,8 +117,11 @@ export function TopBar({
     },
     [],
   )
-  const powerOffIconColor = useColoredActionForeground(
+  const controlSurface = useSurfaceColors('control')
+  const powerOffIconColor = useAccentColor(
     powerOffFeedback?.variant === 'error' ? theme.status.error.color : theme.status.success.color,
+    'icon',
+    'control',
   )
   const pendingExit = useRef<{
     kind: 'warnings' | 'faults' | 'edit' | 'config' | 'accessory'
@@ -268,7 +272,9 @@ export function TopBar({
             accessibilityLiveRegion="polite"
           >
             <PowerIcon size={13} color={powerOffIconColor} weight="bold" />
-            <Text style={styles.feedbackText}>{powerOffFeedback.message}</Text>
+            <Text style={[styles.feedbackText, { color: controlSurface.text }]}>
+              {powerOffFeedback.message}
+            </Text>
           </View>
         </View>
       ) : null}
@@ -396,7 +402,6 @@ const styles = StyleSheet.create({
     backgroundColor: theme.control.background,
   },
   feedbackText: {
-    color: theme.control.text,
     fontSize: 12,
     fontWeight: '700',
   },

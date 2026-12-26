@@ -1,13 +1,11 @@
+import { useAccentColor } from '@/components/controls/accent'
 import {
   ExpandableCircleMenu,
   type ExpandableCircleMenuSize,
 } from '@/components/controls/ExpandableCircleMenu'
+import { useSurfaceColors } from '@/components/controls/surface'
 import { useMapServicesStore } from '@/modules/map/store/mapServicesStore'
-import {
-  useColoredActionForeground,
-  useResolvedAccentColors,
-  useThemeStore,
-} from '@/hooks/useTheme'
+import { useResolvedAccentColors, useThemeStore } from '@/hooks/useTheme'
 import { MAP_STYLES, type MapStyleKey } from '@/modules/map/constants/mapStyles'
 import { theme } from '@/constants/theme'
 
@@ -29,7 +27,9 @@ export function MapStyleSwitch({
   const accents = useResolvedAccentColors()
   const light = useThemeStore((state) => state.resolvedTheme === 'light')
   const mapyConfigured = useMapServicesStore((state) => state.mapyTileUrlTemplate != null)
-  const activeForeground = useColoredActionForeground(theme.palette.sky.color)
+  const activeForeground = useAccentColor('sky', 'icon', 'control')
+  const inactiveLightForeground = useAccentColor('sky', 'icon', 'neutral')
+  const controlSurface = useSurfaceColors('control')
   const iconSize = size === 'sm' ? 18 : 21
   const availableStyles = mapyConfigured
     ? MAP_STYLES
@@ -52,8 +52,8 @@ export function MapStyleSwitch({
           effectiveActiveKey === style.key
             ? activeForeground
             : light
-              ? accents.sky.color
-              : theme.palette.mono.white
+              ? inactiveLightForeground
+              : controlSurface.icon
         }
         weight={effectiveActiveKey === style.key ? 'fill' : 'bold'}
       />

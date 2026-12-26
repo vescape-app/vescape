@@ -1,11 +1,13 @@
 import definitions from '@/../modules/vescape-core/shared/alert-preset-definitions.json'
 import {
-  formatSpeedValue,
-  speedUnit,
-  temperatureFromC,
+  formatQuantity,
+  presentQuantity,
   type DistanceUnit,
+  type Quantity,
   type TemperatureUnit,
+  type UnitPreferences,
 } from '@/helpers/units'
+import { ALERT_METRIC_TELEMETRY } from '@/modules/alerts/constants/metricLabels'
 import type { AlertRule, AlertTestRule, AlertPresetLevel, AlertPresetMetric } from 'vescape-core'
 import {
   GEIGER_LEVELS,
@@ -30,16 +32,30 @@ export function supportsBoardConfigMatch(metric: AlertPresetMetric): boolean {
   return ALERT_PRESET_CONFIG_FIELDS[metric] != null
 }
 
-const ALERT_PRESET_UNIT: Record<AlertPresetMetric, string> = {
-  battery: '%',
-  duty: '%',
-  speed: ' km/h',
-  'motor-temp': '°',
-  'controller-temp': '°',
+export function formatThresholdNumber(
+  value: number,
+  quantity: Quantity | undefined,
+  preferences: UnitPreferences,
+): string {
+  return formatQuantity(value, quantity, preferences, quantity === 'speed' ? 1 : 0)
 }
 
-function isTempPresetMetric(metric: AlertPresetMetric): boolean {
-  return metric === 'motor-temp' || metric === 'controller-temp'
+function presetThresholdFormatter(metric: AlertPresetMetric, preferences: UnitPreferences) {
+  const config = ALERT_METRIC_TELEMETRY[metric]
+  const { unit } = presentQuantity(config, preferences)
+  const suffix =
+    config.quantity === 'speed' ? ` ${unit}` : config.quantity === 'temperature' ? '°' : unit
+  const number = (value: number) => formatThresholdNumber(value, config.quantity, preferences)
+  return { number, withUnit: (value: number) => `${number(value)}${suffix}` }
+}
+
+export function formatThresholdMarker(
+  metric: AlertPresetMetric,
+  value: number,
+  preferences: UnitPreferences,
+): string {
+  const { number, withUnit } = presetThresholdFormatter(metric, preferences)
+  return metric === 'speed' ? number(value) : withUnit(value)
 }
 
 export function formatAlertPresetSummary(
@@ -49,20 +65,14 @@ export function formatAlertPresetSummary(
   temperatureUnit: TemperatureUnit = 'celsius',
 ): string | null {
   if (specs.length === 0) return null
-  const unit = metric === 'speed' ? ` ${speedUnit(distanceUnit)}` : ALERT_PRESET_UNIT[metric]
-  const number = (value: number) =>
-    metric === 'speed'
-      ? formatSpeedValue(value, distanceUnit, 1)
-      : isTempPresetMetric(metric)
-        ? Math.round(temperatureFromC(value, temperatureUnit))
-        : Math.round(value)
+  const { number, withUnit } = presetThresholdFormatter(metric, { distanceUnit, temperatureUnit })
   return specs
     .map((spec) => {
       if (spec.thresholdMax != null) {
-        return `${number(spec.threshold)}–${number(spec.thresholdMax)}${unit}`
+        return `${number(spec.threshold)}–${withUnit(spec.thresholdMax)}`
       }
       const repeat = spec.repeatEverySeconds == null ? '' : '↻'
-      return `${number(spec.threshold)}${unit}${repeat}`
+      return `${withUnit(spec.threshold)}${repeat}`
     })
     .join(', ')
 }
@@ -79,22 +89,15 @@ export function describeAlertRules(
   temperatureUnit: TemperatureUnit = 'celsius',
 ): string | null {
   if (specs.length === 0) return null
-  const unit = metric === 'speed' ? ` ${speedUnit(distanceUnit)}` : ALERT_PRESET_UNIT[metric]
-  const number = (value: number) =>
-    metric === 'speed'
-      ? formatSpeedValue(value, distanceUnit, 1)
-      : isTempPresetMetric(metric)
-        ? Math.round(temperatureFromC(value, temperatureUnit))
-        : Math.round(value)
-  const value = (threshold: number) => `${number(threshold)}${unit}`
+  const { withUnit } = presetThresholdFormatter(metric, { distanceUnit, temperatureUnit })
 
   const range = specs.find((spec) => spec.thresholdMax != null)
   const ceiling = range?.thresholdMax
   if (range && ceiling != null) {
-    return `Ticks like a Geiger counter from ${value(range.threshold)},\nfaster the deeper you go, solid tone at ${value(ceiling)}.`
+    return `Ticks like a Geiger counter from ${withUnit(range.threshold)},\nfaster the deeper you go, solid tone at ${withUnit(ceiling)}.`
   }
 
-  const points = joinList(specs.map((spec) => value(spec.threshold)))
+  const points = joinList(specs.map((spec) => withUnit(spec.threshold)))
   const repeat = specs.find((spec) => spec.repeatEverySeconds != null)
   if (metric === 'battery') return `Speaks the charge left at ${points}.`
   const nag = repeat

@@ -9,10 +9,12 @@ import Animated, {
 import type { Icon } from 'phosphor-react-native'
 
 import { Text } from '@/components/base/Text'
+import { useAccentColor } from '@/components/controls/accent'
+import { SurfaceProvider } from '@/components/controls/surface'
+import type { Surface } from '@/constants/surfaceColors'
 import { interaction, theme } from '@/constants/theme'
 import {
   useColoredAction,
-  useColoredActionForeground,
   useDisabledControlColors,
   useResolvedColor,
   useResolvedControlColors,
@@ -200,12 +202,13 @@ function usePillItemColors(
 ) {
   const disabledColors = useDisabledControlColors()
   const control = useResolvedControlColors()
+  const accentToken = color?.color ?? theme.palette.green.color
   const accentBorder = useResolvedColor(color?.border ?? theme.palette.green.border)
-  const resolvedAccent = useResolvedColor(color?.color ?? theme.palette.green.color)
-  const coloredBackground = useColoredAction(color?.color ?? theme.palette.green.color)
-  const accentColor = useColoredActionForeground(color?.color ?? theme.palette.green.color)
+  const coloredBackground = useColoredAction(accentToken)
+  const accentColor = useAccentColor(accentToken, 'text', 'control')
+  const neutralAccent = useAccentColor(accentToken, 'text', 'neutral')
   const dimmedAccent = inactiveTone === 'full' ? accentColor : theme.alpha(accentColor, 0.6)
-  const inactiveAccent = useLightTabs ? resolvedAccent : dimmedAccent
+  const inactiveAccent = useLightTabs ? neutralAccent : dimmedAccent
   if (disabled) {
     return {
       accentBorder: disabledColors.border,
@@ -348,6 +351,8 @@ export function PillSelectorItem({
     openMenu(id, pillRef, menuContent)
   }, [id, menuItems, hasMenu, openMenu])
 
+  const itemSurface: Surface = useLightTabs && !active ? 'neutral' : 'control'
+
   return (
     <Animated.View
       ref={pillRef}
@@ -394,17 +399,19 @@ export function PillSelectorItem({
         onLongPress={hasMenu ? handleLongPress : undefined}
         delayLongPress={400}
       >
-        <PillSelectorItemContent
-          {...resolved}
-          label={label}
-          icon={IconComp}
-          accentColor={accentColor}
-          inactiveAccent={inactiveAccent}
-          hint={hint}
-          hintGap={hintGap}
-          badge={badge}
-          labelStyle={labelStyle}
-        />
+        <SurfaceProvider surface={itemSurface}>
+          <PillSelectorItemContent
+            {...resolved}
+            label={label}
+            icon={IconComp}
+            accentColor={accentColor}
+            inactiveAccent={inactiveAccent}
+            hint={hint}
+            hintGap={hintGap}
+            badge={badge}
+            labelStyle={labelStyle}
+          />
+        </SurfaceProvider>
       </Pressable>
     </Animated.View>
   )

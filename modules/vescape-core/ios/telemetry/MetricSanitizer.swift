@@ -86,32 +86,44 @@ internal struct FreeSpinCarry {
 
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/sanitizers/FreeSpinMetricSanitizer.kt
 internal struct FreeSpinState {
-  var previous: BucketTelemetryPoint?
+  var recent: [BucketTelemetryPoint] = []
   var latch: FreeSpinLatch?
 
+  var previous: BucketTelemetryPoint? { recent.last }
+
   func advance(_ point: BucketTelemetryPoint) -> (FreeSpinState, Bool) {
-    let pair = previous.flatMap { SamplePair($0, point) }
+    let anchor = recent.last { point.capturedAtMs - $0.capturedAtMs >= PAIR_MIN_GAP_MS }
+    let pair = anchor.flatMap { SamplePair($0, point) }
+    let nextRecent = appendRecent(recent, point)
     if var latch {
       latch.loadedStreak = pair?.loaded == true ? latch.loadedStreak + 1 : 0
+      latch.steadySamples = nextSteadySamples(latch.steadySamples, pair: pair, point: point)
+      let steadyRiding = isSteadyRiding(latch.steadySamples)
       let returned = abs(point.speedCentiKmh) <= latch.speedBeforeCentiKmh + RETURN_MARGIN_CENTI_KMH
       let stuck = pair.map { abs($0.currentA) < STUCK_CURRENT_A } ?? false
       let timedOut = point.capturedAtMs - latch.startedAtMs > LATCH_TIMEOUT_MS && !stuck
-      if !returned && latch.loadedStreak < LOADED_STREAK_TO_RELEASE && !timedOut {
-        return (FreeSpinState(previous: point, latch: latch), true)
+      if !returned && latch.loadedStreak < LOADED_STREAK_TO_RELEASE && !steadyRiding && !timedOut {
+        return (FreeSpinState(recent: nextRecent, latch: latch), true)
       }
     }
-    if let previous, pair?.spinUp == true {
-      let latch = FreeSpinLatch(startedAtMs: point.capturedAtMs, speedBeforeCentiKmh: abs(previous.speedCentiKmh))
-      return (FreeSpinState(previous: point, latch: latch), true)
+    if let anchor, pair?.spinUp == true {
+      let latch = FreeSpinLatch(startedAtMs: point.capturedAtMs, speedBeforeCentiKmh: abs(anchor.speedCentiKmh))
+      return (FreeSpinState(recent: nextRecent, latch: latch), true)
     }
-    return (FreeSpinState(previous: point), false)
+    return (FreeSpinState(recent: nextRecent), false)
   }
+}
+
+internal struct FreeSpinSteadySample {
+  let atMs: Int64
+  let currentA: Double
 }
 
 internal struct FreeSpinLatch {
   let startedAtMs: Int64
   let speedBeforeCentiKmh: Int
   var loadedStreak = 0
+  var steadySamples: [FreeSpinSteadySample] = []
 }
 
 private let LOADED_EFFORT_A_PER_KMH_S = 6.5
@@ -121,10 +133,52 @@ private let LOADED_EFFORT_RATIO = 0.7
 private let LOADED_MIN_ACCEL_KMH_S = 2.0
 private let LOADED_STREAK_TO_RELEASE = 3
 private let RETURN_MARGIN_CENTI_KMH = 500
-private let LATCH_TIMEOUT_MS: Int64 = 15_000
+private let LATCH_TIMEOUT_MS: Int64 = 10_000
 private let STUCK_CURRENT_A = 5.0
-private let PAIR_MIN_GAP_MS: Int64 = 5
+private let STEADY_WINDOW_MS: Int64 = 1_000
+private let STEADY_MIN_CURRENT_A = 8.0
+private let PAIR_MIN_GAP_MS: Int64 = 300
 private let PAIR_MAX_GAP_MS: Int64 = 1_500
+
+private func appendRecent(_ recent: [BucketTelemetryPoint], _ point: BucketTelemetryPoint) -> [BucketTelemetryPoint] {
+  var updated = recent
+  updated.append(point)
+  let cutoffMs = point.capturedAtMs - PAIR_MIN_GAP_MS
+  let newestAtOrBeforeCutoff = updated.lastIndex { $0.capturedAtMs <= cutoffMs }
+  let startIndex = (newestAtOrBeforeCutoff ?? 0) > 0 ? newestAtOrBeforeCutoff! : 0
+  return updated[startIndex...].filter {
+    let gap = point.capturedAtMs - $0.capturedAtMs
+    return gap >= 0 && gap <= PAIR_MAX_GAP_MS
+  }
+}
+
+private func nextSteadySamples(
+  _ previous: [FreeSpinSteadySample],
+  pair: SamplePair?,
+  point: BucketTelemetryPoint
+) -> [FreeSpinSteadySample] {
+  guard let pair, abs(pair.accelKmhS) < LOADED_MIN_ACCEL_KMH_S else { return [] }
+  let sample = FreeSpinSteadySample(atMs: point.capturedAtMs, currentA: Double(abs(point.motorCurrentMa)) / 1_000.0)
+  var updated = previous.last.map { point.capturedAtMs < $0.atMs } == true ? [] : previous
+  updated.append(sample)
+  var startIndex = 0
+  while updated.count - startIndex >= 2 && point.capturedAtMs - updated[startIndex + 1].atMs >= STEADY_WINDOW_MS {
+    startIndex += 1
+  }
+  return startIndex == 0 ? updated : Array(updated[startIndex...])
+}
+
+private func isSteadyRiding(_ samples: [FreeSpinSteadySample]) -> Bool {
+  guard samples.count >= 2 else { return false }
+  let spanMs = samples.last!.atMs - samples.first!.atMs
+  guard spanMs >= STEADY_WINDOW_MS else { return false }
+  var area = 0.0
+  for i in 1..<samples.count {
+    let dt = Double(samples[i].atMs - samples[i - 1].atMs)
+    area += (samples[i - 1].currentA + samples[i].currentA) / 2.0 * dt
+  }
+  return area / Double(spanMs) >= STEADY_MIN_CURRENT_A
+}
 
 private struct SamplePair {
   let accelKmhS: Double

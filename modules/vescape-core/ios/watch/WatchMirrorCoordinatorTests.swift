@@ -25,6 +25,7 @@ final class WatchMirrorCoordinatorTests: XCTestCase {
     func pushSettings(_ settings: WatchSettings) { self.settings += 1 }
     func pushWeather(_ weather: WatchWeather) {}
     func pushRoute(_ payload: [String: Any]) {}
+    func pushDirectionPoint(_ payload: [String: Any]) {}
     func pushBoard(_ board: WatchBoardLights) {}
     func pushRideNotices(_ notices: [RideNotice]) {}
     func pushLastBattery(_ battery: WatchLastBattery?) { batteries.append(battery) }
@@ -39,7 +40,8 @@ final class WatchMirrorCoordinatorTests: XCTestCase {
     func subscribe(
       routeChanged: @escaping () -> Void,
       weatherChanged: @escaping (WatchWeather) -> Void,
-      routePayload: @escaping ([String: Any]) -> Void
+      routePayload: @escaping ([String: Any]) -> Void,
+      directionPointPayload: @escaping ([String: Any]) -> Void
     ) -> () -> Void {
       subscribed += 1
       changed = routeChanged

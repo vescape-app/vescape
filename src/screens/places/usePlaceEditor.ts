@@ -21,6 +21,7 @@ import {
   type PlaceIcon,
 } from '@/modules/map/store/placeStore'
 import type { PlaceEditorParams } from '@/navigation/routes'
+import { useAsyncAction } from '@/hooks/useAsyncAction'
 
 const DEFAULT_PLACE_ICON: PlaceIcon = 'pin'
 
@@ -66,10 +67,8 @@ export function usePlaceEditor(
   const [viewport, setViewport] = useState({ width: 0, height: 0 })
   const [mapReady, setMapReady] = useState(false)
   const [initialized, setInitialized] = useState(false)
-  const [saving, setSaving] = useState(false)
-  const [saveError, setSaveError] = useState<string | null>(null)
-  const [deleting, setDeleting] = useState(false)
-  const [deleteError, setDeleteError] = useState<string | null>(null)
+  const saveAction = useAsyncAction()
+  const deleteAction = useAsyncAction()
   const [confirmDeleteVisible, setConfirmDeleteVisible] = useState(false)
 
   const initializedRef = useRef(false)
@@ -199,64 +198,42 @@ export function usePlaceEditor(
     [icon],
   )
 
-  const handleSave = useCallback(async () => {
+  const handleSave = async () => {
     const trimmed = name.trim()
     if (!trimmed) return
-    setSaving(true)
-    setSaveError(null)
-    try {
-      const [lon, lat] = cameraCenter
-      await storeSave({
-        id: existingPlace?.id ?? generatePlaceId(),
-        preset: existingPlace?.preset ?? 'custom',
-        name: trimmed,
-        icon,
-        centerLatitude: lat,
-        centerLongitude: lon,
-        privacyZoneEnabled,
-        privacyRadiusMeters,
-      })
-      onDone()
-    } catch {
-      setSaveError("Couldn't save. Try again.")
-    } finally {
-      setSaving(false)
-    }
-  }, [
-    name,
-    cameraCenter,
-    existingPlace,
-    storeSave,
-    icon,
-    privacyZoneEnabled,
-    privacyRadiusMeters,
-    onDone,
-  ])
+    const [lon, lat] = cameraCenter
+    const saved = await saveAction.run(
+      () =>
+        storeSave({
+          id: existingPlace?.id ?? generatePlaceId(),
+          preset: existingPlace?.preset ?? 'custom',
+          name: trimmed,
+          icon,
+          centerLatitude: lat,
+          centerLongitude: lon,
+          privacyZoneEnabled,
+          privacyRadiusMeters,
+        }),
+      "Couldn't save. Try again.",
+    )
+    if (saved) onDone()
+  }
 
-  const openConfirmDelete = useCallback(() => {
-    setDeleteError(null)
-    setConfirmDeleteVisible(true)
-  }, [])
+  const showConfirmDelete = (visible: boolean) => {
+    deleteAction.clearError()
+    setConfirmDeleteVisible(visible)
+  }
 
-  const closeConfirmDelete = useCallback(() => {
-    setDeleteError(null)
+  const handleDeleteConfirm = async () => {
+    if (!existingPlace) return
+    const deleted = await deleteAction.run(
+      () => storeRemove(existingPlace.id),
+      "Couldn't delete. Try again.",
+    )
+    if (!deleted) return
     setConfirmDeleteVisible(false)
-  }, [])
-
-  const handleDeleteConfirm = useCallback(async () => {
-    if (!existingPlace || deleting) return
-    setDeleting(true)
-    setDeleteError(null)
-    try {
-      await storeRemove(existingPlace.id)
-      setConfirmDeleteVisible(false)
-      onDone()
-    } catch {
-      setDeleteError("Couldn't delete. Try again.")
-    } finally {
-      setDeleting(false)
-    }
-  }, [existingPlace, deleting, storeRemove, onDone])
+    onDone()
+  }
 
   const rawCircleDiameter = privacyZoneEnabled
     ? radiusDiameterPx(privacyRadiusMeters, cameraZoom, cameraCenter[1])
@@ -267,10 +244,10 @@ export function usePlaceEditor(
 
   return {
     loaded: loaded && initialized,
-    saving,
-    saveError,
-    deleting,
-    deleteError,
+    saving: saveAction.pending,
+    saveError: saveAction.error,
+    deleting: deleteAction.pending,
+    deleteError: deleteAction.error,
     title: existingPlace ? `Edit ${existingPlace.name}` : 'New place',
     isExisting: existingPlace != null,
     existingPlaceName: existingPlace?.name ?? null,
@@ -285,8 +262,8 @@ export function usePlaceEditor(
     cameraZoom,
     circleDiameter,
     confirmDeleteVisible,
-    openConfirmDelete,
-    closeConfirmDelete,
+    openConfirmDelete: () => showConfirmDelete(true),
+    closeConfirmDelete: () => showConfirmDelete(false),
     setViewport,
     setMapReady,
     handleCameraChanged,

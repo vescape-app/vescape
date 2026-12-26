@@ -14,6 +14,7 @@ import { Gesture, GestureDetector } from 'react-native-gesture-handler'
 import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated'
 import { scheduleOnRN } from 'react-native-worklets'
 
+import { InlineError } from '@/components/base/InlineError'
 import { PageScrollView } from '@/components/base/PageScrollView'
 import { Button } from '@/components/base/Button'
 import { Text } from '@/components/base/Text'
@@ -414,7 +415,7 @@ export function RailGeneratorPrototypeScreen() {
             autoCorrect={false}
             style={styles.outputInput}
           />
-          {presetError ? <Text style={styles.presetError}>{presetError}</Text> : null}
+          <InlineError message={presetError} />
           <View style={styles.presetActions}>
             <Button
               label="Copy"
@@ -524,7 +525,6 @@ const styles = StyleSheet.create({
     letterSpacing: 0.5,
   },
   outputInput: { minHeight: 92, fontFamily: 'monospace', fontSize: 11 },
-  presetError: { color: theme.status.error.text, fontSize: 11, fontWeight: '700' },
   presetActions: { flexDirection: 'row', gap: 8 },
   presetAction: { flex: 1 },
 })

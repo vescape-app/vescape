@@ -43,6 +43,7 @@ export function CommunityMessageModalShowcase() {
   const [type, setType] = useState<CommunityMessageType>('info')
   const [withAction, setWithAction] = useState(true)
   const [withTitle, setWithTitle] = useState(true)
+  const [withError, setWithError] = useState(false)
 
   return (
     <ShowcaseCard
@@ -57,6 +58,7 @@ export function CommunityMessageModalShowcase() {
           />
           <ToggleRow label="action" value={withAction} onToggle={setWithAction} />
           <ToggleRow label="title" value={withTitle} onToggle={setWithTitle} />
+          <ToggleRow label="error" value={withError} onToggle={setWithError} />
           <OpenButton onPress={() => setVisible(true)} />
         </>
       }
@@ -67,6 +69,9 @@ export function CommunityMessageModalShowcase() {
       </Text>
       <CommunityMessageModal
         message={visible ? communityMessage(type, withAction, withTitle) : null}
+        error={
+          withError ? 'Could not dismiss message. It will remain until it can be saved.' : null
+        }
         onDismiss={() => setVisible(false)}
         onAction={() => setVisible(false)}
       />

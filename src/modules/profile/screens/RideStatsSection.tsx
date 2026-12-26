@@ -1,5 +1,5 @@
 import { ActivityIndicator, StyleSheet, View } from 'react-native'
-import { Text } from '@/components/base/Text'
+import { Banner } from '@/components/base/Banner'
 import { ChartLineUpIcon } from 'phosphor-react-native'
 
 import { Placeholder } from '@/components/base/Placeholder'
@@ -18,10 +18,11 @@ export function RideStatsSection({ onOpenRecordRide }: RideStatsSectionProps) {
   return (
     <View testID="profile-stats-section" style={styles.section}>
       {error && !loading ? (
-        <View style={styles.errorCard}>
-          <Text style={styles.errorTitle}>Could not load profile stats</Text>
-          <Text style={styles.errorText}>Restart the app to try again</Text>
-        </View>
+        <Banner
+          variant="error"
+          title="Could not load profile stats"
+          message="Restart the app to try again"
+        />
       ) : empty && !loading ? (
         <Placeholder
           icon={ChartLineUpIcon}
@@ -60,22 +61,5 @@ const styles = StyleSheet.create({
   loadingWrap: {
     padding: 18,
     alignItems: 'center',
-  },
-  errorCard: {
-    backgroundColor: theme.status.error.bg,
-    borderColor: theme.status.error.border,
-    borderWidth: 1,
-    borderRadius: 12,
-    padding: 12,
-    gap: 4,
-  },
-  errorTitle: {
-    color: theme.status.error.text,
-    fontSize: 14,
-    fontWeight: '700',
-  },
-  errorText: {
-    color: theme.status.error.color,
-    fontSize: 12,
   },
 })

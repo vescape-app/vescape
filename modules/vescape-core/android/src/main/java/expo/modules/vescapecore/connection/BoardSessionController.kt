@@ -85,6 +85,7 @@ import expo.modules.vescapecore.accessory.AccessorySessionManager
 import expo.modules.vescapecore.accessory.BoardGroundClearanceBinding
 import expo.modules.vescapecore.alerts.AlertCoordinator
 import expo.modules.vescapecore.alerts.AlertFeedback
+import expo.modules.vescapecore.alerts.AlertFeedbackSink
 import expo.modules.vescapecore.buildLiveState
 import expo.modules.vescapecore.config.ConfigConnectionSnapshot
 import expo.modules.vescapecore.config.ConfigRWController
@@ -202,9 +203,14 @@ private const val GATT_CONNECT_TIMEOUT_MS = 6_000L
 
 @MainThread
 @SuppressLint("MissingPermission")
-internal class BoardSessionController(private val service: CoreForegroundService) {
+internal class BoardSessionController(
+    private val service: CoreForegroundService,
+    private val scheduler: Scheduler = HandlerScheduler(Handler(Looper.getMainLooper())),
+    private val suppliedTransport: SessionTransport? = null,
+    private val suppliedReconnectPort: ReconnectBlePort? = null,
+    private val suppliedAlertFeedback: AlertFeedbackSink? = null,
+) {
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val scheduler: Scheduler = HandlerScheduler(mainHandler)
     private val engine: BoardSessionEngine = BoardSessionEngine(
         scheduler = scheduler,
         listener = object : BoardSessionEngineListener {
@@ -384,8 +390,8 @@ internal class BoardSessionController(private val service: CoreForegroundService
     private val alertAudioThread by lazy {
         android.os.HandlerThread("vescape-alert-audio", android.os.Process.THREAD_PRIORITY_URGENT_AUDIO).apply { start() }
     }
-    private val alertFeedback by lazy {
-        AlertFeedback(service, Handler(alertAudioThread.looper)) { name, props ->
+    private val alertFeedback: AlertFeedbackSink by lazy {
+        suppliedAlertFeedback ?: AlertFeedback(service, Handler(alertAudioThread.looper)) { name, props ->
             mainHandler.post { recordLocalDiagnostic(name, boardConfig, "alert_audio", props) }
         }
     }
@@ -574,7 +580,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
     }
     private var simulatedBoard: SimulatedBoard? = null
     private var virtualBoard: VirtualBoardLink? = null
-    private val transport: SessionTransport get() = simulatedBoard ?: virtualBoard ?: gattClient
+    private val transport: SessionTransport get() = simulatedBoard ?: virtualBoard ?: suppliedTransport ?: gattClient
     private val devBoardActive: Boolean get() = simulatedBoard != null || virtualBoard != null
 
     val replayPlayback: SimulatedBoard? get() = simulatedBoard
@@ -732,7 +738,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
     }
 
     private val sessionReconnectPort = object : ReconnectBlePort {
-        private val port: ReconnectBlePort get() = simulatedBoard ?: virtualBoard ?: reconnectBlePort
+        private val port: ReconnectBlePort get() = simulatedBoard ?: virtualBoard ?: suppliedReconnectPort ?: reconnectBlePort
 
         override fun hasScanner(): Boolean = port.hasScanner()
 
@@ -762,7 +768,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
     private var bmsSeriesFocused = false
     private var lastBatteryPersistedAt = 0L
     private var lastOdometerPersistedAt = 0L
-    private val boardStatus: BoardPhase get() = engine.phase
+    internal val boardStatus: BoardPhase get() = engine.phase
     private var publishedPhase: BoardPhase = BoardPhase.Idle
     private var boardError: String? = null
     private var telemetry: RefloatTelemetry? = null
@@ -1106,7 +1112,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
         gpsMonitor.stop()
     }
 
-    private fun beginSession(start: PendingStart) {
+    internal fun beginSession(start: PendingStart) {
         isStoppingService = false
         beginningSession = true
         try {
@@ -1288,6 +1294,8 @@ internal class BoardSessionController(private val service: CoreForegroundService
         )
     }
 
+    internal val transportListener: SessionTransportListener get() = gattListener
+
     private val gattListener = object : SessionTransportListener {
         override fun onTransportConnected() {
             Log.d(VESC_SESSION_TAG, "connect phase: gatt connected")
@@ -1307,7 +1315,10 @@ internal class BoardSessionController(private val service: CoreForegroundService
             )
             engine.onLinkDropped()
             stopPolling()
-            if (!intentional) configController.onSessionTerminated("Board disconnected during Refloat config op")
+            if (!intentional) {
+                alertCoordinator.stopAllGeiger()
+                configController.onSessionTerminated("Board disconnected during Refloat config op")
+            }
             if (intentional) {
                 return
             } else if (completePendingPowerOffIfExpected()) {
@@ -1397,6 +1408,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
     }
 
     private fun handleFaultFrame(frame: RefloatTelemetry, session: BoardSession) {
+        alertCoordinator.stopAllGeiger()
         AccessorySessionManager.setRiding(false)
         AccessorySessionManager.clearLightTelemetry()
         onRefloatFaultFrame(frame.faultCode)
@@ -1896,8 +1908,13 @@ internal class BoardSessionController(private val service: CoreForegroundService
 
     private val currentCanId: Int? get() = (currentBoardTransport() as? BoardTransport.Can)?.canId
 
+    internal fun startPollingForTesting() = startPolling()
+
+    internal fun stopPollingForTesting() = stopPolling()
+
     private fun stopPolling() {
         engine.stopPolling()
+        alertCoordinator.stopAllGeiger()
         stopGroundClearanceTilt()
         AccessorySessionManager.setRiding(false)
         AccessorySessionManager.clearLightTelemetry()
@@ -1996,6 +2013,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
 
     /** @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `onTelemetryStale` */
     private fun handleTelemetryStale() {
+        alertCoordinator.stopAllGeiger()
         if (completePendingPowerOffIfExpected()) return
         val session = boardConfig ?: return
         if (!session.autoReconnect) {
@@ -2450,6 +2468,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
     private fun scheduleAutoReconnect(session: SessionConfig, gattStatus: Int?, reason: String) {
         if (!session.autoReconnect || isStoppingService) return
         val reconnectSession = boardSession ?: return
+        alertCoordinator.stopAllGeiger()
         resetIdlePause()
         if (boardStatus == BoardPhase.Connected || boardStatus == BoardPhase.Stale) {
             boardLinkCues.lost()
@@ -2846,8 +2865,12 @@ internal class BoardSessionController(private val service: CoreForegroundService
         }
     }
 
+    internal fun replaceAlertRulesForTesting(rules: List<app.vescape.core.alerts.AlertRule>) {
+        alertCoordinator.replaceRules(rules)
+    }
+
     private fun evaluateAlerts(t: RefloatTelemetry, batteryPercent: Double?): List<Map<String, Any?>> =
-        alertCoordinator.evaluate(t, batteryPercent) { name, properties ->
+        alertCoordinator.evaluate(t, batteryPercent, allowGeiger = engine.isPolling) { name, properties ->
             val batteryProperties = if (name == "battery_alert_fired") {
                 properties + mapOf("battery_config_loaded" to (batteryConfigCache != null))
             } else {

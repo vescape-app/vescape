@@ -16,11 +16,9 @@ import Animated, {
 } from 'react-native-reanimated'
 
 import { ProgressRing } from '@/components/base/ProgressRing'
-import {
-  useColoredAction,
-  useColoredActionForeground,
-  useDisabledControlColors,
-} from '@/hooks/useTheme'
+import { useAccentColor } from '@/components/controls/accent'
+import { SurfaceProvider, useSurfaceColors } from '@/components/controls/surface'
+import { useColoredAction, useDisabledControlColors } from '@/hooks/useTheme'
 import { interaction, theme, type ThemeColor } from '@/constants/theme'
 
 const SIZES = { sm: 38, md: 50, lg: 54 } as const
@@ -32,7 +30,7 @@ export interface IconButtonTakeover {
   progress?: number
 }
 
-export type IconButtonVariant = 'soft' | 'solid' | 'outline' | 'ghost'
+export type IconButtonVariant = 'soft' | 'ghost'
 
 interface IconButtonProps {
   icon: Icon
@@ -52,18 +50,14 @@ interface IconButtonProps {
   accessibilityLabel?: string
 }
 
-function isTransparent(variant: IconButtonVariant): boolean {
-  return variant === 'outline' || variant === 'ghost'
-}
-
 function getBackground(
   variant: IconButtonVariant,
   accent: ThemeColor | undefined,
   coloredSurface: ThemeColor,
 ): ThemeColor {
-  if (isTransparent(variant)) return theme.alpha(theme.palette.mono.black, 0)
+  if (variant === 'ghost') return theme.alpha(theme.palette.mono.black, 0)
   if (!accent) return theme.control.background
-  return variant === 'solid' ? theme.alpha(accent, 0.3) : coloredSurface
+  return coloredSurface
 }
 
 function useIconButtonColors({
@@ -77,20 +71,25 @@ function useIconButtonColors({
   iconColor: ThemeColor | undefined
   isDisabled: boolean
 }) {
+  const surfaceOverride = variant === 'soft' ? 'control' : undefined
+  const surfaceColors = useSurfaceColors(surfaceOverride)
   const disabledColors = useDisabledControlColors()
-  const restingIconColor = isTransparent(variant) ? theme.neutral.textPrimary : theme.control.icon
-  const foreground = accent ?? iconColor ?? restingIconColor
-  const controlForeground = useColoredActionForeground(foreground)
+  const accentColor = useAccentColor(accent, 'icon', surfaceOverride)
+  const explicitIconColor = useAccentColor(iconColor, 'icon', surfaceOverride)
+  const resolvedIconColor =
+    accent !== undefined
+      ? accentColor
+      : iconColor !== undefined
+        ? explicitIconColor
+        : surfaceColors.icon
   const coloredSurface = useColoredAction(accent ?? theme.control.background)
-  const resolvedIconColor = variant === 'soft' ? controlForeground : foreground
 
   if (isDisabled) {
     return {
       iconColor: disabledColors.foreground,
       borderColor: disabledColors.border,
-      background: isTransparent(variant)
-        ? theme.alpha(theme.palette.mono.black, 0)
-        : disabledColors.background,
+      background:
+        variant === 'ghost' ? theme.alpha(theme.palette.mono.black, 0) : disabledColors.background,
     }
   }
   return {
@@ -149,6 +148,25 @@ export function IconButton({
     transform: [{ scale: 0.85 + pulse.value * 0.35 }],
   }))
 
+  const content = (
+    <>
+      {loading ? (
+        <ActivityIndicator size="small" color={resolvedIconColor} />
+      ) : (
+        <Icon size={iconSize} color={resolvedIconColor} weight="bold" />
+      )}
+      {progress != null && !loading ? (
+        <ProgressRing dim={dim} color={resolvedIconColor} progress={progress} />
+      ) : null}
+      {dot && !loading ? (
+        <Animated.View
+          pointerEvents="none"
+          style={[styles.dot, { backgroundColor: dot }, dotStyle]}
+        />
+      ) : null}
+    </>
+  )
+
   return (
     <Pressable
       testID={testID}
@@ -172,20 +190,11 @@ export function IconButton({
       onLongPress={onLongPress}
       disabled={isInert}
     >
-      {loading ? (
-        <ActivityIndicator size="small" color={resolvedIconColor} />
+      {variant === 'soft' ? (
+        <SurfaceProvider surface="control">{content}</SurfaceProvider>
       ) : (
-        <Icon size={iconSize} color={resolvedIconColor} weight="bold" />
+        content
       )}
-      {progress != null && !loading ? (
-        <ProgressRing dim={dim} color={resolvedIconColor} progress={progress} />
-      ) : null}
-      {dot && !loading ? (
-        <Animated.View
-          pointerEvents="none"
-          style={[styles.dot, { backgroundColor: dot }, dotStyle]}
-        />
-      ) : null}
     </Pressable>
   )
 }
