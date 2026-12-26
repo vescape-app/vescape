@@ -335,6 +335,7 @@ export function HistorySessionSheet({
             format={selectMode.format}
             onFormat={useRideSelectStore.getState().setFormat}
             progress={selectMode.exportProgress}
+            deleting={selectMode.deleting}
             error={selectMode.error}
             onExport={() => void selectMode.runExport()}
             onCancelExport={cancelRideExport}

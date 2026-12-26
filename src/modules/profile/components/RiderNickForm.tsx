@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { StyleSheet, View } from 'react-native'
 
+import { InlineError } from '@/components/base/InlineError'
 import { Text } from '@/components/base/Text'
 import { Input } from '@/components/forms/Input'
 import { theme } from '@/constants/theme'
@@ -86,7 +87,7 @@ export function RiderNickForm({ title }: { title?: string }) {
         returnKeyType="done"
         accessibilityLabel="Nick"
       />
-      {error ? <Text style={styles.error}>{error}</Text> : null}
+      <InlineError message={error} />
       <Text style={styles.label}>Country (optional)</Text>
       <CountryPicker
         value={nationality}
@@ -124,10 +125,6 @@ const styles = StyleSheet.create({
   },
   saving: {
     color: theme.neutral.textMuted,
-    fontSize: 12,
-  },
-  error: {
-    color: theme.status.error.text,
     fontSize: 12,
   },
 })

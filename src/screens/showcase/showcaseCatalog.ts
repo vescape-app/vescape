@@ -96,6 +96,7 @@ export const SHOWCASE_GROUPS: readonly ShowcaseGroup[] = [
           item('EmptyState', ['first use', 'empty screen', 'add']),
           item('Placeholder', ['empty state', 'ghost']),
           item('Banner', ['alert', 'warning', 'info', 'error', 'notice']),
+          item('InlineError', ['error', 'failed', 'form', 'validation']),
           item('ActionCard', ['banner', 'problem', 'call to action', 'prompt']),
           item('TransferRoute', ['sync', 'transfer', 'upload', 'download', 'link', 'progress']),
           item('TickText / MonoValue', ['animated number', 'counter', 'readout']),

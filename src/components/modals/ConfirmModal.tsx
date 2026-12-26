@@ -1,5 +1,6 @@
 import { StyleSheet, View } from 'react-native'
 
+import { InlineError } from '@/components/base/InlineError'
 import { Text } from '@/components/base/Text'
 import { Button } from '@/components/base/Button'
 import { FadeCardModal } from '@/components/modals/FadeCardModal'
@@ -59,7 +60,7 @@ export function ConfirmModal({
       }
     >
       <Text style={styles.message}>{message}</Text>
-      {error ? <Text style={styles.error}>{error}</Text> : null}
+      <InlineError message={error} />
     </FadeCardModal>
   )
 }
@@ -76,7 +77,6 @@ const styles = StyleSheet.create({
     fontWeight: '500',
     lineHeight: 18,
   },
-  error: { color: theme.status.error.text, fontSize: 12 },
   actions: {
     flexDirection: 'row',
     gap: 10,

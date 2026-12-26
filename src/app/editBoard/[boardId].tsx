@@ -1,5 +1,5 @@
 import { PageScrollView } from '@/components/base/PageScrollView'
-import { useCallback, useLayoutEffect, useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import type { View } from 'react-native'
 import { KeyboardAvoidingView, Platform, StyleSheet } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
@@ -30,7 +30,9 @@ import { useBoardStore } from '@/modules/board/store/boardStore'
 import { EMPTY_WARNINGS, useBoardWarningsStore } from '@/modules/board/store/boardWarningsStore'
 import { useSettingsStore } from '@/modules/settings/store/settingsStore'
 import { theme } from '@/constants/theme'
+import { useAsyncAction } from '@/hooks/useAsyncAction'
 import { useResolvedNeutralColors } from '@/hooks/useTheme'
+import { errorMessage } from '@/helpers/error'
 
 export default function EditBoardScreen() {
   const { boardId } = useLocalSearchParams<{ boardId: string }>()
@@ -59,7 +61,7 @@ export default function EditBoardScreen() {
   const appearanceAnchorRef = useRef<View>(null)
   const [appearanceOpen, setAppearanceOpen] = useState(false)
   const [removeConfirmVisible, setRemoveConfirmVisible] = useState(false)
-  const [removeSaving, setRemoveSaving] = useState(false)
+  const removal = useAsyncAction()
   const alertsAnchorRef = useRef<View>(null)
   const [editingAlertMetric, setEditingAlertMetric] = useState<AlertPresetMetric | null>(null)
   const { alertSummaries, controller: alertController } = useBoardAlertsEditor(
@@ -84,17 +86,21 @@ export default function EditBoardScreen() {
     })
   }, [navigation, boardId])
 
-  const handleRemoveBoard = useCallback(async () => {
+  const showRemoveConfirm = (visible: boolean) => {
+    removal.clearError()
+    setRemoveConfirmVisible(visible)
+  }
+
+  const handleRemoveBoard = async () => {
     if (!editingBoard) return
-    setRemoveSaving(true)
-    try {
-      await removeBoard(editingBoard.id)
-      setRemoveConfirmVisible(false)
-      router.dismissAll()
-    } finally {
-      setRemoveSaving(false)
-    }
-  }, [editingBoard, removeBoard])
+    const removed = await removal.run(
+      () => removeBoard(editingBoard.id),
+      (cause) => errorMessage(cause, 'Could not remove the board. Try again.'),
+    )
+    if (!removed) return
+    setRemoveConfirmVisible(false)
+    router.dismissAll()
+  }
 
   const handleLink = () => {
     router.push({
@@ -128,13 +134,15 @@ export default function EditBoardScreen() {
             name={form.name}
             railId={editingBoard.personalization?.railId}
             railColorId={editingBoard.personalization?.railColorId}
-            nameSaving={form.saving === 'info'}
+            nameSaving={form.nameSaving}
+            nameError={form.nameError}
             onSaveName={form.saveName}
             odometerMeters={editingBoard.lastOdometer?.meters ?? null}
             odometerLive={odometerLive}
             bleStatus={bleStatus}
             link={editingBoard.link}
-            linkSaving={form.saving === 'link'}
+            linkSaving={form.linkSaving}
+            linkError={form.linkError}
             batterySummary={form.batterySummary}
             topSpeedRow={
               <BoardTopSpeedRow
@@ -161,7 +169,7 @@ export default function EditBoardScreen() {
             onLink={handleLink}
             onRelink={handleRelink}
             onUnlink={form.unlink}
-            onRemove={() => setRemoveConfirmVisible(true)}
+            onRemove={() => showRemoveConfirm(true)}
           />
         </PageScrollView>
       </SafeAreaView>
@@ -185,12 +193,7 @@ export default function EditBoardScreen() {
         iconColor={theme.status.caution.color}
         onClose={() => setFaultsOpen(false)}
       >
-        <VescFaultsSheet
-          key={editingBoard.id}
-          boardId={editingBoard.id}
-          faults={faults}
-          visible={faultsOpen}
-        />
+        <VescFaultsSheet key={editingBoard.id} boardId={editingBoard.id} faults={faults} />
       </EdgeDrawer>
 
       <EdgeDrawer
@@ -239,9 +242,10 @@ export default function EditBoardScreen() {
         message={`Remove "${editingBoard.name}"? This cannot be undone.`}
         confirmLabel="Remove"
         destructive
-        loading={removeSaving}
+        loading={removal.pending}
+        error={removal.error}
         onConfirm={handleRemoveBoard}
-        onCancel={() => setRemoveConfirmVisible(false)}
+        onCancel={() => showRemoveConfirm(false)}
       />
     </KeyboardAvoidingView>
   )

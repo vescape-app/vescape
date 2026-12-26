@@ -5,6 +5,7 @@ import { BluetoothIcon, ExportIcon, PencilSimpleIcon, TrashIcon } from 'phosphor
 import { deleteExternalBattery, updateExternalBattery } from 'vescape-core'
 
 import { Button } from '@/components/base/Button'
+import { InlineError } from '@/components/base/InlineError'
 import { PageScrollView } from '@/components/base/PageScrollView'
 import { Text } from '@/components/base/Text'
 import { ConfirmModal } from '@/components/modals/ConfirmModal'
@@ -24,6 +25,7 @@ import { installedAppVersion } from '@/modules/profile/lib/installedAppVersion'
 import { BoardChoice } from '@/screens/externalBatteries/BoardChoice'
 import { BATTERY_ICONS } from '@/screens/externalBatteries/batteryIcons'
 import { EmptyState } from '@/components/base/EmptyState'
+import { useAsyncAction } from '@/hooks/useAsyncAction'
 
 const SAVE_FAILED = 'The change could not be saved. Try again.'
 
@@ -40,8 +42,7 @@ export function ExternalBatteryScreen({
   const boards = useBoardStore((s) => s.boards)
   const [renaming, setRenaming] = useState(false)
   const [deleting, setDeleting] = useState(false)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const { run, pending: busy, error, clearError } = useAsyncAction()
   const { share, sharing, shareError } = useShareEventLog(installedAppVersion())
   useWatchedExternalBatteries([batteryId])
 
@@ -60,18 +61,13 @@ export function ExternalBatteryScreen({
   const status = externalBatteryStatus(battery)
   const boardId = savedBoardId(battery, boards)
 
-  const open = (show: (visible: boolean) => void) => {
-    setError(null)
-    show(true)
+  const show = (setVisible: (visible: boolean) => void, visible: boolean) => {
+    clearError()
+    setVisible(visible)
   }
 
-  const write = async (action: Promise<boolean>, onDone?: () => void) => {
-    setBusy(true)
-    setError(null)
-    const saved = await action
-    setBusy(false)
-    if (saved) onDone?.()
-    else setError(SAVE_FAILED)
+  const write = async (action: () => Promise<boolean>, onDone?: () => void) => {
+    if (await run(action, SAVE_FAILED)) onDone?.()
   }
 
   return (
@@ -99,7 +95,9 @@ export function ExternalBatteryScreen({
         <BoardChoice
           boardId={boardId}
           disabled={busy}
-          onChange={(next) => void write(updateExternalBattery(battery.id, battery.name, next))}
+          onChange={(next) =>
+            void write(() => updateExternalBattery(battery.id, battery.name, next))
+          }
         />
         <Text style={styles.hint}>
           {boardId
@@ -113,7 +111,7 @@ export function ExternalBatteryScreen({
             icon={PencilSimpleIcon}
             label="Rename"
             hint={battery.name}
-            onPress={() => open(setRenaming)}
+            onPress={() => show(setRenaming, true)}
             testID="external-battery-rename"
           />
           <SettingsRow
@@ -127,11 +125,11 @@ export function ExternalBatteryScreen({
             icon={TrashIcon}
             iconColor={theme.status.error.text}
             label="Delete battery"
-            onPress={() => open(setDeleting)}
+            onPress={() => show(setDeleting, true)}
             testID="external-battery-delete"
           />
         </SettingsCard>
-        {error && !renaming && !deleting ? <Text style={styles.error}>{error}</Text> : null}
+        <InlineError message={renaming || deleting ? null : error} align="center" />
       </PageScrollView>
       <TextPromptModal
         visible={renaming}
@@ -142,11 +140,12 @@ export function ExternalBatteryScreen({
         loading={busy}
         error={error}
         onConfirm={(name) =>
-          void write(updateExternalBattery(battery.id, name, battery.boardId), () =>
-            setRenaming(false),
+          void write(
+            () => updateExternalBattery(battery.id, name, battery.boardId),
+            () => setRenaming(false),
           )
         }
-        onDismiss={() => setRenaming(false)}
+        onDismiss={() => show(setRenaming, false)}
       />
       <ConfirmModal
         visible={deleting}
@@ -156,8 +155,8 @@ export function ExternalBatteryScreen({
         destructive
         loading={busy}
         error={error}
-        onConfirm={() => write(deleteExternalBattery(battery.id), onDeleted)}
-        onCancel={() => setDeleting(false)}
+        onConfirm={() => write(() => deleteExternalBattery(battery.id), onDeleted)}
+        onCancel={() => show(setDeleting, false)}
       />
     </SafeAreaView>
   )
@@ -167,5 +166,4 @@ const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: theme.neutral.bg },
   content: { padding: 16, gap: 12, paddingBottom: 40 },
   hint: { color: theme.neutral.textMuted, fontSize: 12, lineHeight: 17, textAlign: 'center' },
-  error: { color: theme.status.error.text, fontSize: 13, textAlign: 'center' },
 })

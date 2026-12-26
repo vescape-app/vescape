@@ -7,6 +7,7 @@ import { LockKeyIcon, UserCircleIcon, WifiSlashIcon } from 'phosphor-react-nativ
 import { ConfirmModal } from '@/components/modals/ConfirmModal'
 
 import { Button } from '@/components/base/Button'
+import { InlineError } from '@/components/base/InlineError'
 import { Text } from '@/components/base/Text'
 import { theme } from '@/constants/theme'
 import { RiderNickForm } from '@/modules/profile/components/RiderNickForm'
@@ -99,9 +100,9 @@ export function ClerkAccountScreen() {
       </Text>
       {profileLoaded ? (
         <RiderNickForm title={hasNick ? 'Your nick' : 'Pick a nick to ride under'} />
-      ) : profileError ? (
-        <Text style={styles.error}>{profileError}</Text>
-      ) : null}
+      ) : (
+        <InlineError message={profileError} align="center" />
+      )}
       {offline && (
         <Text style={styles.message}>
           You need internet to change your login, sign out, or delete your account.
@@ -109,13 +110,14 @@ export function ClerkAccountScreen() {
       )}
       {deviceAuthStatus === 'failed' && (
         <>
-          <Text style={styles.error}>
-            Account not connected on this phone{deviceAuthError ? `: ${deviceAuthError}` : '.'}
-          </Text>
+          <InlineError
+            align="center"
+            message={`Account not connected on this phone${deviceAuthError ? `: ${deviceAuthError}` : '.'}`}
+          />
           <Button label="Retry connection" variant="secondary" onPress={retryDeviceAuth} />
         </>
       )}
-      {error && <Text style={styles.error}>{error}</Text>}
+      <InlineError message={error} align="center" />
       <View style={styles.actions}>
         <Button
           label="Login & security"
@@ -167,11 +169,6 @@ const styles = StyleSheet.create({
     color: theme.neutral.textSecondary,
     fontSize: 13,
     lineHeight: 19,
-    textAlign: 'center',
-  },
-  error: {
-    color: theme.status.error.text,
-    fontSize: 13,
     textAlign: 'center',
   },
   actions: {

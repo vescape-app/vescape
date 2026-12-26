@@ -1,13 +1,15 @@
-import { useEffect, useState } from 'react'
+import { useEffect } from 'react'
 import { View, StyleSheet } from 'react-native'
 import { ArrowCounterClockwiseIcon, EyeSlashIcon } from 'phosphor-react-native'
 import type { BoardConfigChangeDiff } from 'vescape-core'
 import { Button } from '@/components/base/Button'
 import { IconButton } from '@/components/base/IconButton'
+import { InlineError } from '@/components/base/InlineError'
 import { Text } from '@/components/base/Text'
 import { FadeCardModal } from '@/components/modals/FadeCardModal'
 import { theme } from '@/constants/theme'
 import { temperatureFromC, temperatureSymbol, type TemperatureUnit } from '@/helpers/units'
+import { useAsyncAction } from '@/hooks/useAsyncAction'
 import { useUserPreferences } from '@/hooks/useUserPreferences'
 import { useResolvedNeutralColors } from '@/hooks/useTheme'
 import { useBoardStore } from '@/modules/board/store/boardStore'
@@ -82,13 +84,13 @@ export function BoardConfigChangeNoticeModalView({
           </View>
         )
       })}
-      {error ? <Text style={styles.error}>{error}</Text> : null}
+      <InlineError message={error} style={styles.error} />
     </FadeCardModal>
   )
 }
 
 export function BoardConfigChangeNoticeModal() {
-  const [ignoreError, setIgnoreError] = useState<string | null>(null)
+  const { run, error, clearError } = useAsyncAction<string>()
   const notice = useBoardConfigChangeNoticeStore((s) => s.notice)
   const dismiss = useBoardConfigChangeNoticeStore((s) => s.dismiss)
   const board = useBoardStore((s) => s.boards.find((b) => b.id === s.activeBoardId))
@@ -96,8 +98,8 @@ export function BoardConfigChangeNoticeModal() {
   const visible = !!notice && notice.boardId === board?.id
 
   useEffect(() => {
-    setIgnoreError(null)
-  }, [notice?.detectedAtMs, visible])
+    clearError()
+  }, [notice?.detectedAtMs, visible, clearError])
 
   return (
     <BoardConfigChangeNoticeModalView
@@ -105,19 +107,16 @@ export function BoardConfigChangeNoticeModal() {
       boardName={board?.name ?? 'Board'}
       diffs={notice?.diffs ?? EMPTY_DIFFS}
       ignoredFields={board?.ignoredConfigChangeFields ?? EMPTY_FIELDS}
-      error={ignoreError}
-      onDismiss={() => {
-        setIgnoreError(null)
-        void dismiss()
-      }}
+      error={error}
+      onDismiss={() => void dismiss()}
       onToggleIgnoreField={
         board
-          ? (fieldId, ignored) => {
-              setIgnoreError(null)
-              void setConfigChangeFieldIgnored(board.id, fieldId, ignored).catch(() => {
-                setIgnoreError('Could not update ignored field.')
-              })
-            }
+          ? (fieldId, ignored) =>
+              void run(
+                () => setConfigChangeFieldIgnored(board.id, fieldId, ignored),
+                'Could not update ignored field.',
+                fieldId,
+              )
           : undefined
       }
     />
@@ -140,5 +139,5 @@ const styles = StyleSheet.create({
   label: { color: theme.neutral.textPrimary, fontWeight: '700' },
   change: { color: theme.neutral.textSecondary, marginTop: 3 },
   ignoredNote: { color: theme.neutral.textMuted, fontSize: 12, marginTop: 3 },
-  error: { color: theme.status.error.text, fontSize: 12, marginTop: 8 },
+  error: { marginTop: 8 },
 })
