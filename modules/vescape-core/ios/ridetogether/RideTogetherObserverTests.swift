@@ -85,6 +85,7 @@ final class RideTogetherObserverTests: XCTestCase {
     let gate = Gate()
     var account: String? = "acc"
     var token: String? = "token"
+    var jitterValue: Double = 0.5
     var links: [Link] = []
     var demand: [Bool] = []
     var events: [(String, [String: Any?])] = []
@@ -97,6 +98,7 @@ final class RideTogetherObserverTests: XCTestCase {
       },
       onPublicRideDemandChanged: { [unowned self] in self.demand.append(self.observer.publicRideNeedsLink) },
       now: { [unowned self] in self.clock.currentTimeMs },
+      jitter: { [unowned self] in self.jitterValue },
       watchNetwork: { [unowned self] onNewNetwork in
         self.newNetwork = onNewNetwork
         return { [unowned self] in self.newNetwork = nil }
@@ -112,8 +114,8 @@ final class RideTogetherObserverTests: XCTestCase {
       observer.onOpen(link)
       link.message(#"{"type":"snapshot","features":["public-ride","missed-positions"]}"#)
     }
-    func drop() {
-      observer.onClosed(links.last!, responseCode: nil)
+    func drop(responseCode: Int? = nil, closeCode: Int? = nil) {
+      observer.onClosed(links.last!, responseCode: responseCode, closeCode: closeCode)
     }
     func offlineBuffer() {
       observer.loadPublicRide(PublicRideSwitch(on: true, until: nil), accountId: "acc")
@@ -271,16 +273,19 @@ final class RideTogetherObserverTests: XCTestCase {
     h.observer.stop()
   }
 
-  func testALostLinkRetriesWithinSecondsAndAtOnceOnANewNetworkOrForeground() {
+  func testALostLinkBacksOffWithACapAndRetriesAtOnceOnANewNetworkOrForeground() {
     let h = RelayHarness()
     h.observer.loadPublicRide(PublicRideSwitch(on: true, until: nil), accountId: "acc")
     h.observer.setBoardConnected(true)
+    h.clock.advance(0)
     h.observer.start("wss://example.com/ws/ride-together")
     h.ready()
-    for _ in 0..<6 {
+    for expectedDelay: Int64 in [500, 1_000, 2_000, 4_000, 8_000, 15_000, 30_000, 30_000] {
       let count = h.links.count
       h.drop()
-      h.clock.advance(3_000)
+      h.clock.advance(expectedDelay - 1)
+      XCTAssertEqual(h.links.count, count)
+      h.clock.advance(1)
       XCTAssertEqual(h.links.count, count + 1)
     }
 
@@ -309,6 +314,65 @@ final class RideTogetherObserverTests: XCTestCase {
 
     h.observer.stop()
     XCTAssertNil(h.newNetwork)
+  }
+
+  func testShortLivedOpensDoNotResetBackoffUntilTheLinkStaysUpPastStability() {
+    let h = RelayHarness()
+    h.observer.start("wss://example.com/ws/ride-together")
+    for expectedDelay: Int64 in [1_000, 2_000, 5_000, 10_000] {
+      h.ready()
+      h.clock.advance(1_200)
+      let count = h.links.count
+      h.drop()
+      h.clock.advance(expectedDelay - 1)
+      XCTAssertEqual(h.links.count, count)
+      h.clock.advance(1)
+      XCTAssertEqual(h.links.count, count + 1)
+    }
+
+    h.ready()
+    h.clock.advance(15_000)
+    let stableCount = h.links.count
+    h.drop()
+    h.clock.advance(999)
+    XCTAssertEqual(h.links.count, stableCount)
+    h.clock.advance(1)
+    XCTAssertEqual(h.links.count, stableCount + 1)
+    h.observer.stop()
+  }
+
+  func testServerReplacedRevokedAnd429ClosesJumpPastFastRetriesAndApplyJitter() {
+    let h = RelayHarness()
+    h.observer.start("wss://example.com/ws/ride-together")
+    h.ready()
+    h.clock.advance(20_000)
+
+    h.jitterValue = 0.0
+    let afterStable = h.links.count
+    h.drop(closeCode: 4001)
+    h.clock.advance(3_749)
+    XCTAssertEqual(h.links.count, afterStable)
+    h.clock.advance(1)
+    XCTAssertEqual(h.links.count, afterStable + 1)
+
+    h.ready()
+    h.clock.advance(20_000)
+    h.jitterValue = 1.0
+    let afterSecond = h.links.count
+    h.drop(closeCode: 4002)
+    h.clock.advance(12_499)
+    XCTAssertEqual(h.links.count, afterSecond)
+    h.clock.advance(1)
+    XCTAssertEqual(h.links.count, afterSecond + 1)
+
+    h.jitterValue = 0.5
+    let afterRateLimit = h.links.count
+    h.drop(responseCode: 429)
+    h.clock.advance(29_999)
+    XCTAssertEqual(h.links.count, afterRateLimit)
+    h.clock.advance(1)
+    XCTAssertEqual(h.links.count, afterRateLimit + 1)
+    h.observer.stop()
   }
 
   func testAnIdleObserverBacksOffWhileASharingOneKeepsRetryingFast() {
