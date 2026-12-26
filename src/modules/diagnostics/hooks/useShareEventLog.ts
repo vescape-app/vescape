@@ -1,22 +1,14 @@
-import { useCallback, useState } from 'react'
-
+import { errorMessage } from '@/helpers/error'
+import { useAsyncAction } from '@/hooks/useAsyncAction'
 import { shareEventLog } from '@/modules/diagnostics/lib/shareEventLog'
 
 export function useShareEventLog(appVersion: string) {
-  const [sharing, setSharing] = useState(false)
-  const [shareError, setShareError] = useState<string | null>(null)
+  const { run, pending, error } = useAsyncAction()
+  const share = () =>
+    run(
+      () => shareEventLog(appVersion),
+      (cause) => errorMessage(cause, 'Could not share the event log'),
+    )
 
-  const share = useCallback(async () => {
-    setSharing(true)
-    setShareError(null)
-    try {
-      await shareEventLog(appVersion)
-    } catch (cause) {
-      setShareError(cause instanceof Error ? cause.message : 'Could not share the event log')
-    } finally {
-      setSharing(false)
-    }
-  }, [appVersion])
-
-  return { share, sharing, shareError }
+  return { share, sharing: pending, shareError: error }
 }

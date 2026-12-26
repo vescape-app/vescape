@@ -1,8 +1,9 @@
+import { InlineError } from '@/components/base/InlineError'
 import { PageScrollView } from '@/components/base/PageScrollView'
 import { useFocusTarget } from '@/components/base/focusScroll'
 import { useState } from 'react'
 import * as DocumentPicker from 'expo-document-picker'
-import { Alert, Platform, Pressable, StyleSheet, TextInput, View } from 'react-native'
+import { Platform, Pressable, StyleSheet, TextInput, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import {
   ChatTextIcon,
@@ -52,6 +53,8 @@ import {
 import { useSettingsStore } from '@/modules/settings/store/settingsStore'
 import { formatSlotAlertSound, mySoundRef } from '@/modules/alerts/lib/alertSoundString'
 import { useMySounds } from '@/modules/alerts/hooks/useMySounds'
+import { useAsyncAction } from '@/hooks/useAsyncAction'
+import { errorMessage } from '@/helpers/error'
 
 function soundName(fileName: string | undefined): string {
   return (
@@ -82,23 +85,27 @@ export default function SoundsSettingsScreen() {
   const { state: library, setState: setLibrary, loadError } = useMySounds()
   const [editingId, setEditingId] = useState<string | null>(null)
   const [name, setName] = useState('')
-  const [busy, setBusy] = useState(false)
+  const libraryAction = useAsyncAction<string>()
+  const overrideAction = useAsyncAction<string>()
+  const busy = libraryAction.pending || overrideAction.pending
   const [deleteId, setDeleteId] = useState<string | null>(null)
   const soundEffectsFocus = useFocusTarget('sound-effects')
   const mySoundsFocus = useFocusTarget('my-sounds')
-  const run = async (action: () => Promise<MySoundsState | null>) => {
-    setBusy(true)
-    try {
-      const next = await action()
-      if (next) setLibrary(next)
-    } catch (error) {
-      Alert.alert('My sounds', error instanceof Error ? error.message : 'Could not save sound')
-    } finally {
-      setBusy(false)
-    }
-  }
+  const run = (
+    action: typeof libraryAction,
+    key: string,
+    write: () => Promise<MySoundsState | null>,
+  ) =>
+    void action.run(
+      async () => {
+        const next = await write()
+        if (next) setLibrary(next)
+      },
+      (cause) => errorMessage(cause, 'Could not save sound'),
+      key,
+    )
   const addSound = () => {
-    void run(async () => {
+    run(libraryAction, 'add', async () => {
       const result = await DocumentPicker.getDocumentAsync({
         type: [
           'audio/wav',
@@ -122,7 +129,7 @@ export default function SoundsSettingsScreen() {
     setEditingId(null)
     const trimmed = name.trim()
     if (!trimmed || trimmed === currentName) return
-    void run(() => renameMySound(id, trimmed))
+    run(libraryAction, `rename:${id}`, () => renameMySound(id, trimmed))
   }
   const overrideOptions = [
     { label: 'Pack', value: PACK_OPTION },
@@ -299,7 +306,12 @@ export default function SoundsSettingsScreen() {
         </SettingsCard>
 
         <SettingsSectionTitle>My sounds</SettingsSectionTitle>
-        {loadError && <Text>My sounds could not be loaded. Try opening this screen again.</Text>}
+        <InlineError
+          message={
+            libraryAction.error ??
+            (loadError ? 'My sounds could not be loaded. Try opening this screen again.' : null)
+          }
+        />
         <View
           ref={mySoundsFocus.targetRef}
           onLayout={mySoundsFocus.onLayout}
@@ -383,6 +395,7 @@ export default function SoundsSettingsScreen() {
         {library.sounds.length > 0 && (
           <>
             <SettingsSectionTitle>Overrides</SettingsSectionTitle>
+            <InlineError message={overrideAction.error} />
             <View style={styles.pack}>
               {SOUND_OVERRIDE_SLOTS.map(({ slot, label }) => (
                 <View key={slot} style={styles.soundRow}>
@@ -391,7 +404,9 @@ export default function SoundsSettingsScreen() {
                     options={overrideOptions}
                     value={library.overrides[slot] ?? PACK_OPTION}
                     onChange={(id) =>
-                      void run(() => setSoundOverride(slot, id === PACK_OPTION ? null : id))
+                      run(overrideAction, slot, () =>
+                        setSoundOverride(slot, id === PACK_OPTION ? null : id),
+                      )
                     }
                     style={styles.overrideSelect}
                   />
@@ -414,7 +429,7 @@ export default function SoundsSettingsScreen() {
         onConfirm={() => {
           const id = deleteId
           setDeleteId(null)
-          if (id) void run(() => deleteMySound(id))
+          if (id) run(libraryAction, `delete:${id}`, () => deleteMySound(id))
         }}
       />
     </SafeAreaView>

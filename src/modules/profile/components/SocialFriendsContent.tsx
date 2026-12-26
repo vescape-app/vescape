@@ -4,6 +4,7 @@ import { MagnifyingGlassIcon, UserPlusIcon, UsersIcon, WifiSlashIcon } from 'pho
 import { searchRiders, type Friend, type RiderProfile } from 'vescape-core'
 
 import { Button } from '@/components/base/Button'
+import { InlineError } from '@/components/base/InlineError'
 import { SkeletonLine, SkeletonPulse } from '@/components/base/Skeleton'
 import { Placeholder } from '@/components/base/Placeholder'
 import { Text } from '@/components/base/Text'
@@ -47,7 +48,7 @@ export function SocialRiderSearchResults({
 
   return (
     <View style={styles.sections}>
-      {error ? <Text style={styles.error}>{error}</Text> : null}
+      <InlineError message={error} />
       {prefix ? (
         <SearchResults prefix={prefix} onOpenRider={onOpenRider} />
       ) : query.trim() ? (
@@ -98,7 +99,7 @@ function SearchResults({ prefix, onOpenRider }: { prefix: string; onOpenRider: O
       : null
   const riders = cached ?? (narrowed?.length ? narrowed : null)
 
-  if (error && !cached) return <Text style={styles.error}>{error}</Text>
+  if (error && !cached) return <InlineError message={error} />
   if (!riders && !cached) return <SearchSkeleton />
   if (!riders?.length)
     return (
@@ -181,7 +182,7 @@ export function SocialFriendLists({
           }
         />
       ) : null}
-      {error ? <Text style={styles.error}>{error}</Text> : null}
+      <InlineError message={error} />
       {lists.incoming.length ? (
         <View>
           <Text style={styles.section}>Requests</Text>
@@ -271,7 +272,6 @@ const styles = StyleSheet.create({
   sections: { gap: 8 },
   addFriend: { alignSelf: 'flex-end' },
   notice: { color: theme.neutral.textSecondary, fontSize: 12, lineHeight: 17 },
-  error: { color: theme.status.error.text, fontSize: 12 },
   pending: { opacity: 0.6 },
   searchEmpty: { minHeight: SKELETON_WIDTHS.length * SKELETON_ROW_HEIGHT },
   skeletonRow: {

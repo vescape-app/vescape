@@ -1,3 +1,4 @@
+import { InlineError } from '@/components/base/InlineError'
 import { PageScrollView } from '@/components/base/PageScrollView'
 import { useMemo } from 'react'
 import { StyleSheet } from 'react-native'
@@ -6,7 +7,6 @@ import { useLocalSearchParams } from 'expo-router'
 
 import { IconHero } from '@/components/settings/IconHero'
 import { RawSection } from '@/components/settings/RawSection'
-import { Text } from '@/components/base/Text'
 import { theme } from '@/constants/theme'
 import {
   useBoardConfigFields,
@@ -52,8 +52,8 @@ export default function RawBoardConfigScreen() {
           icons={RAW_BOARD_CONFIG_ICONS}
           description="Raw decoded Refloat and VESC motor configuration, from the current session or its last saved read."
         />
-        {configError ? <Text style={styles.error}>{configError}</Text> : null}
-        {motorError ? <Text style={styles.error}>{motorError}</Text> : null}
+        <InlineError message={configError} />
+        <InlineError message={motorError} />
 
         <RawSection
           title="Refloat config"
@@ -88,9 +88,5 @@ const styles = StyleSheet.create({
   content: {
     padding: 16,
     gap: 8,
-  },
-  error: {
-    color: theme.status.error.text,
-    fontSize: 12,
   },
 })

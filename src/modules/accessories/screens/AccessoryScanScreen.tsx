@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, StyleSheet, View } from 'react-native'
+import { InlineError } from '@/components/base/InlineError'
 import { PageScrollView } from '@/components/base/PageScrollView'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { useShallow } from 'zustand/react/shallow'
@@ -121,13 +122,11 @@ export function AccessoryScanScreen({
             <Text style={styles.subtitle}>{subtitle}</Text>
           </View>
           {result && !result.manifest && result.error ? (
-            <Text style={styles.error}>
-              {result.advertisedName ?? result.deviceId}: {inspectionErrorCopy(result.error)}
-            </Text>
+            <InlineError
+              message={`${result.advertisedName ?? result.deviceId}: ${inspectionErrorCopy(result.error)}`}
+            />
           ) : null}
-          {enrollError ? (
-            <Text style={styles.error}>{inspectionErrorCopy(enrollError)}</Text>
-          ) : null}
+          <InlineError message={enrollError ? inspectionErrorCopy(enrollError) : null} />
           {result?.manifest ? (
             <View style={styles.preview}>
               <AccessoryCompatibilityNotice
@@ -177,7 +176,6 @@ const styles = StyleSheet.create({
   header: { gap: 12, marginBottom: 12 },
   statusLine: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   subtitle: { color: theme.neutral.textSecondary, fontSize: 14 },
-  error: { color: theme.status.error.text, fontSize: 13, lineHeight: 18 },
   preview: { gap: 8 },
   empty: {
     color: theme.neutral.textDim,

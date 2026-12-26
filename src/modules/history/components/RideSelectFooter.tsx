@@ -4,6 +4,7 @@ import { ExportIcon, TrashIcon } from 'phosphor-react-native'
 import type { RideExportFormat, RideExportProgressEvent } from 'vescape-core'
 
 import { Button } from '@/components/base/Button'
+import { InlineError } from '@/components/base/InlineError'
 import { Text } from '@/components/base/Text'
 import { PillChoiceRow } from '@/components/forms/PillChoiceRow'
 import { theme } from '@/constants/theme'
@@ -20,10 +21,11 @@ interface RideSelectFooterProps {
   format: RideExportFormat
   onFormat: (format: RideExportFormat) => void
   progress: RideExportProgressEvent | null
+  deleting: boolean
   error: string | null
   onExport: () => void
   onCancelExport: () => void
-  onDelete: () => Promise<void>
+  onDelete: () => Promise<unknown>
 }
 
 export function RideSelectFooter({
@@ -32,13 +34,13 @@ export function RideSelectFooter({
   format,
   onFormat,
   progress,
+  deleting,
   error,
   onExport,
   onCancelExport,
   onDelete,
 }: RideSelectFooterProps) {
   const [confirming, setConfirming] = useState(false)
-  const [deleting, setDeleting] = useState(false)
   const label = `${count} ${count === 1 ? noun.one : noun.other}`
 
   if (progress) {
@@ -68,13 +70,8 @@ export function RideSelectFooter({
           loading={deleting}
           testID="ride-select-delete-confirm"
           onPress={async () => {
-            setDeleting(true)
-            try {
-              await onDelete()
-            } finally {
-              setDeleting(false)
-              setConfirming(false)
-            }
+            await onDelete()
+            setConfirming(false)
           }}
         />
       </View>
@@ -83,7 +80,7 @@ export function RideSelectFooter({
 
   return (
     <View style={styles.footer}>
-      {error ? <Text style={styles.error}>{error}</Text> : null}
+      <InlineError message={error} />
       <PillChoiceRow options={FORMATS} value={format} onChange={onFormat} />
       <View style={styles.row}>
         <Button
@@ -118,5 +115,4 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: '600',
   },
-  error: { color: theme.palette.red.color, fontSize: 13 },
 })

@@ -1,13 +1,13 @@
-import { useState } from 'react'
 import type { Icon } from 'phosphor-react-native'
 import { setAccessoryCapabilityEnabled, type AccessoryCapability } from 'vescape-core'
 
-import { Text } from '@/components/base/Text'
+import { InlineError } from '@/components/base/InlineError'
 import { SettingsCard } from '@/components/settings/SettingsCard'
 import { SettingsRow } from '@/components/settings/SettingsRow'
 import { Switch } from '@/components/controls/Switch'
 import { capabilityPresentation } from '../constants/accessoryCapabilities'
-import { theme, type ThemeColor } from '@/constants/theme'
+import type { ThemeColor } from '@/constants/theme'
+import { useAsyncAction } from '@/hooks/useAsyncAction'
 
 export function CapabilityEnabledControl({
   accessoryId,
@@ -18,19 +18,7 @@ export function CapabilityEnabledControl({
   capability: AccessoryCapability
   accent?: ThemeColor
 }) {
-  const [saving, setSaving] = useState(false)
-  const [failed, setFailed] = useState(false)
-  const change = async (enabled: boolean) => {
-    setSaving(true)
-    setFailed(false)
-    try {
-      setFailed(!(await setAccessoryCapabilityEnabled(accessoryId, capability.id, enabled)))
-    } catch {
-      setFailed(true)
-    } finally {
-      setSaving(false)
-    }
-  }
+  const { run, pending, error } = useAsyncAction()
   const { title, icon } = capabilityPresentation(capability)
   return (
     <CapabilityEnabledSetting
@@ -38,12 +26,15 @@ export function CapabilityEnabledControl({
       accent={accent}
       label={`Use ${title.toLowerCase()}`}
       enabled={capability.enabled !== false}
-      pending={saving}
+      pending={pending}
       disabled={!capability.supported}
-      failed={failed}
-      onChange={(enabled) => {
-        void change(enabled)
-      }}
+      error={error}
+      onChange={(enabled) =>
+        void run(
+          () => setAccessoryCapabilityEnabled(accessoryId, capability.id, enabled),
+          'Could not save. Try again.',
+        )
+      }
     />
   )
 }
@@ -55,7 +46,7 @@ export function CapabilityEnabledSetting({
   enabled,
   disabled,
   pending,
-  failed,
+  error,
   onChange,
 }: {
   icon: Icon
@@ -64,7 +55,7 @@ export function CapabilityEnabledSetting({
   enabled: boolean
   disabled?: boolean
   pending?: boolean
-  failed?: boolean
+  error?: string | null
   onChange: (enabled: boolean) => void
 }) {
   return (
@@ -85,9 +76,7 @@ export function CapabilityEnabledSetting({
           }
         />
       </SettingsCard>
-      {failed ? (
-        <Text style={{ color: theme.status.caution.text }}>Could not save. Try again.</Text>
-      ) : null}
+      <InlineError message={error} />
     </>
   )
 }
