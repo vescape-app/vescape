@@ -91,6 +91,7 @@ public class VescapeCoreModule: VescapeModuleBase, AnyModule {
       }
       self.clearObservedEvents()
       DispatchQueue.main.async { self.boardLinkFlow.cancel(probeId: nil, reason: "module_destroyed") }
+      onMain { AlertTestSession.shared.releasePreview() }
       AlertTestSession.shared.stop()
     }
 
@@ -196,11 +197,11 @@ public class VescapeCoreModule: VescapeModuleBase, AnyModule {
     Function("getAlertSounds") { self.alertPresets }
 
     Function("startGeigerSimulation") { (spec: String, rangeDepth: Double) in
-      onMain { self.coordinator.startGeigerSimulation(spec: spec, rangeDepth: rangeDepth) }
+      onMain { AlertTestSession.shared.startGeigerSimulation(spec: spec, rangeDepth: rangeDepth) }
     }
 
     Function("stopGeigerSimulation") {
-      onMain { self.coordinator.stopGeigerSimulation() }
+      onMain { AlertTestSession.shared.stopGeigerSimulation() }
     }
 
     // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `startAlertTest`
