@@ -179,6 +179,27 @@ internal struct VoicePackManifest {
     values[value.type]?[value.value]
   }
 
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/alerts/VoicePacks.kt `criticalFiles`
+  func criticalFiles() -> [String] {
+    var seen: Set<String> = []
+    var result: [String] = []
+    func appendUnique(_ file: String) {
+      if seen.insert(file).inserted { result.append(file) }
+    }
+    for key in criticalVoiceKeys.sorted() {
+      lines[key]?.files.forEach(appendUnique)
+      for severity in AlertSeverity.allCases {
+        lines["\(key).\(severity.rawValue)"]?.files.forEach(appendUnique)
+      }
+    }
+    if let numbers = values["number"] {
+      for n in criticalNumberMin...criticalNumberMax {
+        if let file = numbers[n] { appendUnique(file) }
+      }
+    }
+    return result
+  }
+
   static func parse(_ data: Data) -> VoicePackManifest? {
     // intentional-suppression: an unreadable manifest plays the severity sound only
     guard

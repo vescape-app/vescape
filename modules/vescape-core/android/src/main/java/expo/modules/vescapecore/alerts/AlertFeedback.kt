@@ -130,6 +130,8 @@ internal class AlertFeedback(
     private val context: Context,
     private val handler: Handler,
     private val speedScaleAllowed: Boolean = true,
+    initialSettings: AppSettings? = null,
+    private val reportToSentry: Boolean = true,
     private val onDiagnostic: (String, Map<String, Any?>) -> Unit = { _, _ -> },
 ) {
     // @parity /modules/vescape-core/ios/alerts/AlertAudioPlayer.swift
@@ -142,26 +144,28 @@ internal class AlertFeedback(
     private var utteranceSeq = 0
     @Volatile private var released = false
 
-    private var audioSource = "alarm"
+    private var audioSource = if (initialSettings?.audioSource == "media") "media" else "alarm"
     private fun newSoundPool() = SoundPool.Builder().setMaxStreams(8)
         .setAudioAttributes(audioAttributes(audioSource, AudioAttributes.CONTENT_TYPE_SONIFICATION)).build()
     private var soundPool = newSoundPool()
     private val soundIds = HashMap<String, Int>()
     private val fileSamples = HashMap<String, Int>()
+    private val loadedEffectPacks = HashSet<String>()
     private val readyMine = HashMap<String, ReadyClip>()
     private var warmTrack: AudioTrack? = null
-    private val lateReported = HashSet<String>()
+    private val latencyTracker = AlertAudioLatencyTracker()
     private var prepared: List<String> = emptyList()
+    private var preparedCriticalTts: Boolean = false
     private val geigerLoops = HashMap<String, GeigerLoop>()
     private val samples = SoundSampleQueue()
     private val pendingGeiger = HashMap<String, PendingGeiger>()
-    var soundPack: String = EFFECTS_PACK_FALLBACK
-    private var voice: String = VOICE_MATCHING
-    @Volatile private var voiceLevel: String = VOICE_LEVEL_DEFAULT
-    private var speedScaledVolumeEnabled: Boolean = true
-    private var speedScaledVolumeMinPercent: Int = 40
-    private var speedScaledVolumeMinSpeedKmh: Int = 10
-    private var speedScaledVolumeMaxSpeedKmh: Int = 35
+    var soundPack: String = initialSettings?.soundPack ?: EFFECTS_PACK_FALLBACK
+    private var voice: String = initialSettings?.voice ?: VOICE_MATCHING
+    @Volatile private var voiceLevel: String = initialSettings?.voiceLevel ?: VOICE_LEVEL_DEFAULT
+    private var speedScaledVolumeEnabled: Boolean = initialSettings?.speedScaledVolumeEnabled ?: true
+    private var speedScaledVolumeMinPercent: Int = initialSettings?.speedScaledVolumeMinPercent ?: 40
+    private var speedScaledVolumeMinSpeedKmh: Int = initialSettings?.speedScaledVolumeMinSpeedKmh ?: 10
+    private var speedScaledVolumeMaxSpeedKmh: Int = initialSettings?.speedScaledVolumeMaxSpeedKmh ?: 35
     private var sessionSpeedKmh: Double? = null
     private var lastSustainedGain: Float = 1f
 
@@ -227,8 +231,9 @@ internal class AlertFeedback(
         speedScaledVolumeMaxSpeedKmh = settings.speedScaledVolumeMaxSpeedKmh
         refreshSustainedGeigerVolume()
         setAudioSource(settings.audioSource)
+        loadEffectsPack(soundPack)
         val pack = voicePack()
-        voiceExecutor.execute { VoicePackAssets.prewarm(context, pack) }
+        backgroundVoiceExecutor.execute { VoicePackAssets.prewarmCritical(context, pack) }
     }
 
     init { handler.post { loadAssets() } }
@@ -236,15 +241,17 @@ internal class AlertFeedback(
     /**
      * @parity /modules/vescape-core/ios/alerts/AlertAudioPlayer.swift `prepare`
      */
-    fun prepare(Specs: List<String>) {
+    fun prepare(Specs: List<String>, criticalTts: Boolean = false) {
         if (android.os.Looper.myLooper() != handler.looper) {
-            handler.post { prepare(Specs) }
+            handler.post { prepare(Specs, criticalTts) }
             return
         }
         if (released) return
         prepared = Specs
+        preparedCriticalTts = criticalTts
         val pack = soundPack
-        val slots = (EffectsPackAssets.slots(context).keys.map { it.substringAfter('/') } + OPTIONAL_SLOT_FALLBACK.keys).distinct()
+        loadEffectsPack(pack)
+        val slots = (EffectsPackAssets.packSlots(context, pack).keys.map { it.substringAfter('/') } + OPTIONAL_SLOT_FALLBACK.keys).distinct()
         val mine = HashSet<java.io.File>()
         for (slot in slots) {
             if (slotSample(slot, pack) != 0) (slotClip(context, pack, slot) as? SlotClip.Mine)?.let { mine += it.file }
@@ -257,8 +264,9 @@ internal class AlertFeedback(
         }
         for (path in readyMine.keys - mine.map { it.path }.toSet()) readyMine.remove(path)?.player?.release()
         for (file in mine) if (file.path !in readyMine) readyMine[file.path] = prepareMine(file)
+        if (criticalTts && tts == null) initTts()
         val voice = voicePack()
-        voiceExecutor.execute { VoicePackAssets.prewarm(context, voice) }
+        backgroundVoiceExecutor.execute { VoicePackAssets.prewarmCritical(context, voice) }
     }
 
     private class ReadyClip(val player: android.media.MediaPlayer) { var ready = false }
@@ -292,7 +300,7 @@ internal class AlertFeedback(
             return
         }
         if (released) return
-        lateReported.clear()
+        latencyTracker.reset()
         if (warmTrack == null) warmTrack = startWarmTrack()
     }
 
@@ -304,6 +312,7 @@ internal class AlertFeedback(
             handler.post { goIdle() }
             return
         }
+        flushLatencySummary()
         sessionSpeedKmh = null
         refreshSustainedGeigerVolume()
         warmTrack?.let(::releaseTrack)
@@ -332,15 +341,61 @@ internal class AlertFeedback(
         null
     }
 
-    private fun reportLatency(sound: String, requestedAt: Long, path: String) {
+    private fun reportLatency(
+        sound: String,
+        requestedAt: Long,
+        path: String,
+        kind: AudioLatencyKind = AudioLatencyKind.BEEP,
+        tier: AudioLatencyTier = AudioLatencyTier.LAZY,
+        cacheHit: Boolean? = null,
+    ) {
         val latency = SystemClock.uptimeMillis() - requestedAt
-        if (latency < ALERT_AUDIO_LATENCY_REPORT_MS || !lateReported.add(sound)) return
-        onDiagnostic("alert_audio_latency", mapOf("sound" to sound, "latency_ms" to latency, "path" to path))
+        val route = detectAudioRoute(context)
+        val outlier = latencyTracker.recordPlay(
+            sound = sound,
+            kind = kind,
+            tier = tier,
+            latencyMs = latency,
+            path = path,
+            audioRoute = route,
+            outputLatencyMs = null,
+            cacheHit = cacheHit,
+        ) ?: return
+        onDiagnostic("alert_audio_latency", outlier.diagnosticProps)
+        if (reportToSentry) reportCriticalAlertAudioOutlierToSentry(outlier)
+    }
+
+    private fun reportVoiceLatency(
+        sound: String,
+        tier: AudioLatencyTier,
+        overrunMs: Long,
+        prepMs: Long,
+        cacheHit: Boolean,
+    ) {
+        val route = detectAudioRoute(context)
+        val outlier = latencyTracker.recordVoiceOverrun(
+            sound = sound,
+            tier = tier,
+            overrunMs = overrunMs,
+            prepMs = prepMs,
+            audioRoute = route,
+            outputLatencyMs = null,
+            cacheHit = cacheHit,
+        ) ?: return
+        onDiagnostic("alert_audio_latency", outlier.diagnosticProps)
+        if (reportToSentry) reportCriticalAlertAudioOutlierToSentry(outlier)
+    }
+
+    private fun flushLatencySummary() {
+        val summary = latencyTracker.snapshotAndReset(detectAudioRoute(context), outputLatencyMs = null) ?: return
+        onDiagnostic("alert_audio_latency_summary", summary.toDiagnosticMap())
+        if (reportToSentry) reportAlertAudioLatencySummaryToSentry(summary)
     }
 
     private fun loadAssets() {
         soundIds.clear()
         fileSamples.clear()
+        loadedEffectPacks.clear()
         samples.reset()
         soundPool.setOnLoadCompleteListener { pool, sampleId, status ->
             handler.post {
@@ -351,19 +406,27 @@ internal class AlertFeedback(
                 samples.complete(sampleId, status == 0)
                 val loops = pendingGeiger.toMap()
                 pendingGeiger.clear()
-                for ((id, request) in loops) updateGeiger(id, request.spec, request.rangeDepth)
+                for ((id, request) in loops) updateGeiger(id, request.spec, request.rangeDepth, request.requestedAt)
             }
         }
+        loadEffectsPack(soundPack)
+    }
+
+    private fun loadEffectsPack(pack: String) {
+        val id = effectsPackId(pack)
+        if (!loadedEffectPacks.add(id)) return
         try {
-            for ((key, path) in EffectsPackAssets.slots(context)) {
+            for ((key, path) in EffectsPackAssets.packSlots(context, id)) {
                 soundIds[key] = context.assets.openFd(path).use { soundPool.load(it, 1) }
             }
         } catch (e: Exception) {
+            loadedEffectPacks.remove(id)
             UnexpectedNativeError.report("alert_audio_asset_load", "bundled_asset", e)
         }
     }
 
     private fun slotSample(slot: String, pack: String = soundPack, my: String? = null, mine: Boolean = true): Int {
+        loadEffectsPack(pack)
         val packSample = soundIds["${effectsPackId(pack)}/${EffectsPackAssets.packSlot(context, pack, slot)}"] ?: 0
         if (!mine) return packSample
         val clip = slotClip(context, pack, slot, my) as? SlotClip.Mine ?: return packSample
@@ -381,7 +444,7 @@ internal class AlertFeedback(
         }
         val selected = if (source == "media") "media" else "alarm"
         if (released || audioSource == selected) return
-        val loops = geigerLoops.mapValues { (_, loop) -> PendingGeiger(loop.spec, loop.rangeDepth) } + pendingGeiger
+        val loops = geigerLoops.mapValues { (_, loop) -> PendingGeiger(loop.spec, loop.rangeDepth, SystemClock.uptimeMillis()) } + pendingGeiger
         val waitingPlays = samples.takePending()
         stopAllGeiger()
         soundPool.release()
@@ -392,7 +455,7 @@ internal class AlertFeedback(
         loadAssets()
         waitingPlays.forEach { it() }
         releaseMine()
-        prepare(prepared)
+        prepare(prepared, criticalTts = preparedCriticalTts)
         tts?.stop()
         tts?.setAudioAttributes(audioAttributes(audioSource, AudioAttributes.CONTENT_TYPE_SPEECH))
     }
@@ -517,6 +580,7 @@ internal class AlertFeedback(
         onDone: PlaybackDone = {},
         ignoreSpeedScale: Boolean = false,
         gainOverride: Float? = null,
+        tier: AudioLatencyTier = AudioLatencyTier.LAZY,
         onStart: () -> Unit = {},
     ) {
         if (released) { onDone(PlaybackOutcome.CANCELLED); return }
@@ -524,7 +588,7 @@ internal class AlertFeedback(
         val gain = (gainOverride ?: currentGain(ignoreSpeedScale)).coerceIn(0f, 1f)
         val mine = slotClip(context, pack, slot, my) as? SlotClip.Mine
         if (mine == null) {
-            playPackSlot(slot, pack, requestedAt, gain, onDone, onStart)
+            playPackSlot(slot, pack, requestedAt, gain, onDone, tier, onStart)
             return
         }
         val ready = readyMine[mine.file.path]
@@ -533,7 +597,7 @@ internal class AlertFeedback(
                 ready.player.setVolume(gain, gain)
                 ready.player.seekTo(0)
                 ready.player.start()
-                reportLatency("my/$slot", requestedAt, "prepared")
+                reportLatency("my/$slot", requestedAt, "prepared", AudioLatencyKind.BEEP, tier, cacheHit = true)
                 onStart()
                 handler.postDelayed({ onDone(PlaybackOutcome.COMPLETED) }, MySounds.durationMs(mine.file))
                 return
@@ -544,10 +608,10 @@ internal class AlertFeedback(
         }
         var started = false
         MySounds.play(mine.file, audioSource, this, volume = gain, onStart = {
-            handler.post { started = true; reportLatency("my/$slot", requestedAt, "load"); onStart() }
+            handler.post { started = true; reportLatency("my/$slot", requestedAt, "load", AudioLatencyKind.BEEP, tier, cacheHit = false); onStart() }
         }) { failed ->
             handler.post {
-                if (failed && !started) playPackSlot(slot, pack, requestedAt, gain, onDone, onStart)
+                if (failed && !started) playPackSlot(slot, pack, requestedAt, gain, onDone, tier, onStart)
                 else onDone(if (failed) PlaybackOutcome.FAILED else PlaybackOutcome.COMPLETED)
             }
         }
@@ -559,6 +623,7 @@ internal class AlertFeedback(
         requestedAt: Long = SystemClock.uptimeMillis(),
         volume: Float = currentGain(),
         onDone: PlaybackDone = {},
+        tier: AudioLatencyTier = AudioLatencyTier.LAZY,
         onStart: () -> Unit = {},
     ) {
         if (released) { onDone(PlaybackOutcome.CANCELLED); return }
@@ -566,12 +631,14 @@ internal class AlertFeedback(
         when (samples.state(sample)) {
             SoundSampleQueue.State.READY -> {
                 val played = playRaw(sample, volume)
-                reportLatency("$pack/$slot", requestedAt, "ready")
+                reportLatency("$pack/$slot", requestedAt, "ready", AudioLatencyKind.BEEP, tier, cacheHit = true)
                 onStart()
                 if (!played) onDone(PlaybackOutcome.FAILED)
                 else handler.postDelayed({ onDone(PlaybackOutcome.COMPLETED) }, EffectsPackAssets.durationMs(context, pack, slot))
             }
-            SoundSampleQueue.State.PENDING -> samples.enqueue(sample) { playPackSlot(slot, pack, requestedAt, volume, onDone, onStart) }
+            SoundSampleQueue.State.PENDING -> samples.enqueue(sample, onDrop = { onDone(PlaybackOutcome.CANCELLED) }) {
+                playPackSlot(slot, pack, requestedAt, volume, onDone, tier, onStart)
+            }
             SoundSampleQueue.State.FAILED -> { onStart(); onDone(PlaybackOutcome.FAILED) }
         }
     }
@@ -593,14 +660,18 @@ internal class AlertFeedback(
         }
     }
 
+    private fun initTts() {
+        if (tts != null || released) return
+        tts = TextToSpeech(context) { status -> handler.post { onTtsInit(status) } }
+    }
+
     private fun speakTracked(text: String, done: PlaybackCompletion, gain: Float) {
         if (released) { done.finish(PlaybackOutcome.CANCELLED); return }
         voiceTrack?.let(::releaseTrack)
         voiceTrack = null
-        val existing = tts
-        if (existing == null) {
+        if (tts == null) {
             ttsPending = PendingTts(text, done, gain)
-            tts = TextToSpeech(context) { status -> handler.post { onTtsInit(status) } }
+            initTts()
             return
         }
         if (!ttsReady) {
@@ -683,7 +754,7 @@ internal class AlertFeedback(
             val duration = slotClip(context, soundPack, slot, my)?.durationMs(context) ?: 0L
             val interval = if (duration > ALERT_BEEP_SPACING_MS) duration + ALERT_BEEP_SPACING_MS else ALERT_BEEP_SPACING_MS
             fun doneAt(index: Int): PlaybackDone = if (index == sound.count - 1) onDone else ({})
-            playOnce(slot, my, requestedAt, doneAt(0), ignoreSpeedScale, gainOverride, onStart)
+            playOnce(slot, my, requestedAt, doneAt(0), ignoreSpeedScale, gainOverride, onStart = onStart)
             for (index in 1 until sound.count) {
                 handler.postDelayed({ playOnce(slot, my, onDone = doneAt(index), ignoreSpeedScale = ignoreSpeedScale, gainOverride = gainOverride) }, index * interval)
             }
@@ -769,10 +840,14 @@ internal class AlertFeedback(
         pendingSpeech = null
         playback.claimSpeech(done)
         val generation = ++voiceGeneration
+        val critical = isCriticalVoiceKey(announcement.key)
+        val tier = if (critical) AudioLatencyTier.CRITICAL else AudioLatencyTier.LAZY
         val gain = currentGain(ignoreSpeedScale)
         val delay = speechDelayMs(context, soundPack, slot)
         var due: Long? = null
         var line: VoicePcm? = null
+        var lineCacheHit = false
+        var lineReadyAtMs = 0L
         var noLine = false
         var lead: PlaybackOutcome? = null
         fun finishWithoutLine() { if (noLine) lead?.let { done.finish(it) } }
@@ -780,19 +855,43 @@ internal class AlertFeedback(
             val at = due ?: return
             val pcm = line ?: return
             if (released || generation != voiceGeneration) return
-            val speech = Runnable { pendingSpeech = null; if (generation == voiceGeneration) playVoice(pcm, done, gain) }
+            val now = SystemClock.uptimeMillis()
+            if (!critical && now - at > LAZY_VOICE_STALE_CUTOFF_MS) {
+                latencyTracker.recordStaleVoiceDrop()
+                noLine = true
+                finishWithoutLine()
+                return
+            }
+            val speech = Runnable {
+                pendingSpeech = null
+                if (generation != voiceGeneration) return@Runnable
+                val overrunMs = (SystemClock.uptimeMillis() - at).coerceAtLeast(0L)
+                val prepMs = (lineReadyAtMs - requestedAt).coerceAtLeast(0L)
+                reportVoiceLatency("voice/${announcement.key ?: ""}", tier, overrunMs, prepMs, lineCacheHit)
+                playVoice(pcm, done, gain)
+            }
             pendingSpeech = speech
-            handler.postAtTime(speech, maxOf(at, SystemClock.uptimeMillis()))
+            handler.postAtTime(speech, maxOf(at, now))
         }
-        playOnce(slot, requestedAt = requestedAt, onDone = { lead = it; finishWithoutLine() }, ignoreSpeedScale = ignoreSpeedScale, gainOverride = gain) {
+        playOnce(slot, requestedAt = requestedAt, onDone = { lead = it; finishWithoutLine() }, ignoreSpeedScale = ignoreSpeedScale, gainOverride = gain, tier = tier) {
             due = SystemClock.uptimeMillis() + delay
             speakWhenDue()
         }
         val pack = voicePack()
-        voiceExecutor.execute {
-            val pcm = VoicePackAssets.join(context, pack, announcement.copy(wording = VoiceWording.of(voiceLevel)))
+        val worded = announcement.copy(wording = VoiceWording.of(voiceLevel))
+        voiceCoordinator.submit(critical) {
+            val joined = VoicePackAssets.join(context, pack, worded, prepareExecutor = backgroundVoiceExecutor)
+            val readyAt = SystemClock.uptimeMillis()
             handler.post {
-                if (pcm == null) { noLine = true; finishWithoutLine() } else { line = pcm; speakWhenDue() }
+                if (joined.pcm == null) {
+                    noLine = true
+                    finishWithoutLine()
+                } else {
+                    line = joined.pcm
+                    lineCacheHit = joined.cacheHit
+                    lineReadyAtMs = readyAt
+                    speakWhenDue()
+                }
             }
         }
     }
@@ -837,9 +936,9 @@ internal class AlertFeedback(
         }
     }
 
-    fun updateGeiger(ruleId: String, spec: String, rangeDepth: Double) {
+    fun updateGeiger(ruleId: String, spec: String, rangeDepth: Double, requestedAt: Long = SystemClock.uptimeMillis()) {
         if (android.os.Looper.myLooper() != handler.looper) {
-            handler.post { updateGeiger(ruleId, spec, rangeDepth) }
+            handler.post { updateGeiger(ruleId, spec, rangeDepth, requestedAt) }
             return
         }
         if (released) return
@@ -848,7 +947,7 @@ internal class AlertFeedback(
         val sample = slotSample(tickSlot, my = my)
         if (samples.state(sample) == SoundSampleQueue.State.FAILED) { stopGeiger(ruleId); return }
         if (samples.state(sample) == SoundSampleQueue.State.PENDING) {
-            pendingGeiger[ruleId] = PendingGeiger(spec, rangeDepth)
+            pendingGeiger[ruleId] = PendingGeiger(spec, rangeDepth, requestedAt)
             return
         }
         try {
@@ -858,7 +957,7 @@ internal class AlertFeedback(
                 existing?.runnable?.let { handler.removeCallbacks(it) }
                 if (existing?.sustained == true && existing.sample == sample) return
                 existing?.streamId?.let { soundPool.stop(it) }
-                val streamId = playSlot(tickSlot, loop = -1, my = my)
+                val streamId = playSlot(tickSlot, loop = -1, my = my, requestedAt = requestedAt, kind = AudioLatencyKind.TICK, tier = AudioLatencyTier.CRITICAL)
                 geigerLoops[ruleId] = GeigerLoop(spec, depth, sustained = true, streamId = streamId, sample = sample)
                 return
             }
@@ -872,10 +971,16 @@ internal class AlertFeedback(
             }
             existing?.runnable?.let { handler.removeCallbacks(it) }
             val loop = GeigerLoop(spec, depth, sustained = false)
+            var firstTick = true
             val runnable = object : Runnable {
                 override fun run() {
                     if (released || geigerLoops[ruleId] !== loop) return
-                    playSlot(tickSlot, my = my)
+                    if (firstTick) {
+                        firstTick = false
+                        playSlot(tickSlot, my = my, requestedAt = requestedAt, kind = AudioLatencyKind.TICK, tier = AudioLatencyTier.CRITICAL)
+                    } else {
+                        playSlot(tickSlot, my = my, kind = AudioLatencyKind.TICK, tier = AudioLatencyTier.LAZY)
+                    }
                     handler.postDelayed(this, geigerIntervalMs(loop.rangeDepth))
                 }
             }
@@ -914,6 +1019,7 @@ internal class AlertFeedback(
             return
         }
         if (released) return
+        flushLatencySummary()
         clearAnnouncements()
         released = true
         playback.cancelAll()
@@ -949,25 +1055,32 @@ internal class AlertFeedback(
         }
     }
 
-    private fun playSlot(slot: String, loop: Int = 0, my: String? = null, requestedAt: Long = SystemClock.uptimeMillis()): Int {
+    private fun playSlot(
+        slot: String,
+        loop: Int = 0,
+        my: String? = null,
+        requestedAt: Long = SystemClock.uptimeMillis(),
+        kind: AudioLatencyKind = AudioLatencyKind.BEEP,
+        tier: AudioLatencyTier = AudioLatencyTier.LAZY,
+    ): Int {
         if (released) return 0
         val soundId = slotSample(slot, my = my)
         if (soundId == 0 || samples.state(soundId) == SoundSampleQueue.State.FAILED) return 0
         if (samples.state(soundId) == SoundSampleQueue.State.PENDING) {
-            samples.enqueue(soundId) { playSlot(slot, loop, my, requestedAt) }
+            samples.enqueue(soundId) { playSlot(slot, loop, my, requestedAt, kind, tier) }
             return 0
         }
         val gain = currentGain()
         if (loop == -1) lastSustainedGain = gain
         return soundPool.play(soundId, gain, gain, 1, loop, 1f)
           .also { check(it != 0) { "SoundPool refused playback" } }
-          .also { reportLatency("$soundPack/$slot", requestedAt, "ready") }
+          .also { reportLatency("$soundPack/$slot", requestedAt, "ready", kind, tier, cacheHit = true) }
     }
 
     private fun geigerIntervalMs(rangeDepth: Double): Long =
         (800L - (740L * rangeDepth.coerceIn(0.0, 1.0))).toLong().coerceIn(60L, 800L)
 
-    private data class PendingGeiger(val spec: String, val rangeDepth: Double)
+    private data class PendingGeiger(val spec: String, val rangeDepth: Double, val requestedAt: Long)
 
     private data class GeigerLoop(
         val spec: String,
@@ -979,7 +1092,19 @@ internal class AlertFeedback(
     )
 
     companion object {
-        private val voiceExecutor = Executors.newSingleThreadExecutor { Thread(it, "vescape-voice").apply { isDaemon = true } }
+        private val criticalVoiceExecutor = Executors.newSingleThreadExecutor { runnable ->
+            Thread(runnable, "vescape-voice-critical").apply {
+                isDaemon = true
+                priority = (Thread.NORM_PRIORITY + 1).coerceAtMost(Thread.MAX_PRIORITY)
+            }
+        }
+        private val backgroundVoiceExecutor = Executors.newSingleThreadExecutor { runnable ->
+            Thread(runnable, "vescape-voice-bg").apply {
+                isDaemon = true
+                priority = Thread.MIN_PRIORITY
+            }
+        }
+        private val voiceCoordinator = VoiceJoinCoordinator(criticalVoiceExecutor, backgroundVoiceExecutor)
 
         private fun playPcm(pcm: VoicePcm, source: String, handler: Handler, volume: Float = 1f, onDone: (AudioTrack) -> Unit = {}): AudioTrack? {
             if (pcm.samples.isEmpty()) return null
@@ -1028,8 +1153,8 @@ internal class AlertFeedback(
                 if (!soundDone) return
                 pcm?.let { pcm = null; playPcm(it, source, handler) }
             }
-            voiceExecutor.execute {
-                val joined = VoicePackAssets.join(context, pack, announcement) ?: return@execute
+            backgroundVoiceExecutor.execute {
+                val joined = VoicePackAssets.join(context, pack, announcement, prepareExecutor = backgroundVoiceExecutor).pcm ?: return@execute
                 handler.post { pcm = joined; speakWhenReady() }
             }
             previewClip(context, handler, settings.soundPack, announcement.severity.slot, source = source, doneAfterMs = speechDelayMs(context, settings.soundPack, announcement.severity.slot)) {
@@ -1144,8 +1269,3 @@ private const val ALERT_CATEGORY_SINGLE = "single"
 // @parity /modules/vescape-core/ios/alerts/AlertAudioPlayer.swift `alertCategoryGeiger`
 // @parity /modules/vescape-core/src/index.ts `AlertSoundCategory`
 private const val ALERT_CATEGORY_GEIGER = "geiger"
-
-/**
- * @parity /modules/vescape-core/ios/alerts/AlertAudioPlayer.swift `alertAudioLatencyReportMs`
- */
-internal const val ALERT_AUDIO_LATENCY_REPORT_MS = 150L

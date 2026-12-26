@@ -356,8 +356,8 @@ preset changes, idle pause, or backgrounding. Expanded preset rules get determin
 
 ### Ready audio
 
-Every sound a ride can play is in memory before the first alert fires, so first plays carry no load
-delay:
+Safety-critical speed and duty cycle alerts stay hot in memory so their first Geiger tick, lead
+beep, and voice line play without decode stalls, while non-critical voice content stays lazy:
 
 - Starting a Board Session brings the player up (`wake`) and keeps it up until the session ends
   (`goIdle`). Android plays a looping silent track; iOS keeps its engine and `.playback` session
@@ -366,17 +366,40 @@ delay:
 - The Android silent track always plays as media, even when the Alarm output is selected. Android's
   Flash notifications accessibility setting flashes the screen and camera light for as long as any
   alarm playback is active, so a silent alarm loop would flash for the whole session.
-- All built-in effects pack slots load when the player is created (Android: on its own audio thread,
-  which also runs geiger ticks, off the main looper). Installing rules (`prepare`) decodes My sounds
-  for slot overrides and `my:` rules, prepares a MediaPlayer per one-shot My sound on Android, and
-  decodes the selected voice pack's lines.
-- A sound that still has to wait on a load queues and plays once ready; speech after it is timed
-  from the sound's actual start, so a short sound never overlaps it.
+- **Active effects pack only:** Only the selected effects pack's 12 slots load at player creation
+  (Android: on its own audio thread, which also runs Geiger ticks, off the main looper; iOS: on the
+  player's audio queue). Switching packs or previewing another pack loads its slots on demand.
+  Installing rules (`prepare`) decodes My sounds for slot overrides and `my:` rules, prepares a
+  `MediaPlayer` per one-shot My sound on Android, and initializes Android TTS early only when an
+  active speed or duty cycle rule uses `tts:`.
+- **Critical voice tier (`speed` and `dutyCycle`):** `prewarmCritical` runs coalesced (at most one
+  in flight per pack, skipped once warm) on a low-priority background queue and pins only the
+  active voice pack's `speed` and `dutyCycle` lines (all wording levels) plus `number` `0..100`
+  (107 to 108 clips). Switching voice packs evicts the previous pack's pinned clips. Live critical
+  voice joins run on a dedicated high-priority voice queue/executor so background prewarm or lazy
+  decodes cannot delay them; lead beeps and the first Geiger tick start immediately on both
+  platforms without waiting on voice decoding.
+- **Lazy voice for everything else:** Battery, temperature, weather, connection, ride-end, and
+  group-ride voice lines decode on demand on the low-priority background queue under a bounded LRU
+  byte budget (16 MB on Android Int16, 32 MB on iOS Float32; critical clips are pinned outside
+  eviction). Failed decodes are negatively cached for 60 s so broken clips are not repeatedly
+  decoded on the playback path. Non-critical voice lines whose PCM arrives more than 1,500 ms past
+  their scheduled post-beep `due` time are dropped instead of playing late (their lead beep still
+  plays).
+- On Android, `SoundSampleQueue` keeps at most the latest pending play per `SoundPool` sample and
+  drops entries older than 500 ms so pending loads never burst stacked beeps simultaneously.
+  `AlertTestSession` loads settings before constructing `AlertFeedback` and calling `prepare` so
+  alert previews do not double-prewarm or reload `SoundPool`.
 - iOS sounds lease a player node from a pool of attached nodes instead of attaching one per sound.
   Test and live players share the process-wide `AVAudioSession`. Only the last owner deactivates it
   so stopping a test leaves live alerts audible.
-- A sound starting 150 ms or more after its request (`ALERT_AUDIO_LATENCY_REPORT_MS`) records one
-  `alert_audio_latency` Diagnostic Event (`sound`, `latency_ms`, `path`) per sound per session.
+- **Latency monitoring:** Individual slow plays (`>= 100 ms` for critical ticks, beeps, or voice
+  overrun; `>= 150 ms` for lazy plays) record `alert_audio_latency` Diagnostic Events (`sound`,
+  `kind`, `tier`, `latency_ms`, `path`, `audio_route`, `cache_hit`, and optional
+  `output_latency_ms`), plus one Sentry warning per critical kind per session. On `goIdle` and
+  `release`, the player emits an `alert_audio_latency_summary` Diagnostic Event (and a single
+  fingerprinted Sentry info summary for sessions with critical alerts) carrying p50, p95, and max
+  latencies, stale drops, critical cache hit/cold-decode counts, audio route, and OS output latency.
 
 ### Board link cues
 

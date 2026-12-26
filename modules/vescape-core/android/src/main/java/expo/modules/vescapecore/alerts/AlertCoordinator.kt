@@ -29,7 +29,8 @@ internal class AlertCoordinator(
         for (ruleId in stale) feedback().stopGeiger(ruleId)
         activeGeigerRuleIds = activeGeigerRuleIds.intersect(geigerRuleIds) - stale
         rules = value
-        feedback().prepare(value.map { it.spec })
+        val criticalTts = value.any { (it.controlId == "speed" || it.controlId == "duty") && parseTtsAlertSound(it.spec) != null }
+        feedback().prepare(value.map { it.spec }, criticalTts = criticalTts)
         engine.resetAlertState()
     }
 

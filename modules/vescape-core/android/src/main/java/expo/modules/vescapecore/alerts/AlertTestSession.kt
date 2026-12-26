@@ -24,6 +24,7 @@ internal class AlertTestSession(
   private var testFeedback: AlertFeedback? = null
   private var testCoordinator: AlertCoordinator? = null
   private var testControlId: String? = null
+  private var pendingTestValue: Double? = null
   private var testSettingsJob: Job? = null
   private var testGeneration = 0L
 
@@ -39,12 +40,7 @@ internal class AlertTestSession(
     if (rules.any { it.controlId != controlId }) return
 
     val appCtx = context.applicationContext
-    val feedback = AlertFeedback(appCtx, mainHandler, speedScaleAllowed = false)
-    val coordinator = AlertCoordinator(feedback = { feedback }, vibrateSingles = false)
-    coordinator.replaceRules(rules)
     val generation = ++testGeneration
-    testFeedback = feedback
-    testCoordinator = coordinator
     testControlId = controlId
 
     testSettingsJob = scope.launch {
@@ -57,17 +53,35 @@ internal class AlertTestSession(
         return@launch
       }
       mainHandler.post {
-        if (testGeneration != generation || testFeedback !== feedback) return@post
-        feedback.setSoundSettings(settings)
+        if (testGeneration != generation) return@post
+        val feedback = AlertFeedback(
+          appCtx,
+          mainHandler,
+          speedScaleAllowed = false,
+          initialSettings = settings,
+          reportToSentry = false,
+        )
+        val coordinator = AlertCoordinator(feedback = { feedback }, vibrateSingles = false)
         coordinator.distanceUnit = settings.distanceUnit
         coordinator.temperatureUnit = settings.temperatureUnit
+        coordinator.replaceRules(rules)
+        testFeedback = feedback
+        testCoordinator = coordinator
+        val buffered = pendingTestValue
+        pendingTestValue = null
+        if (buffered != null) update(buffered)
       }
     }
   }
 
   fun update(value: Double) {
     val controlId = testControlId ?: return
-    testCoordinator?.evaluateValues(
+    val coordinator = testCoordinator
+    if (coordinator == null) {
+      pendingTestValue = value
+      return
+    }
+    coordinator.evaluateValues(
       values = mapOf(controlId to if (controlId == "battery") 48.0 else value),
       batteryPercent = value.takeIf { controlId == "battery" },
       onDiagnostic = { _, _ -> },
@@ -78,6 +92,7 @@ internal class AlertTestSession(
     testGeneration++
     testSettingsJob?.cancel()
     testSettingsJob = null
+    pendingTestValue = null
     testCoordinator?.stopAllGeiger()
     testCoordinator = null
     testControlId = null
@@ -95,8 +110,6 @@ internal class AlertTestSession(
 
   fun startGeigerSimulation(context: Context, spec: String, rangeDepth: Double) {
     val appCtx = context.applicationContext
-    val feedback = previewFeedback ?: AlertFeedback(appCtx, mainHandler, speedScaleAllowed = false)
-      .also { previewFeedback = it }
     previewGeigerJob?.cancel()
     val generation = ++previewGeneration
     previewGeigerJob = scope.launch {
@@ -109,8 +122,20 @@ internal class AlertTestSession(
         return@launch
       }
       mainHandler.post {
-        if (previewGeneration != generation || previewFeedback !== feedback) return@post
-        feedback.setSoundSettings(settings)
+        if (previewGeneration != generation) return@post
+        val existing = previewFeedback
+        val feedback = if (existing != null) {
+          existing.setSoundSettings(settings)
+          existing
+        } else {
+          AlertFeedback(
+            appCtx,
+            mainHandler,
+            speedScaleAllowed = false,
+            initialSettings = settings,
+            reportToSentry = false,
+          ).also { previewFeedback = it }
+        }
         feedback.updateGeiger("preview", spec, rangeDepth)
       }
     }
