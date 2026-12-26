@@ -51,8 +51,10 @@ export function SpeedScaledVolumeRow() {
           />
           <View style={styles.sliderGroup}>
             <View style={styles.sliderHeader}>
-              <Text style={styles.sliderLabel}>Minimum volume</Text>
-              <Text style={styles.sliderValue}>{`${draftMinPercent}%`}</Text>
+              <Text variant="detail" tone="secondary" weight="600">
+                Minimum volume
+              </Text>
+              <Text variant="detail" weight="700">{`${draftMinPercent}%`}</Text>
             </View>
             <Slider
               value={draftMinPercent}
@@ -71,8 +73,10 @@ export function SpeedScaledVolumeRow() {
           </View>
           <View style={styles.sliderGroup}>
             <View style={styles.sliderHeader}>
-              <Text style={styles.sliderLabel}>Speed range</Text>
-              <Text style={styles.sliderValue}>
+              <Text variant="detail" tone="secondary" weight="600">
+                Speed range
+              </Text>
+              <Text variant="detail" weight="700">
                 {`${formatSpeedValue(draftMinSpeedKmh, distanceUnit, 0)} – ${formatSpeedValue(draftMaxSpeedKmh, distanceUnit, 0)} ${speedUnit(distanceUnit)}`}
               </Text>
             </View>
@@ -108,9 +112,7 @@ export function SpeedScaledVolumeRow() {
 }
 
 const styles = StyleSheet.create({
-  panel: { marginHorizontal: 14, marginBottom: 16, gap: 14 },
-  sliderGroup: { gap: 4 },
+  panel: { marginHorizontal: 14, marginBottom: theme.space.lg, gap: 14 },
+  sliderGroup: { gap: theme.space.xs },
   sliderHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline' },
-  sliderLabel: { color: theme.neutral.textSecondary, fontSize: 13, fontWeight: '600' },
-  sliderValue: { color: theme.neutral.textPrimary, fontSize: 13, fontWeight: '700' },
 })

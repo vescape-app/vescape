@@ -4,9 +4,9 @@ import { getVirtualHubSettings, setVirtualHubOverrideUrl } from 'vescape-core'
 
 import { Button } from '@/components/base/Button'
 import { InlineError } from '@/components/base/InlineError'
+import { Card } from '@/components/base/Card'
 import { Text } from '@/components/base/Text'
 import { Input } from '@/components/forms/Input'
-import { SettingsCard } from '@/components/settings/SettingsCard'
 import { SettingsSectionTitle } from '@/components/settings/SettingsSectionTitle'
 import { theme } from '@/constants/theme'
 import { parseHubUrl } from '@/modules/diagnostics/lib/virtualHub'
@@ -45,60 +45,47 @@ export function VirtualHubCard() {
   return (
     <>
       <SettingsSectionTitle>Virtual Hub</SettingsSectionTitle>
-      <SettingsCard>
-        <View style={styles.body}>
-          <Text style={styles.url} numberOfLines={1}>
-            {settings.url ?? 'No Hub address'}
-          </Text>
-          <Text style={styles.hint}>
-            {source}. Virtual Boards from this Hub appear in the board scan next to real boards.
-          </Text>
-          <Input
-            value={draft}
-            onChangeText={setDraft}
-            placeholder={settings.defaultUrl ?? 'http://192.168.1.20:7878'}
-            autoCapitalize="none"
-            autoCorrect={false}
-            keyboardType="url"
-            returnKeyType="done"
-            onSubmitEditing={save}
+      <Card padding="md" style={styles.body}>
+        <Text variant="body" weight="700" numberOfLines={1}>
+          {settings.url ?? 'No Hub address'}
+        </Text>
+        <Text variant="note" tone="muted">
+          {source}. Virtual Boards from this Hub appear in the board scan next to real boards.
+        </Text>
+        <Input
+          value={draft}
+          onChangeText={setDraft}
+          placeholder={settings.defaultUrl ?? 'http://192.168.1.20:7878'}
+          autoCapitalize="none"
+          autoCorrect={false}
+          keyboardType="url"
+          returnKeyType="done"
+          onSubmitEditing={save}
+        />
+        <InlineError message={error} />
+        <View style={styles.row}>
+          <Button label="Save" size="sm" onPress={save} style={styles.button} />
+          <Button
+            label="Use Metro default"
+            size="sm"
+            variant="secondary"
+            onPress={useDefault}
+            disabled={!settings.overrideUrl}
+            style={styles.button}
           />
-          <InlineError message={error} />
-          <View style={styles.row}>
-            <Button label="Save" size="sm" onPress={save} style={styles.button} />
-            <Button
-              label="Use Metro default"
-              size="sm"
-              variant="secondary"
-              onPress={useDefault}
-              disabled={!settings.overrideUrl}
-              style={styles.button}
-            />
-          </View>
         </View>
-      </SettingsCard>
+      </Card>
     </>
   )
 }
 
 const styles = StyleSheet.create({
   body: {
-    padding: 14,
     gap: 10,
-  },
-  url: {
-    color: theme.neutral.textPrimary,
-    fontSize: 14,
-    fontWeight: '700',
-  },
-  hint: {
-    color: theme.neutral.textDim,
-    fontSize: 12,
-    lineHeight: 16,
   },
   row: {
     flexDirection: 'row',
-    gap: 8,
+    gap: theme.space.sm,
   },
   button: {
     flex: 1,

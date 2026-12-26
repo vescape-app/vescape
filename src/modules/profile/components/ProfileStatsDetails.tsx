@@ -1,19 +1,14 @@
 import { useRef, useState } from 'react'
-import {
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  View,
-  type StyleProp,
-  type ViewStyle,
-} from 'react-native'
+import { ScrollView, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native'
 import type { ProfileStatsMonth, RiderStats } from 'vescape-core'
 
 import { Text } from '@/components/base/Text'
+import { Touchable } from '@/components/base/Touchable'
 import { useResolvedSecondaryWidgetSurface } from '@/components/widgets/widgetSurface'
 import { theme } from '@/constants/theme'
 import { DASH } from '@/helpers/format'
 import { rideDistanceFromMeters, rideDistanceUnit } from '@/helpers/units'
+import { createThemedStyles } from '@/hooks/createThemedStyles'
 import { useUserPreferences } from '@/hooks/useUserPreferences'
 import { useResolvedAccentColors, useResolvedNeutralColors } from '@/hooks/useTheme'
 import { ProfileStatsGrid } from '@/modules/profile/components/ProfileStatsGrid'
@@ -50,6 +45,7 @@ export function ProfileStatsDetails({
   unavailable = false,
   onOpenRecordRide,
 }: ProfileStatsDetailsProps) {
+  const styles = useStyles()
   const [selection, setSelection] = useState<string | null>(() => monthKey(currentProfileMonth()))
   const calendar = loading || unavailable ? months : fillCalendarMonths(months)
   const selected = calendar.find((month) => monthKey(month) === selection)
@@ -111,12 +107,19 @@ function StatsReadout({
   style?: StyleProp<ViewStyle>
   onOpenRecordRide?: OpenRecordRide
 }) {
+  const styles = useStyles()
   const items = useProfileStatItems(stats, undefined, onOpenRecordRide)
   return (
     <View testID={testID} style={style}>
       <View style={styles.titleRow}>
         {showTodayDot ? <View style={styles.todayDot} /> : null}
-        <Text accessibilityRole="header" style={styles.title}>
+        <Text
+          accessibilityRole="header"
+          variant="caption"
+          tone="secondary"
+          weight="700"
+          style={styles.title}
+        >
           {title}
         </Text>
       </View>
@@ -163,6 +166,7 @@ function MonthlyDistanceChart({
   loading: boolean
   onSelect: (key: string) => void
 }) {
+  const styles = useStyles()
   const { sky } = useResolvedAccentColors()
   const { border } = useResolvedNeutralColors()
   const { distanceUnit } = useUserPreferences()
@@ -180,10 +184,20 @@ function MonthlyDistanceChart({
   return (
     <View testID="profile-monthly-chart" style={styles.chart}>
       <View style={styles.chartHeader}>
-        <Text accessibilityRole="header" style={styles.title}>
+        <Text
+          accessibilityRole="header"
+          variant="caption"
+          tone="secondary"
+          weight="700"
+          style={styles.title}
+        >
           Monthly stats
         </Text>
-        {months.length ? <Text style={styles.month}>Distance · {unit}</Text> : null}
+        {months.length ? (
+          <Text variant="caption" tone="secondary">
+            Distance · {unit}
+          </Text>
+        ) : null}
       </View>
       {months.length ? (
         <ScrollView
@@ -221,16 +235,22 @@ function MonthlyDistanceChart({
                     },
                   )
                   return (
-                    <Pressable
+                    <Touchable
                       key={key}
                       testID={`profile-month-${key}`}
-                      accessibilityRole="button"
-                      accessibilityState={{ selected: active }}
+                      selected={active}
                       accessibilityLabel={`${formatMonthLabel(entry)}, ${distance == null ? 'distance unavailable' : `${value} ${unit}`}`}
                       onPress={() => onSelect(key)}
                       style={[styles.column, entry.month === 1 && styles.january]}
                     >
-                      <Text style={[styles.barValue, active && { color: sky.text }]}>{value}</Text>
+                      <Text
+                        variant="micro"
+                        weight="700"
+                        tone={active ? 'sky' : 'primary'}
+                        style={styles.barValue}
+                      >
+                        {value}
+                      </Text>
                       <View
                         style={[
                           styles.bar,
@@ -241,15 +261,21 @@ function MonthlyDistanceChart({
                           },
                         ]}
                       />
-                      <Text numberOfLines={1} style={[styles.month, active && { color: sky.text }]}>
+                      <Text variant="caption" tone={active ? 'sky' : 'secondary'} numberOfLines={1}>
                         {month}
                       </Text>
                       {entry.month === 1 ? (
-                        <Text numberOfLines={1} style={styles.yearLabel}>
+                        <Text
+                          variant="micro"
+                          tone="secondary"
+                          weight="700"
+                          numberOfLines={1}
+                          style={styles.yearLabel}
+                        >
                           {year}
                         </Text>
                       ) : null}
-                    </Pressable>
+                    </Touchable>
                   )
                 })}
               </View>
@@ -257,7 +283,7 @@ function MonthlyDistanceChart({
           ))}
         </ScrollView>
       ) : (
-        <Text style={styles.month}>
+        <Text variant="caption" tone="secondary">
           {loading ? 'Loading monthly stats…' : 'No monthly stats available.'}
         </Text>
       )}
@@ -265,48 +291,43 @@ function MonthlyDistanceChart({
   )
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((t) => ({
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  todayDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: theme.palette.green.color },
-  details: { gap: 12 },
-  box: { padding: 16 },
-  monthlyBox: { gap: 12 },
+  todayDot: {
+    width: 6,
+    height: 6,
+    borderRadius: theme.radius.pill,
+    backgroundColor: t.palette.green.color,
+  },
+  details: { gap: theme.space.md },
+  box: { padding: theme.space.lg },
+  monthlyBox: { gap: theme.space.md },
   title: {
-    fontSize: 11,
-    fontWeight: '700',
     letterSpacing: 0.5,
     textTransform: 'uppercase',
-    color: theme.neutral.textSecondary,
   },
-  chart: { gap: 8 },
+  chart: { gap: theme.space.sm },
   chartHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    gap: 8,
+    gap: theme.space.sm,
   },
   years: { flexGrow: 1, gap: 10, paddingBottom: 5 },
   year: { flexGrow: 1, paddingHorizontal: 4 },
-  january: { minWidth: 62, paddingLeft: 16 },
+  january: { minWidth: 62, paddingLeft: theme.space.lg },
   yearLabel: {
     position: 'absolute',
     left: -10,
     bottom: 15,
-    color: theme.neutral.textSecondary,
     width: 40,
-    fontSize: 10,
-    fontWeight: '700',
     textAlign: 'center',
     transform: [{ rotate: '90deg' }],
   },
   bars: { flexGrow: 1, flexDirection: 'row', minHeight: 118, gap: 4 },
   column: { flex: 1, minWidth: 46, alignItems: 'center', justifyContent: 'flex-end', gap: 4 },
-  bar: { width: '78%', maxWidth: 48, borderWidth: 1, borderRadius: 4 },
+  bar: { width: '78%', maxWidth: 48, borderWidth: 1, borderRadius: theme.radius.xs },
   barValue: {
-    color: theme.neutral.textPrimary,
     fontVariant: ['tabular-nums'],
-    fontSize: 10,
-    fontWeight: '700',
   },
-  month: { color: theme.neutral.textSecondary, fontSize: 11 },
-})
+}))

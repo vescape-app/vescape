@@ -8,13 +8,13 @@ import {
   type Icon,
 } from 'phosphor-react-native'
 import { useState } from 'react'
-import { StyleSheet, View } from 'react-native'
+import { View } from 'react-native'
 
 import { Button } from '@/components/base/Button'
 import { Text } from '@/components/base/Text'
 import { theme, type ThemeColor } from '@/constants/theme'
 import { formatBytes } from '@/helpers/format'
-import { useResolvedNeutralColors } from '@/hooks/useTheme'
+import { createThemedStyles } from '@/hooks/createThemedStyles'
 import type { SendFailure, SendProgress } from '@/screens/report-problem/sendProblemReport'
 import type { ReportPhase } from '@/screens/report-problem/useProblemReport'
 
@@ -42,20 +42,22 @@ function Hero({
   title: string
   body: string
 }) {
-  const neutral = useResolvedNeutralColors()
+  const styles = useStyles()
   return (
     <View style={styles.hero}>
-      <View style={[styles.heroIcon, { backgroundColor: neutral.surface }]}>
+      <View style={styles.heroIcon}>
         <HeroIcon size={34} color={color} weight="duotone" />
       </View>
       <Text style={styles.title}>{title}</Text>
-      <Text style={styles.body}>{body}</Text>
+      <Text variant="body" tone="secondary" style={styles.body}>
+        {body}
+      </Text>
     </View>
   )
 }
 
 function ProgressDetails({ progress }: { progress: SendProgress | null }) {
-  const neutral = useResolvedNeutralColors()
+  const styles = useStyles()
   const total = progress?.totalBytes ?? 0
   const sent = progress?.sentBytes ?? 0
   const fraction = total > 0 ? Math.min(1, sent / total) : 0
@@ -63,19 +65,14 @@ function ProgressDetails({ progress }: { progress: SendProgress | null }) {
   const done = items.filter((item) => item.state === 'sent').length
   return (
     <View style={styles.progress}>
-      <View style={[styles.track, { backgroundColor: neutral.surface }]}>
-        <View
-          style={[
-            styles.fill,
-            { width: `${Math.round(fraction * 100)}%`, backgroundColor: theme.palette.cyan.color },
-          ]}
-        />
+      <View style={styles.track}>
+        <View style={[styles.fill, { width: `${Math.round(fraction * 100)}%` }]} />
       </View>
       <View style={styles.progressRow}>
-        <Text style={styles.progressText}>
+        <Text variant="hint" tone="muted" weight="600">
           {items.length > 0 ? `${done} of ${items.length} sent` : 'Preparing report'}
         </Text>
-        <Text style={styles.progressText}>
+        <Text variant="hint" tone="muted" weight="600">
           {total > 0
             ? `${Math.round(fraction * 100)}% · ${formatBytes(sent)} / ${formatBytes(total)}`
             : ''}
@@ -83,10 +80,10 @@ function ProgressDetails({ progress }: { progress: SendProgress | null }) {
       </View>
       {items.map((item) => (
         <View key={item.key} style={styles.itemRow}>
-          <Text style={styles.itemLabel} numberOfLines={1}>
+          <Text variant="detail" tone="secondary" style={styles.itemLabel} numberOfLines={1}>
             {item.label}
           </Text>
-          <Text style={styles.itemState}>
+          <Text variant="detail" tone="muted" weight="600">
             {item.state === 'sent'
               ? 'Sent'
               : item.state === 'sending'
@@ -102,12 +99,14 @@ function ProgressDetails({ progress }: { progress: SendProgress | null }) {
 }
 
 function CopyCode({ code }: { code: string }) {
-  const neutral = useResolvedNeutralColors()
+  const styles = useStyles()
   const [copied, setCopied] = useState(false)
   return (
-    <View style={[styles.codeCard, { backgroundColor: neutral.surface }]}>
-      <Text style={styles.codeLabel}>Reference code</Text>
-      <Text style={styles.code} selectable testID="report-code">
+    <View style={styles.codeCard}>
+      <Text variant="hint" tone="muted" weight="700" style={styles.codeLabel}>
+        Reference code
+      </Text>
+      <Text variant="hero" weight="800" style={styles.code} selectable testID="report-code">
         {code}
       </Text>
       <Button
@@ -137,6 +136,7 @@ export function ReportStatusView({
   onBackToForm: () => void
   onDone: () => void
 }) {
+  const styles = useStyles()
   if (phase.kind === 'uploading') {
     return (
       <View style={styles.container}>
@@ -187,89 +187,72 @@ export function ReportStatusView({
   )
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((t) => ({
   container: {
-    gap: 16,
-    paddingTop: 24,
+    gap: theme.space.lg,
+    paddingTop: theme.space.xl,
   },
   hero: {
     alignItems: 'center',
     gap: 10,
-    paddingHorizontal: 12,
+    paddingHorizontal: theme.space.md,
   },
   heroIcon: {
     width: 72,
     height: 72,
-    borderRadius: 36,
+    borderRadius: theme.radius.pill,
+    backgroundColor: t.neutral.surface,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 4,
+    marginBottom: theme.space.xs,
   },
   title: {
-    color: theme.neutral.textPrimary,
     fontSize: 22,
     fontWeight: '800',
     textAlign: 'center',
   },
   body: {
-    color: theme.neutral.textSecondary,
-    fontSize: 14,
     lineHeight: 20,
     textAlign: 'center',
   },
   progress: {
-    gap: 8,
+    gap: theme.space.sm,
   },
   track: {
     height: 8,
-    borderRadius: 4,
+    borderRadius: theme.radius.pill,
+    backgroundColor: t.neutral.surface,
     overflow: 'hidden',
   },
   fill: {
     height: '100%',
-    borderRadius: 4,
+    borderRadius: theme.radius.pill,
+    backgroundColor: t.palette.cyan.color,
   },
   progressRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
   },
-  progressText: {
-    color: theme.neutral.textMuted,
-    fontSize: 12,
-    fontWeight: '600',
-  },
   itemRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    gap: 12,
+    gap: theme.space.md,
   },
   itemLabel: {
     flex: 1,
-    color: theme.neutral.textSecondary,
-    fontSize: 13,
-  },
-  itemState: {
-    color: theme.neutral.textMuted,
-    fontSize: 13,
-    fontWeight: '600',
   },
   codeCard: {
     alignItems: 'center',
-    gap: 8,
-    borderRadius: 12,
-    padding: 16,
+    gap: theme.space.sm,
+    borderRadius: theme.radius.md,
+    padding: theme.space.lg,
+    backgroundColor: t.neutral.surface,
   },
   codeLabel: {
-    color: theme.neutral.textMuted,
-    fontSize: 12,
-    fontWeight: '700',
     textTransform: 'uppercase',
     letterSpacing: 0.5,
   },
   code: {
-    color: theme.neutral.textPrimary,
-    fontSize: 26,
-    fontWeight: '800',
     letterSpacing: 1,
   },
-})
+}))

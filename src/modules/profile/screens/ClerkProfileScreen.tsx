@@ -3,7 +3,7 @@ import { UserProfileView } from '@clerk/expo/native'
 import { useRouter } from 'expo-router'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { XIcon } from 'phosphor-react-native'
-import { ActivityIndicator, StyleSheet, View } from 'react-native'
+import { ActivityIndicator, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { revokeDeviceCredential } from 'vescape-core'
 
@@ -11,6 +11,7 @@ import { Button } from '@/components/base/Button'
 import { IconButton } from '@/components/base/IconButton'
 import { Text } from '@/components/base/Text'
 import { theme } from '@/constants/theme'
+import { createThemedStyles } from '@/hooks/createThemedStyles'
 import {
   resumeDeviceProvisioning,
   suspendDeviceProvisioning,
@@ -20,6 +21,7 @@ import { useDeviceAuthStore } from '@/modules/profile/store/deviceAuthStore'
 import { routes } from '@/navigation/routes'
 
 export function ClerkProfileScreen() {
+  const styles = useStyles()
   const router = useRouter()
   const insets = useSafeAreaInsets()
   const { isLoaded, isSignedIn } = useAuth({ treatPendingAsSignedOut: false })
@@ -62,7 +64,7 @@ export function ClerkProfileScreen() {
   if (revokeFailed) {
     return (
       <View style={styles.centered}>
-        <Text style={styles.message}>
+        <Text variant="paragraph" tone="secondary" style={styles.message}>
           You signed out, but this phone is still linked to your account and keeps syncing. Check
           your connection and try again.
         </Text>
@@ -93,30 +95,27 @@ export function ClerkProfileScreen() {
   )
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((t) => ({
   container: {
     flex: 1,
-    backgroundColor: theme.neutral.bg,
+    backgroundColor: t.neutral.bg,
   },
   profile: {
     flex: 1,
   },
   close: {
     position: 'absolute',
-    right: 16,
+    right: theme.space.lg,
   },
   centered: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 16,
+    gap: theme.space.lg,
     padding: 32,
-    backgroundColor: theme.neutral.bg,
+    backgroundColor: t.neutral.bg,
   },
   message: {
-    color: theme.neutral.textSecondary,
-    fontSize: 13,
-    lineHeight: 19,
     textAlign: 'center',
   },
-})
+}))

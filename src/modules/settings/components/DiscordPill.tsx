@@ -7,7 +7,7 @@ import { openExternalUrl } from '@/components/base/openExternalUrl'
 import { Text } from '@/components/base/Text'
 import { FadeCardModal } from '@/components/modals/FadeCardModal'
 import { theme } from '@/constants/theme'
-import { useResolvedNeutralColors } from '@/hooks/useTheme'
+import { createThemedStyles } from '@/hooks/createThemedStyles'
 
 const DISCORD_INVITE_URL = 'https://discord.gg/Z2YK5GRD4j'
 const DISCORD_CHANNEL_URL = 'https://discord.com/channels/846794200308908065/1557366323397529630'
@@ -15,7 +15,7 @@ const DISCORD_CHANNEL_URL = 'https://discord.com/channels/846794200308908065/155
 export function DiscordPill() {
   const [open, setOpen] = useState(false)
   const accent = theme.palette.violet.color
-  const neutral = useResolvedNeutralColors()
+  const styles = useStyles()
 
   return (
     <>
@@ -41,10 +41,12 @@ export function DiscordPill() {
         <View style={styles.steps}>
           <View style={styles.step}>
             <View style={styles.stepBadge}>
-              <Text style={styles.stepNumber}>1</Text>
+              <Text variant="hint" tone="violet" weight="800">
+                1
+              </Text>
             </View>
             <View style={styles.stepBody}>
-              <Text style={[styles.stepText, { color: neutral.textSecondary }]}>
+              <Text variant="paragraph" tone="secondary">
                 Join Vescify, Onewheel VESC conversions.
               </Text>
               <Button
@@ -58,14 +60,16 @@ export function DiscordPill() {
             </View>
           </View>
 
-          <View style={[styles.stepDivider, { backgroundColor: neutral.border }]} />
+          <View style={styles.stepDivider} />
 
           <View style={styles.step}>
             <View style={styles.stepBadge}>
-              <Text style={styles.stepNumber}>2</Text>
+              <Text variant="hint" tone="violet" weight="800">
+                2
+              </Text>
             </View>
             <View style={styles.stepBody}>
-              <Text style={[styles.stepText, { color: neutral.textSecondary }]}>
+              <Text variant="paragraph" tone="secondary">
                 Once you&apos;ve joined, head to the Vescape channel for questions and feedback.
               </Text>
               <Button
@@ -84,43 +88,34 @@ export function DiscordPill() {
   )
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((t) => ({
   steps: {
     gap: 14,
   },
   step: {
     flexDirection: 'row',
     alignItems: 'flex-start',
-    gap: 12,
+    gap: theme.space.md,
   },
   stepBadge: {
     width: 24,
     height: 24,
-    borderRadius: 12,
+    borderRadius: theme.radius.pill,
     borderWidth: 1.5,
-    borderColor: theme.palette.violet.border,
+    borderColor: t.palette.violet.border,
     alignItems: 'center',
     justifyContent: 'center',
     marginTop: 1,
   },
-  stepNumber: {
-    color: theme.palette.violet.text,
-    fontSize: 12,
-    fontWeight: '800',
-  },
   stepBody: {
     flex: 1,
     gap: 10,
-  },
-  stepText: {
-    fontSize: 13,
-    fontWeight: '500',
-    lineHeight: 19,
   },
   stepButton: {
     alignSelf: 'flex-start',
   },
   stepDivider: {
     height: StyleSheet.hairlineWidth,
+    backgroundColor: t.neutral.border,
   },
-})
+}))

@@ -1,4 +1,4 @@
-import { Modal, ScrollView, StyleSheet, View } from 'react-native'
+import { Modal, ScrollView, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { ArrowFatLinesUpIcon, ArrowRightIcon } from 'phosphor-react-native'
 
@@ -6,6 +6,7 @@ import { Button } from '@/components/base/Button'
 import { Markdown } from '@/components/base/Markdown'
 import { Text } from '@/components/base/Text'
 import { theme } from '@/constants/theme'
+import { createThemedStyles } from '@/hooks/createThemedStyles'
 
 interface AppBlockScreenProps {
   message: string
@@ -20,6 +21,7 @@ export function AppBlockScreen({
   latestVersion,
   onUpdate,
 }: AppBlockScreenProps) {
+  const styles = useStyles()
   return (
     <Modal
       visible
@@ -35,9 +37,17 @@ export function AppBlockScreen({
           </View>
           <Text style={styles.title}>Update required</Text>
           <View style={styles.versions}>
-            <Text style={styles.versionFrom}>v{installedVersion}</Text>
-            <ArrowRightIcon size={14} color={theme.neutral.textMuted} weight="bold" />
-            <Text style={styles.versionTo}>v{latestVersion}</Text>
+            <Text variant="body" tone="muted">
+              v{installedVersion}
+            </Text>
+            <ArrowRightIcon
+              size={theme.iconSize.sm}
+              color={theme.neutral.textMuted}
+              weight="bold"
+            />
+            <Text variant="body" tone="purple" weight="700">
+              v{latestVersion}
+            </Text>
           </View>
         </View>
         <ScrollView style={styles.body} contentContainerStyle={styles.bodyContent}>
@@ -54,30 +64,29 @@ export function AppBlockScreen({
   )
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((t) => ({
   container: {
     flex: 1,
-    backgroundColor: theme.neutral.bg,
-    padding: 24,
+    backgroundColor: t.neutral.bg,
+    padding: theme.space.xl,
     gap: 20,
   },
   header: {
     alignItems: 'center',
     gap: 14,
-    paddingTop: 24,
+    paddingTop: theme.space.xl,
   },
   badge: {
     width: 60,
     height: 60,
-    borderRadius: 30,
+    borderRadius: theme.radius.pill,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: theme.status.upgrade.bg,
+    backgroundColor: t.status.upgrade.bg,
     borderWidth: 1,
-    borderColor: theme.status.upgrade.border,
+    borderColor: t.status.upgrade.border,
   },
   title: {
-    color: theme.neutral.textPrimary,
     fontSize: 22,
     fontWeight: '800',
     textAlign: 'center',
@@ -85,21 +94,12 @@ const styles = StyleSheet.create({
   versions: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-  },
-  versionFrom: {
-    color: theme.neutral.textMuted,
-    fontSize: 14,
-  },
-  versionTo: {
-    color: theme.palette.purple.light,
-    fontSize: 14,
-    fontWeight: '700',
+    gap: theme.space.sm,
   },
   body: {
     flex: 1,
   },
   bodyContent: {
-    paddingBottom: 12,
+    paddingBottom: theme.space.md,
   },
-})
+}))

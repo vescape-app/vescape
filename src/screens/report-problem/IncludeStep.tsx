@@ -11,12 +11,12 @@ import {
   type Icon,
 } from 'phosphor-react-native'
 import { useState } from 'react'
-import { Pressable, StyleSheet, View } from 'react-native'
+import { View } from 'react-native'
 
+import { ListRow } from '@/components/base/ListRow'
 import { openExternalUrl } from '@/components/base/openExternalUrl'
 import { Text } from '@/components/base/Text'
 import { RadioIndicator } from '@/components/controls/RadioIndicator'
-import { Switch } from '@/components/controls/Switch'
 import { SettingsCard } from '@/components/settings/SettingsCard'
 import { SettingsRow } from '@/components/settings/SettingsRow'
 import { SettingsSectionTitle } from '@/components/settings/SettingsSectionTitle'
@@ -24,6 +24,7 @@ import { theme, type ThemeColor } from '@/constants/theme'
 import { fmtRideDuration, formatBytes } from '@/helpers/format'
 import { formatDateTime } from '@/helpers/time'
 import { formatRideDistanceMeters } from '@/helpers/units'
+import { createThemedStyles } from '@/hooks/createThemedStyles'
 import { useUserPreferences } from '@/hooks/useUserPreferences'
 import { useResolvedNeutralColors } from '@/hooks/useTheme'
 import { REPORT_CATEGORIES, type ReportPicker } from '@/screens/report-problem/reportCategories'
@@ -88,15 +89,11 @@ interface PickOption {
 }
 
 function GpsPill() {
+  const styles = useStyles()
   return (
-    <View
-      style={[
-        styles.gpsPill,
-        { backgroundColor: theme.palette.amber.bg, borderColor: theme.palette.amber.border },
-      ]}
-    >
-      <MapPinIcon size={13} color={theme.palette.amber.color} weight="duotone" />
-      <Text style={[styles.gpsText, { color: theme.palette.amber.text }]}>
+    <View style={styles.gpsPill}>
+      <MapPinIcon size={theme.iconSize.sm} color={theme.palette.amber.color} weight="duotone" />
+      <Text variant="hint" tone="amber" weight="700">
         Contains GPS location
       </Text>
     </View>
@@ -130,7 +127,7 @@ function PickerCard({
   notice: string | null
   testID: string
 }) {
-  const neutral = useResolvedNeutralColors()
+  const styles = useStyles()
   const empty = options.length === 0
   const blocked = !on && full
   const unsendable = !empty && options.every((option) => option.disabled)
@@ -142,39 +139,34 @@ function PickerCard({
         iconColor={color}
         label={label}
         hint={empty ? emptyHint : unsendable ? TOO_LARGE : blocked ? FILES_FULL : hint}
-        right={
-          <Switch
-            value={on}
-            onValueChange={onToggle}
-            disabled={empty || unsendable || blocked}
-            accessibilityLabel={label}
-          />
-        }
+        control="switch"
+        checked={on}
+        disabled={empty || unsendable || blocked}
+        onPress={onToggle}
       />
       {on ? (
         <View style={styles.picks}>
           <GpsPill />
           {options.map((option) => (
-            <Pressable
+            <ListRow
               key={option.key}
-              onPress={() => onPick(option.key)}
+              density="compact"
+              leading={<RadioIndicator selected={option.selected} accent={color} />}
+              label={option.label}
+              hint={option.detail}
+              truncate
+              accessibilityRole="checkbox"
+              checked={option.selected}
+              chevron={false}
               disabled={option.disabled}
-              style={({ pressed }) => [
-                styles.pick,
-                option.disabled && styles.pickDisabled,
-                pressed && { backgroundColor: neutral.surface },
-              ]}
-            >
-              <RadioIndicator selected={option.selected} accent={color} />
-              <View style={styles.pickBody}>
-                <Text style={styles.pickLabel}>{option.label}</Text>
-                <Text style={styles.pickDetail} numberOfLines={1}>
-                  {option.detail}
-                </Text>
-              </View>
-            </Pressable>
+              onPress={() => onPick(option.key)}
+            />
           ))}
-          {notice ? <Text style={styles.pickNotice}>{notice}</Text> : null}
+          {notice ? (
+            <Text variant="hint" tone="muted" style={styles.pickNotice}>
+              {notice}
+            </Text>
+          ) : null}
         </View>
       ) : null}
     </SettingsCard>
@@ -182,6 +174,7 @@ function PickerCard({
 }
 
 export function IncludeStep({ report }: { report: ProblemReport }) {
+  const styles = useStyles()
   const neutral = useResolvedNeutralColors()
   const { distanceUnit, timeFormat, dateFormat } = useUserPreferences()
   const [alwaysOpen, setAlwaysOpen] = useState(false)
@@ -268,14 +261,10 @@ export function IncludeStep({ report }: { report: ProblemReport }) {
               iconColor={item.color}
               label={item.label}
               hint={item.hint}
-              right={
-                <Switch
-                  value={report.include[item.key]}
-                  onValueChange={(value) =>
-                    report.setInclude((current) => ({ ...current, [item.key]: value }))
-                  }
-                  accessibilityLabel={item.label}
-                />
+              control="switch"
+              checked={report.include[item.key]}
+              onPress={() =>
+                report.setInclude((current) => ({ ...current, [item.key]: !current[item.key] }))
               }
             />
           ))}
@@ -283,21 +272,22 @@ export function IncludeStep({ report }: { report: ProblemReport }) {
             icon={DeviceMobileIcon}
             label="Always included"
             hint="Phone, app and storage basics"
+            expanded={alwaysOpen}
             onPress={() => setAlwaysOpen((open) => !open)}
             right={
               <View style={alwaysOpen ? styles.caretOpen : null}>
-                <CaretDownIcon size={18} color={neutral.textMuted} weight="bold" />
+                <CaretDownIcon size={theme.iconSize.lg} color={neutral.textMuted} weight="bold" />
               </View>
             }
           >
             {alwaysOpen ? (
               <View style={styles.always}>
                 {ALWAYS_INCLUDED.map((line) => (
-                  <Text key={line} style={styles.alwaysLine}>
+                  <Text key={line} variant="detail" tone="secondary">
                     {`•  ${line}`}
                   </Text>
                 ))}
-                <Text style={styles.alwaysNote}>
+                <Text variant="hint" tone="muted" style={styles.alwaysNote}>
                   A few kilobytes. No locations, no file names, no ride data.
                 </Text>
               </View>
@@ -311,14 +301,20 @@ export function IncludeStep({ report }: { report: ProblemReport }) {
           {other.map(renderPicker)}
         </View>
       ) : null}
-      <View style={[styles.privacy, { backgroundColor: neutral.surface }]}>
-        <ShieldCheckIcon size={18} color={theme.palette.green.color} weight="duotone" />
-        <Text style={styles.privacyText}>
+      <View style={styles.privacy}>
+        <ShieldCheckIcon
+          size={theme.iconSize.lg}
+          color={theme.palette.green.color}
+          weight="duotone"
+        />
+        <Text variant="note" tone="secondary" style={styles.privacyText}>
           Your files, diagnostics and contact details stay private with the Vescape team. Your
           description and basic app details may go into a public ticket so we can track the fix.
           Rides and Debug Recordings are sent only if you turn them on.{' '}
           <Text
-            style={[styles.privacyLink, { color: theme.palette.sky.color }]}
+            variant="note"
+            tone="sky"
+            weight="700"
             onPress={() => openExternalUrl(PRIVACY_POLICY_URL, 'report_problem_privacy_link')}
           >
             Privacy policy
@@ -329,46 +325,20 @@ export function IncludeStep({ report }: { report: ProblemReport }) {
   )
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((t) => ({
   container: {
     gap: 14,
   },
   section: {
-    gap: 8,
+    gap: theme.space.sm,
   },
   picks: {
     paddingHorizontal: 14,
-    paddingBottom: 12,
-    gap: 4,
-  },
-  pick: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    paddingHorizontal: 6,
-    paddingVertical: 8,
-    borderRadius: 8,
-  },
-  pickDisabled: {
-    opacity: 0.5,
-  },
-  pickBody: {
-    flex: 1,
-    gap: 2,
-  },
-  pickLabel: {
-    color: theme.neutral.textPrimary,
-    fontSize: 14,
-    fontWeight: '600',
-  },
-  pickDetail: {
-    color: theme.neutral.textMuted,
-    fontSize: 12,
+    paddingBottom: theme.space.md,
+    gap: theme.space.xs,
   },
   pickNotice: {
-    color: theme.neutral.textMuted,
-    fontSize: 12,
-    marginTop: 4,
+    marginTop: theme.space.xs,
     marginLeft: 6,
   },
   gpsPill: {
@@ -377,14 +347,12 @@ const styles = StyleSheet.create({
     alignSelf: 'flex-start',
     gap: 6,
     borderWidth: 1,
-    borderRadius: 999,
+    borderRadius: theme.radius.pill,
+    backgroundColor: t.palette.amber.bg,
+    borderColor: t.palette.amber.border,
     paddingHorizontal: 10,
-    paddingVertical: 4,
-    marginBottom: 4,
-  },
-  gpsText: {
-    fontSize: 12,
-    fontWeight: '700',
+    paddingVertical: theme.space.xs,
+    marginBottom: theme.space.xs,
   },
   caretOpen: {
     transform: [{ rotate: '180deg' }],
@@ -395,28 +363,17 @@ const styles = StyleSheet.create({
     paddingBottom: 14,
     gap: 6,
   },
-  alwaysLine: {
-    color: theme.neutral.textSecondary,
-    fontSize: 13,
-  },
   alwaysNote: {
-    color: theme.neutral.textMuted,
-    fontSize: 12,
-    marginTop: 4,
+    marginTop: theme.space.xs,
   },
   privacy: {
     flexDirection: 'row',
     gap: 10,
-    borderRadius: 12,
+    borderRadius: theme.radius.md,
     padding: 14,
+    backgroundColor: t.neutral.surface,
   },
   privacyText: {
     flex: 1,
-    color: theme.neutral.textSecondary,
-    fontSize: 12,
-    lineHeight: 18,
   },
-  privacyLink: {
-    fontWeight: '700',
-  },
-})
+}))

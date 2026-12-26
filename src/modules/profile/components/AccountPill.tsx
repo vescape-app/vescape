@@ -1,20 +1,15 @@
 import { useUser } from '@clerk/expo'
 import { Image } from 'expo-image'
 import { useRouter } from 'expo-router'
-import {
-  ActivityIndicator,
-  Pressable,
-  StyleSheet,
-  View,
-  type StyleProp,
-  type ViewStyle,
-} from 'react-native'
+import { ActivityIndicator, View, type StyleProp, type ViewStyle } from 'react-native'
 import { WarningCircleIcon, CaretRightIcon, UserCircleIcon } from 'phosphor-react-native'
 
 import { Text } from '@/components/base/Text'
+import { Touchable } from '@/components/base/Touchable'
 import { useAccentColor } from '@/components/controls/accent'
 import { SurfaceProvider, useSurfaceColors } from '@/components/controls/surface'
 import { theme, type ThemeColor } from '@/constants/theme'
+import { createThemedStyles } from '@/hooks/createThemedStyles'
 import { useColoredAction } from '@/hooks/useTheme'
 import { useDeviceAccountReady } from '@/modules/profile/hooks/useDeviceAccountReady'
 import { accountScreenView } from '@/modules/profile/lib/accountScreen'
@@ -28,6 +23,7 @@ interface AccountPillProps {
 }
 
 export function AccountPill({ onNavigate, signInSize }: AccountPillProps) {
+  const styles = useStyles()
   const router = useRouter()
   const { isLoaded, isSignedIn, user } = useUser()
   const deviceAuthStatus = useDeviceAuthStore((s) => s.status)
@@ -49,7 +45,9 @@ export function AccountPill({ onNavigate, signInSize }: AccountPillProps) {
     return (
       <View style={styles.pill}>
         <ActivityIndicator size="small" color={theme.settingsIcon.account} />
-        <Text style={[styles.label, { color: surface.text }]}>Checking account…</Text>
+        <Text variant="detail" weight="700" style={[styles.label, { color: surface.text }]}>
+          Checking account…
+        </Text>
       </View>
     )
   }
@@ -61,8 +59,12 @@ export function AccountPill({ onNavigate, signInSize }: AccountPillProps) {
   if (deviceAuthStatus === 'failed') {
     return (
       <Pill tone={theme.status.error.color} onPress={() => navigate(routes.account)}>
-        <WarningCircleIcon size={18} color={theme.status.error.text} weight="bold" />
-        <Text style={[styles.label, { color: theme.status.error.text }]}>
+        <WarningCircleIcon size={theme.iconSize.lg} color={theme.status.error.text} weight="bold" />
+        <Text
+          variant="detail"
+          weight="700"
+          style={[styles.label, { color: theme.status.error.text }]}
+        >
           Account not connected
         </Text>
       </Pill>
@@ -76,9 +78,13 @@ export function AccountPill({ onNavigate, signInSize }: AccountPillProps) {
       {user?.imageUrl ? (
         <Image source={user.imageUrl} style={styles.avatar} contentFit="cover" />
       ) : (
-        <UserCircleIcon size={18} color={theme.settingsIcon.account} weight="duotone" />
+        <UserCircleIcon
+          size={theme.iconSize.lg}
+          color={theme.settingsIcon.account}
+          weight="duotone"
+        />
       )}
-      <Text style={[styles.label, { color: surface.text }]} numberOfLines={1}>
+      <Text variant="detail" weight="700" style={styles.label} numberOfLines={1}>
         {name}
       </Text>
       {deviceAuthStatus === 'provisioning' ? (
@@ -97,6 +103,7 @@ export function AccountSignInPill({
   size?: 'sm' | 'lg'
   onPress: () => void
 }) {
+  const styles = useStyles()
   const surface = useSurfaceColors('control')
   const accent = theme.palette.rideTogether.color
   const backgroundColor = useColoredAction(accent)
@@ -117,11 +124,9 @@ export function AccountSignInPill({
         weight="duotone"
       />
       <Text
-        style={[
-          styles.label,
-          { color: surface.text },
-          large && { fontSize: 16, color: foreground },
-        ]}
+        variant={large ? 'heading' : 'detail'}
+        weight="700"
+        style={[styles.label, large && { color: foreground }]}
         numberOfLines={1}
       >
         Sign in
@@ -146,46 +151,43 @@ function Pill({
   onPress: () => void
   children: React.ReactNode
 }) {
+  const styles = useStyles()
   return (
-    <Pressable
-      style={({ pressed }) => [
+    <Touchable
+      style={[
         styles.pill,
         tone ? { borderColor: tone, backgroundColor: theme.status.error.bg } : null,
         style,
-        pressed && { opacity: theme.interaction.pressedOpacity },
       ]}
       onPress={onPress}
-      accessibilityRole="button"
       testID="account-pill"
     >
       <SurfaceProvider surface="control">{children}</SurfaceProvider>
-    </Pressable>
+    </Touchable>
   )
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((t) => ({
   pill: {
     alignSelf: 'center',
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: theme.space.sm,
     maxWidth: '100%',
     paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 999,
+    paddingVertical: theme.space.sm,
+    borderRadius: theme.radius.pill,
     borderWidth: 1,
-    borderColor: theme.control.border,
-    backgroundColor: theme.control.background,
+    borderColor: t.control.border,
+    backgroundColor: t.control.background,
   },
   largePill: { minHeight: 48 },
   avatar: {
     width: 22,
     height: 22,
-    borderRadius: 11,
+    borderRadius: theme.radius.pill,
   },
   label: {
     flexShrink: 1,
-    fontSize: 13,
-    fontWeight: '700',
   },
-})
+}))
