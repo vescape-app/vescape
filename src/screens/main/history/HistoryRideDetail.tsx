@@ -1,5 +1,5 @@
 import { useRideFormat } from '@/modules/history/hooks/useRideFormat'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { StyleSheet, View } from 'react-native'
 
 import { ExportIcon, TrashIcon } from 'phosphor-react-native'
@@ -13,30 +13,60 @@ import { rideExportLabels, shareRideExport } from '@/modules/history/lib/shareRi
 import { ConfirmModal } from '@/components/modals/ConfirmModal'
 import { formatFavoriteName, suggestFavoriteName } from '@/modules/history/lib/rideFormat'
 import { useRodeWithStore } from '@/modules/ride-together/store/rodeWithStore'
-import type { HistorySession } from '@/modules/history/store/historyStore'
+import { MediaHistoryViewer } from '@/modules/history/components/MediaHistoryViewer'
+import { useFavoriteMedia } from '@/modules/history/hooks/useMediaHistory'
+import { findSessionFavorite } from '@/modules/history/lib/favorites'
+import { useFavoriteStore, type Favorite } from '@/modules/history/store/favoriteStore'
+import { useHistoryStore, type HistorySession } from '@/modules/history/store/historyStore'
+import {
+  beginFavoriteEdit,
+  beginFavoriteTrim,
+  cancelTrim,
+  removeOpenFavorite,
+  saveTrim,
+  selectAdjacentFavorite,
+  selectHistoryTab,
+} from '@/screens/main/history/favoriteReview'
 import { HistoryControls } from '@/screens/main/history/HistoryControls'
 import { HistoryTelemetryPanel } from '@/screens/main/history/HistoryTelemetryPanel'
 import { RangeStatsBar } from '@/screens/main/history/RangeStatsBar'
-import type { MainHistoryOverlayProps } from '@/screens/main/history/HistoryOverlay'
+import {
+  exitHistory,
+  openHistoryMedia,
+  selectNextRide,
+  selectPreviousRide,
+} from '@/screens/main/history/historySession'
+import type { MapRef } from '@/screens/main/mainMode'
+import { useMainScreenStore } from '@/screens/main/mainScreenStore'
+import { getNextRideSession, getPreviousRideSession } from '@/screens/main/mainState'
 
 interface HistoryRideDetailProps {
-  history: MainHistoryOverlayProps
+  mapRef: MapRef
   session: HistorySession
   favoriteMode: boolean
+  openFavorite: Favorite | null
   busy: boolean
   onRemoveSession: () => void
-  onPanelHeightChange: (height: number) => void
 }
+
+const {
+  setActiveHistoryMapMetric,
+  setHistoryMediaAssets,
+  setHistoryPanelHeight,
+  setHistorySheetVisible,
+  setOpenMediaAssetId,
+  setTrimRange,
+} = useMainScreenStore.getState()
 
 const NO_FAVORITE_RANGES: { startMs: number; endMs: number }[] = []
 
 export function HistoryRideDetail({
-  history,
+  mapRef,
   session,
   favoriteMode,
+  openFavorite,
   busy,
   onRemoveSession,
-  onPanelHeightChange,
 }: HistoryRideDetailProps) {
   const { formatRideTime } = useRideFormat()
   const [deleteVisible, setDeleteVisible] = useState(false)
@@ -44,7 +74,34 @@ export function HistoryRideDetail({
   const actions = useOverlay()
   const exportFailure = useOverlay<string>()
   const [exporting, setExporting] = useState(false)
-  const openFavorite = favoriteMode ? history.openFavorite : null
+  const samples = useHistoryStore((s) => s.sessionSamples)
+  const chartSamples = useHistoryStore((s) => s.sessionChartSamples)
+  const gpsSamples = useHistoryStore((s) => s.sessionGpsSamples)
+  const markers = useHistoryStore((s) => s.sessionMarkers)
+  const canPreviousRide = useHistoryStore(
+    (s) => s.hasMore || getPreviousRideSession(s.sessions, s.selectedSession) != null,
+  )
+  const canNextRide = useHistoryStore(
+    (s) => getNextRideSession(s.sessions, s.selectedSession) != null,
+  )
+  const favorites = useFavoriteStore((s) => s.favorites)
+  const saving = useFavoriteStore((s) => s.saving)
+  const favoriteIndex = openFavorite ? favorites.indexOf(openFavorite) : -1
+  const trimSeed = useMainScreenStore((s) => s.trimSeed)
+  const trimming = trimSeed != null
+  const openMediaAssetId = useMainScreenStore((s) => s.openMediaAssetId)
+
+  const media = useFavoriteMedia({
+    favoriteId: openFavorite?.id ?? null,
+    selectedSession: session,
+    gpsSamples,
+    markers,
+  })
+  const mapMedia = media.assets
+  useEffect(() => {
+    setHistoryMediaAssets(mapMedia)
+    return () => setHistoryMediaAssets([])
+  }, [mapMedia])
 
   const loadRodeWith = useRodeWithStore((s) => s.load)
   const clearRodeWith = useRodeWithStore((s) => s.clear)
@@ -52,44 +109,12 @@ export function HistoryRideDetail({
     void loadRodeWith(session.startAtMs, session.endAtMs)
   }, [loadRodeWith, session.startAtMs, session.endAtMs])
   useEffect(() => clearRodeWith, [clearRodeWith])
-  const trimming = history.trimming
 
-  const {
-    selectPreviousFavorite,
-    selectPreviousRide,
-    selectNextFavorite,
-    selectNextRide,
-    setHistorySheetVisible,
-    beginTrimFavorite,
-  } = history
-  const mediaAdd = history.mediaHistory.add
-  const handlePrevious = useCallback(() => {
-    void (favoriteMode ? selectPreviousFavorite() : selectPreviousRide())
-  }, [favoriteMode, selectPreviousFavorite, selectPreviousRide])
-  const handleNext = useCallback(() => {
-    void (favoriteMode ? selectNextFavorite() : selectNextRide())
-  }, [favoriteMode, selectNextFavorite, selectNextRide])
-  const handleOpenList = useCallback(() => setHistorySheetVisible(true), [setHistorySheetVisible])
-  const handleAddMedia = useCallback(() => void mediaAdd(), [mediaAdd])
-  const handleToggleFavorite = useCallback(() => {
-    setTrimName('')
-    beginTrimFavorite()
-  }, [beginTrimFavorite])
-  const trimSeedStartMs = history.trimSeed?.startMs
-  const trimSeedEndMs = history.trimSeed?.endMs
-  const updateTrimRange = history.updateTrimRange
-  const trimConfig = useMemo(
-    () =>
-      trimming && trimSeedStartMs != null && trimSeedEndMs != null
-        ? {
-            startMs: trimSeedStartMs,
-            endMs: trimSeedEndMs,
-            onChange: updateTrimRange,
-            onCommit: updateTrimRange,
-          }
-        : undefined,
-    [trimSeedEndMs, trimSeedStartMs, trimming, updateTrimRange],
-  )
+  const trimConfig = useMemo(() => {
+    if (!trimSeed) return undefined
+    const updateTrimRange = (startMs: number, endMs: number) => setTrimRange({ startMs, endMs })
+    return { ...trimSeed, onChange: updateTrimRange, onCommit: updateTrimRange }
+  }, [trimSeed])
 
   return (
     <>
@@ -111,47 +136,48 @@ export function HistoryRideDetail({
                 .join(' · ')
             : undefined
         }
-        gpsGapSamples={history.sessionSamples}
-        samples={history.sessionChartSamples}
+        gpsGapSamples={samples}
+        samples={chartSamples}
         canPrevious={
-          !trimming && (favoriteMode ? history.canPreviousFavorite : history.canPreviousRide)
+          !trimming && (favoriteMode ? favoriteIndex < favorites.length - 1 : canPreviousRide)
         }
-        canNext={!trimming && (favoriteMode ? history.canNextFavorite : history.nextRide != null)}
+        canNext={!trimming && (favoriteMode ? favoriteIndex > 0 : canNextRide)}
         favoriteMode={favoriteMode}
-        favoriteRanges={favoriteMode ? NO_FAVORITE_RANGES : history.favorites}
-        favorited={history.selectedSessionFavorite != null}
-        actionDisabled={busy || history.favoritesSaving}
-        mediaAssets={history.mediaHistory.assets}
-        mediaUnmatched={history.mediaHistory.unmatched}
-        mediaLoading={history.mediaHistory.loading}
-        mediaError={history.mediaHistory.error}
-        onPrevious={handlePrevious}
-        onNext={handleNext}
-        onOpenList={handleOpenList}
-        onAddMedia={handleAddMedia}
-        onOpenMedia={history.openMedia}
-        onToggleFavorite={handleToggleFavorite}
-        onMetricInteraction={history.setActiveHistoryMapMetric}
-        onHeightChange={onPanelHeightChange}
+        favoriteRanges={favoriteMode ? NO_FAVORITE_RANGES : favorites}
+        favorited={findSessionFavorite(favorites, session) != null}
+        actionDisabled={busy}
+        mediaAssets={media.assets}
+        mediaUnmatched={media.unmatched}
+        mediaLoading={media.loading}
+        mediaError={media.error}
+        onPrevious={() => void (favoriteMode ? selectAdjacentFavorite(1) : selectPreviousRide())}
+        onNext={() => void (favoriteMode ? selectAdjacentFavorite(-1) : selectNextRide())}
+        onOpenList={() => setHistorySheetVisible(true)}
+        onAddMedia={() => void media.add()}
+        onOpenMedia={openHistoryMedia}
+        onToggleFavorite={() => {
+          setTrimName('')
+          beginFavoriteTrim()
+        }}
+        onMetricInteraction={setActiveHistoryMapMetric}
+        onHeightChange={setHistoryPanelHeight}
         trim={trimConfig}
       />
       <RangeStatsBar
         session={session}
-        samples={history.sessionSamples}
-        gpsSamples={history.sessionGpsSamples}
+        samples={samples}
+        gpsSamples={gpsSamples}
         trimming={trimming}
       />
       <HistoryControls
         loading={busy}
-        tab={history.historyTab}
+        tab={favoriteMode ? 'favorites' : 'history'}
         canRemove={!favoriteMode}
         trimming={trimming}
-        saving={history.favoritesSaving}
+        saving={saving}
         trimName={trimName}
         trimNamePlaceholder={
-          history.trimSeed
-            ? suggestFavoriteName(history.trimSeed.startMs, history.trimSeed.endMs)
-            : 'Favorite name'
+          trimSeed ? suggestFavoriteName(trimSeed.startMs, trimSeed.endMs) : 'Favorite name'
         }
         onTrimNameChange={setTrimName}
         favorite={
@@ -159,22 +185,33 @@ export function HistoryRideDetail({
             ? {
                 onEdit: () => {
                   setTrimName(openFavorite.name ?? '')
-                  void history.beginEditFavorite()
+                  void beginFavoriteEdit()
                 },
               }
             : undefined
         }
-        onSelectTab={history.selectHistoryTab}
-        onBack={history.exitHistory}
+        onSelectTab={selectHistoryTab}
+        onBack={() => exitHistory(mapRef)}
         onOpenActions={() => actions.open()}
         onCancelTrim={() => {
           setTrimName('')
-          void history.cancelTrim()
+          void cancelTrim()
         }}
         onSaveTrim={() => {
-          void history.saveTrim(trimName)
+          void saveTrim(trimName)
         }}
       />
+
+      {openMediaAssetId ? (
+        <MediaHistoryViewer
+          key={openMediaAssetId}
+          assets={[...media.assets, ...media.unmatched]}
+          initialAssetId={openMediaAssetId}
+          samples={samples}
+          markers={markers}
+          onClose={() => setOpenMediaAssetId(null)}
+        />
+      ) : null}
 
       <FadeCardModal
         {...actions.props}
@@ -238,7 +275,7 @@ export function HistoryRideDetail({
         destructive
         onConfirm={() => {
           setDeleteVisible(false)
-          void history.removeOpenFavorite()
+          void removeOpenFavorite()
         }}
         onCancel={() => setDeleteVisible(false)}
       />

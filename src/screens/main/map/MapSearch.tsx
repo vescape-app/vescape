@@ -1,5 +1,6 @@
 import { LockSimpleIcon, MagnifyingGlassIcon, XIcon } from 'phosphor-react-native'
-import { Fragment, useCallback } from 'react'
+import { useRouter } from 'expo-router'
+import { Fragment, useEffect, useRef } from 'react'
 import { ActivityIndicator, TextInput, View } from 'react-native'
 
 import { Button } from '@/components/base/Button'
@@ -15,34 +16,27 @@ import { useResolvedNeutralColors } from '@/hooks/useTheme'
 import { useMapSearch } from '@/modules/map/hooks/useMapSearch'
 import type { MapSearchResult } from '@/modules/map/lib/search'
 import { getPlaceCategoryIcon } from '@/modules/map-points/constants/mapPointIcons'
-import type { Place } from '@/modules/map/store/placeStore'
+import { savedPlaceSelection, type MapSelection } from '@/modules/map/lib/mapSelection'
+import { useLocationStore } from '@/modules/location/store/locationStore'
+import { useDeviceAccountReady } from '@/modules/profile/hooks/useDeviceAccountReady'
+import { routes } from '@/navigation/routes'
+import type { MapRef } from '@/screens/main/mainMode'
+import { useMainScreenStore } from '@/screens/main/mainScreenStore'
+import { openSearch } from '@/screens/main/map/mapPanel'
+import { selectMapTarget } from '@/screens/main/map/mapTargets'
 import { MapSearchPlaceStrip } from '@/screens/main/map/MapSearchPlaceStrip'
 import { MapVignette } from '@/screens/main/map/MapVignette'
 
-interface MapSearchPlaceActions {
-  addressSearchAvailable: boolean
-  onSignIn: () => void
-  onSelectPlace: (place: Place) => void
-  onManagePlaces: () => void
-}
+const { dismissTransientPanel } = useMainScreenStore.getState()
 
-function MapSearchSheet({
-  top,
-  searchProximity,
-  onClose,
-  onSelectResult,
-  addressSearchAvailable,
-  onSignIn,
-  onSelectPlace,
-  onManagePlaces,
-}: {
-  top: number
-  searchProximity: { latitude: number; longitude: number } | null
-  onClose: () => void
-  onSelectResult: (result: MapSearchResult) => void
-} & MapSearchPlaceActions) {
+function MapSearchSheet({ top, mapRef }: { top: number; mapRef: MapRef }) {
   const styles = useStyles()
   const neutral = useResolvedNeutralColors()
+  const router = useRouter()
+  const addressSearchAvailable = useDeviceAccountReady()
+  const searchProximity = useLocationStore(
+    (s) => s.liveLocationHistory.at(-1) ?? s.latestApproximateLocation,
+  )
   const {
     searchQuery,
     searchResults,
@@ -52,16 +46,39 @@ function MapSearchSheet({
     submitSearch,
   } = useMapSearch({ searchOpen: addressSearchAvailable, proximityLocation: searchProximity })
 
-  const handleSubmit = useCallback(async () => {
-    if (!addressSearchAvailable) return
-    const first = searchResults[0]
-    if (first) {
-      onSelectResult(first)
-      return
+  const openRef = useRef(false)
+  useEffect(() => {
+    openRef.current = true
+    return () => {
+      openRef.current = false
     }
-    const submittedResult = await submitSearch()
-    if (submittedResult) onSelectResult(submittedResult)
-  }, [addressSearchAvailable, onSelectResult, searchResults, submitSearch])
+  }, [])
+
+  const handleSelect = (target: MapSelection) => {
+    mapRef.current?.focusCoordinate([target.longitude, target.latitude])
+    selectMapTarget(target, mapRef)
+  }
+
+  const handleSelectResult = ({
+    id,
+    latitude,
+    longitude,
+    title,
+    subtitle,
+    category,
+  }: MapSearchResult) =>
+    handleSelect({ type: 'place', id, latitude, longitude, title, subtitle, category })
+
+  const handleSubmit = async () => {
+    if (!addressSearchAvailable) return
+    const result = searchResults[0] ?? (await submitSearch())
+    if (result && openRef.current) handleSelectResult(result)
+  }
+
+  const handleLeave = (route: typeof routes.signIn | typeof routes.settingsPlaces) => {
+    dismissTransientPanel()
+    router.push(route)
+  }
 
   const showNoResults =
     addressSearchAvailable &&
@@ -101,13 +118,13 @@ function MapSearchSheet({
             variant="ghost"
             iconColor={neutral.textSecondary}
             accessibilityLabel="Close search"
-            onPress={onClose}
+            onPress={dismissTransientPanel}
           />
         </GlassSurface>
         <MapSearchPlaceStrip
           query={searchQuery}
-          onSelectPlace={onSelectPlace}
-          onManagePlaces={onManagePlaces}
+          onSelectPlace={(place) => handleSelect(savedPlaceSelection(place))}
+          onManagePlaces={() => handleLeave(routes.settingsPlaces)}
         />
         {showResultPanel ? (
           <GlassSurface style={styles.results}>
@@ -122,7 +139,7 @@ function MapSearchSheet({
                   variant="success"
                   label="Sign in"
                   accessibilityLabel="Sign in to search addresses"
-                  onPress={onSignIn}
+                  onPress={() => handleLeave(routes.signIn)}
                 />
               </View>
             ) : null}
@@ -157,7 +174,7 @@ function MapSearchSheet({
                   iconColor={theme.palette.green.text}
                   label={result.title}
                   hint={result.subtitle}
-                  onPress={() => onSelectResult(result)}
+                  onPress={() => handleSelectResult(result)}
                 />
               </Fragment>
             ))}
@@ -168,48 +185,18 @@ function MapSearchSheet({
   )
 }
 
-export function MapSearch({
-  open,
-  top,
-  searchProximity,
-  onOpen,
-  onClose,
-  onSelectResult,
-  addressSearchAvailable,
-  onSignIn,
-  onSelectPlace,
-  onManagePlaces,
-}: {
-  open: boolean
-  top: number
-  searchProximity: { latitude: number; longitude: number } | null
-  onOpen: () => void
-  onClose: () => void
-  onSelectResult: (result: MapSearchResult) => void
-} & MapSearchPlaceActions) {
+export function MapSearch({ top, mapRef }: { top: number; mapRef: MapRef }) {
   const styles = useStyles()
-  if (!open) {
-    return (
-      <IconButton
-        icon={MagnifyingGlassIcon}
-        size="sm"
-        testID="map-search-button"
-        accessibilityLabel="Search map"
-        onPress={onOpen}
-        style={[styles.button, { top }]}
-      />
-    )
-  }
+  const open = useMainScreenStore((s) => s.mapPanel?.kind === 'search')
+  if (open) return <MapSearchSheet top={top} mapRef={mapRef} />
   return (
-    <MapSearchSheet
-      top={top}
-      searchProximity={searchProximity}
-      onClose={onClose}
-      onSelectResult={onSelectResult}
-      addressSearchAvailable={addressSearchAvailable}
-      onSignIn={onSignIn}
-      onSelectPlace={onSelectPlace}
-      onManagePlaces={onManagePlaces}
+    <IconButton
+      icon={MagnifyingGlassIcon}
+      size="sm"
+      testID="map-search-button"
+      accessibilityLabel="Search map"
+      onPress={() => openSearch(mapRef)}
+      style={[styles.button, { top }]}
     />
   )
 }

@@ -1,41 +1,24 @@
-import type { RefObject } from 'react'
 import { StyleSheet, View } from 'react-native'
 import type { SharedValue } from 'react-native-reanimated'
 
 import { Touchable } from '@/components/base/Touchable'
 import { MapOrientationSelector } from '@/modules/map/components/MapOrientationSelector'
 import { MapStyleSwitch } from '@/modules/map/components/MapStyleSwitch'
-import type { MapOrientationMode, MapStyleKey } from '@/modules/map/constants/mapStyles'
-import type { MainMapHandle } from '@/screens/main/map/MainMap'
-import type { MapSelector } from '@/screens/main/mainScreenStore'
-import type { MainViewState } from '@/screens/main/mainViewState'
+import { useSettingsStore } from '@/modules/settings/store/settingsStore'
+import type { MapRef } from '@/screens/main/mainMode'
+import { useMainScreenStore } from '@/screens/main/mainScreenStore'
 
-interface MapControlsProps {
-  mode: MainViewState
-  mapRef: RefObject<MainMapHandle | null>
-  heading: SharedValue<number>
-  mapStyleKey: MapStyleKey
-  setMapStyleKey: (key: MapStyleKey) => void
-  mapOrientationMode: MapOrientationMode
-  setMapOrientationMode: (mode: MapOrientationMode) => void
-  mapSelector: MapSelector
-  setMapSelector: (selector: MapSelector) => void
-}
-
-export function MapControls({
-  mode,
-  mapRef,
-  heading,
-  mapStyleKey,
-  setMapStyleKey,
-  mapOrientationMode,
-  setMapOrientationMode,
-  mapSelector,
-  setMapSelector,
-}: MapControlsProps) {
+export function MapControls({ mapRef, heading }: { mapRef: MapRef; heading: SharedValue<number> }) {
+  const mode = useMainScreenStore((s) => s.mode)
+  const openPanel = useMainScreenStore((s) => s.mapPanel?.kind)
+  const toggleMapSelector = useMainScreenStore((s) => s.toggleMapSelector)
+  const dismissTransientPanel = useMainScreenStore((s) => s.dismissTransientPanel)
+  const mapStyleKey = useSettingsStore((s) => s.mapStyleKey)
+  const mapOrientationMode = useSettingsStore((s) => s.mapOrientationMode)
+  const setSetting = useSettingsStore((s) => s.set)
   const showNavigationSelector = mode !== 'history' && mode !== 'weather' && mode !== 'legalLimits'
-  const navigationExpanded = showNavigationSelector && mapSelector === 'navigation'
-  const styleExpanded = mapSelector === 'style'
+  const navigationExpanded = showNavigationSelector && openPanel === 'navigation'
+  const styleExpanded = openPanel === 'style'
   const selectorOpen = navigationExpanded || styleExpanded
 
   return (
@@ -45,7 +28,7 @@ export function MapControls({
           feedback="none"
           accessibilityLabel="Close map selector"
           style={styles.mapSelectorDismissLayer}
-          onPress={() => setMapSelector(null)}
+          onPress={dismissTransientPanel}
         />
       ) : null}
       <View pointerEvents="box-none" style={styles.mapSelectors}>
@@ -55,12 +38,12 @@ export function MapControls({
             heading={heading}
             expanded={navigationExpanded}
             size="sm"
-            onToggle={() => setMapSelector(mapSelector === 'navigation' ? null : 'navigation')}
+            onToggle={() => toggleMapSelector('navigation')}
             onSelect={(nextMode) => {
               if (mapOrientationMode === 'freeRotate' && nextMode !== 'freeRotate') {
                 mapRef.current?.resetRotation()
               }
-              setMapOrientationMode(nextMode)
+              void setSetting('mapOrientationMode', nextMode)
             }}
           />
         ) : null}
@@ -68,8 +51,8 @@ export function MapControls({
           activeKey={mapStyleKey}
           expanded={styleExpanded}
           size="sm"
-          onToggle={() => setMapSelector(mapSelector === 'style' ? null : 'style')}
-          onSelect={setMapStyleKey}
+          onToggle={() => toggleMapSelector('style')}
+          onSelect={(key) => void setSetting('mapStyleKey', key)}
         />
       </View>
     </View>
