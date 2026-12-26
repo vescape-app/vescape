@@ -1,12 +1,34 @@
 import { describe, expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 
-import { accentColors, controlColors, neutralColors, telemetryColors } from '@/constants/theme'
+import { resolveAccentColor, resolveSurfaceColors, type Surface } from '@/constants/surfaceColors'
+import {
+  accentColors,
+  blend,
+  coloredAction,
+  controlColors,
+  neutralColors,
+  personalizationColorOptions,
+  telemetryColors,
+  type AccentName,
+  type ResolvedTheme,
+} from '@/constants/theme'
 
-function relativeLuminance(hex: string): number {
-  const channels = [1, 3, 5].map(
-    (offset) => Number.parseInt(hex.slice(offset, offset + 2), 16) / 255,
-  )
+function parseRgb(color: string): [number, number, number] {
+  if (color.startsWith('#')) {
+    return [1, 3, 5].map((offset) => Number.parseInt(color.slice(offset, offset + 2), 16)) as [
+      number,
+      number,
+      number,
+    ]
+  }
+  const match = color.match(/^rgb\((\d+),(\d+),(\d+)\)$/)
+  if (match) return [Number(match[1]), Number(match[2]), Number(match[3])]
+  throw new Error(`Unsupported color for contrast check: ${color}`)
+}
+
+function relativeLuminance(color: string): number {
+  const channels = parseRgb(color).map((channel) => channel / 255)
   const [red, green, blue] = channels.map((channel) =>
     channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4,
   )
@@ -78,6 +100,124 @@ describe('accent palettes', () => {
       const ratio = contrastRatio(color, neutralColors.light.bg)
       if (ratio < 3) failures.push(`${name}: ${ratio.toFixed(2)}`)
     }
+    expect(failures).toEqual([])
+  })
+
+  test('every theme, surface, and plain role meets AA contrast including glass fallback', () => {
+    const appearances: ResolvedTheme[] = ['light', 'dark']
+    const failures: string[] = []
+
+    for (const appearance of appearances) {
+      const neutral = neutralColors[appearance]
+      const control = controlColors[appearance]
+      const surfaceBackgrounds: Record<Surface, Record<string, string>> = {
+        neutral: {
+          bg: neutral.bg,
+          surface: neutral.surface,
+          surfaceDeep: neutral.surfaceDeep,
+          glassOverBlack: blend('#000000', neutral.surfaceDeep, 0.85),
+          glassOverWhite: blend('#ffffff', neutral.surfaceDeep, 0.85),
+        },
+        control: {
+          background: control.background,
+          backgroundPressed: control.backgroundPressed,
+        },
+      }
+
+      for (const surface of ['neutral', 'control'] as const) {
+        const colors = resolveSurfaceColors(surface, appearance)
+        for (const [bgName, bg] of Object.entries(surfaceBackgrounds[surface])) {
+          const textRatio = contrastRatio(colors.text, bg)
+          if (textRatio < 4.5) {
+            failures.push(`${appearance}.${surface}.${bgName}.text: ${textRatio.toFixed(2)}`)
+          }
+          const mutedRatio = contrastRatio(colors.textMuted, bg)
+          if (mutedRatio < 4.5) {
+            failures.push(`${appearance}.${surface}.${bgName}.textMuted: ${mutedRatio.toFixed(2)}`)
+          }
+          const iconRatio = contrastRatio(colors.icon, bg)
+          if (iconRatio < 3) {
+            failures.push(`${appearance}.${surface}.${bgName}.icon: ${iconRatio.toFixed(2)}`)
+          }
+        }
+      }
+    }
+
+    expect(failures).toEqual([])
+  })
+
+  test('every theme, surface, and accent meets contrast on solid, tinted, and glass surfaces', () => {
+    const appearances: ResolvedTheme[] = ['light', 'dark']
+    const hues = Object.keys(accentColors.dark) as AccentName[]
+    const failures: string[] = []
+
+    for (const appearance of appearances) {
+      const neutral = neutralColors[appearance]
+      const control = controlColors[appearance]
+      const neutralSolidBgs = {
+        bg: neutral.bg,
+        surface: neutral.surface,
+        surfaceDeep: neutral.surfaceDeep,
+      }
+      const glassFallbackBgs = {
+        glassOverBlack: blend('#000000', neutral.surfaceDeep, 0.85),
+        glassOverWhite: blend('#ffffff', neutral.surfaceDeep, 0.85),
+      }
+
+      for (const hue of hues) {
+        const neutralText = resolveAccentColor(hue, 'text', 'neutral', appearance)
+        const neutralIcon = resolveAccentColor(hue, 'icon', 'neutral', appearance)
+        const controlText = resolveAccentColor(hue, 'text', 'control', appearance)
+        const controlIcon = resolveAccentColor(hue, 'icon', 'control', appearance)
+
+        expect(controlText).toBe(accentColors.dark[hue].text)
+        expect(controlIcon).toBe(accentColors.dark[hue].color)
+
+        for (const [bgName, bg] of Object.entries(neutralSolidBgs)) {
+          const textRatio = contrastRatio(neutralText, bg)
+          if (textRatio < 4.5) {
+            failures.push(`${appearance}.neutral.${bgName}.${hue}.text: ${textRatio.toFixed(2)}`)
+          }
+          const iconRatio = contrastRatio(neutralIcon, bg)
+          if (iconRatio < 3) {
+            failures.push(`${appearance}.neutral.${bgName}.${hue}.icon: ${iconRatio.toFixed(2)}`)
+          }
+        }
+
+        for (const [bgName, bg] of Object.entries(glassFallbackBgs)) {
+          const textRatio = contrastRatio(neutralText, bg)
+          if (textRatio < 4.5) {
+            failures.push(`${appearance}.neutral.${bgName}.${hue}.text: ${textRatio.toFixed(2)}`)
+          }
+        }
+
+        const themeHue = accentColors[appearance][hue]
+        const tintedBgs =
+          appearance === 'dark'
+            ? {
+                controlBackground: control.background,
+                tintedControl: blend(control.background, themeHue.color, coloredAction.darkTint),
+                tintedSurface: blend(neutral.surface, themeHue.color, coloredAction.darkTint),
+              }
+            : {
+                controlBackground: control.background,
+                tintedControl: blend(control.background, themeHue.color, coloredAction.tint),
+              }
+
+        for (const [bgName, bg] of Object.entries(tintedBgs)) {
+          const textRatio = contrastRatio(controlText, bg)
+          if (textRatio < 4.5) {
+            failures.push(`${appearance}.control.${bgName}.${hue}.text: ${textRatio.toFixed(2)}`)
+          }
+          const iconRatio = contrastRatio(controlIcon, bg)
+          if (iconRatio < 3) {
+            failures.push(`${appearance}.control.${bgName}.${hue}.icon: ${iconRatio.toFixed(2)}`)
+          }
+        }
+      }
+    }
+
+    expect(personalizationColorOptions.length).toBeGreaterThan(0)
     expect(failures).toEqual([])
   })
 

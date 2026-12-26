@@ -1,14 +1,13 @@
 import { StyleSheet, View } from 'react-native'
 
 import { Text } from '@/components/base/Text'
-import { theme } from '@/constants/theme'
+import { useSurfaceColors } from '@/components/controls/surface'
 
 interface HistoryRideLabelProps {
   title: string
   subtitle: string
   details?: string
   compact?: boolean
-  tone?: 'default' | 'control'
   fill?: boolean
 }
 
@@ -17,35 +16,27 @@ export function HistoryRideLabel({
   subtitle,
   details,
   compact = false,
-  tone = 'default',
   fill = true,
 }: HistoryRideLabelProps) {
+  const surface = useSurfaceColors()
   return (
     <View
       style={[styles.content, !fill && styles.contentIntrinsic, compact && styles.contentCompact]}
     >
       <Text
-        style={[
-          styles.title,
-          compact && styles.titleCompact,
-          tone === 'control' && styles.titleControl,
-        ]}
+        style={[styles.title, compact && styles.titleCompact, { color: surface.text }]}
         numberOfLines={1}
       >
         {title}
       </Text>
       <Text
-        style={[
-          styles.subtitle,
-          compact && styles.subtitleCompact,
-          tone === 'control' && styles.subtitleControl,
-        ]}
+        style={[styles.subtitle, compact && styles.subtitleCompact, { color: surface.textMuted }]}
         numberOfLines={1}
       >
         {subtitle}
       </Text>
       {details ? (
-        <Text style={styles.details} numberOfLines={1}>
+        <Text style={[styles.details, { color: surface.textMuted }]} numberOfLines={1}>
           {details}
         </Text>
       ) : null}
@@ -66,7 +57,6 @@ const styles = StyleSheet.create({
     flex: 0,
   },
   title: {
-    color: theme.neutral.textPrimary,
     fontSize: 15,
     fontWeight: '700',
   },
@@ -74,24 +64,15 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '800',
   },
-  titleControl: {
-    color: theme.control.text,
-  },
   subtitle: {
-    color: theme.neutral.textSecondary,
     fontSize: 12,
     fontWeight: '500',
   },
   subtitleCompact: {
-    color: theme.neutral.textMuted,
     fontSize: 9,
     fontWeight: '600',
   },
-  subtitleControl: {
-    color: theme.control.textMuted,
-  },
   details: {
-    color: theme.neutral.textMuted,
     fontSize: 11,
     fontWeight: '500',
   },

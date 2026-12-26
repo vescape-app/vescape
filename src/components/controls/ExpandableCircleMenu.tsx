@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Pressable, StyleSheet, View } from 'react-native'
 import Animated, { useAnimatedStyle, withTiming } from 'react-native-reanimated'
+import { useAccentColor } from '@/components/controls/accent'
+import { SurfaceProvider } from '@/components/controls/surface'
 import { theme, type ThemeColor } from '@/constants/theme'
 import {
   useColoredAction,
-  useColoredActionForeground,
   useResolvedColor,
   useResolvedControlColors,
   useResolvedNeutralColors,
@@ -82,15 +83,14 @@ export function ExpandableCircleMenu<Key extends string>({
   onToggle,
   onSelect,
 }: ExpandableCircleMenuProps<Key>) {
-  const baseActiveColor = useResolvedColor(activeColor)
-  const onDarkActiveColor = useColoredActionForeground(activeColor)
+  const resolvedActiveColor = useAccentColor(activeColor, 'text', 'control')
+  const resolvedActiveBorder = useAccentColor(activeColor, 'icon', 'control')
   const coloredBackground = useColoredAction(activeColor)
   const resolvedActiveBackground = useResolvedColor(activeBackground)
   const control = useResolvedControlColors()
   const neutral = useResolvedNeutralColors()
   const resolvedTheme = useThemeStore((state) => state.resolvedTheme)
   const useLightTabs = variant === 'lightTabs' && resolvedTheme === 'light'
-  const resolvedActiveColor = useLightTabs ? onDarkActiveColor : baseActiveColor
   const shellBackground = useLightTabs && expanded ? neutral.surfaceDeep : control.background
   const metrics = MENU_METRICS[size]
   const optionCount = options.length
@@ -161,9 +161,12 @@ export function ExpandableCircleMenu<Key extends string>({
             expanded={expanded}
             activeColor={resolvedActiveColor}
             activeBackground={useLightTabs ? coloredBackground : resolvedActiveBackground}
-            activeBorder={theme.alpha(resolvedActiveColor, 0.6)}
+            activeBorder={theme.alpha(resolvedActiveBorder, 0.6)}
             inactiveBackground={TRANSPARENT_OPTION_COLOR}
             inactiveBorder={TRANSPARENT_OPTION_COLOR}
+            optionSurface={
+              activeKey === option.key ? 'control' : useLightTabs ? 'neutral' : 'control'
+            }
             metrics={metrics}
             onPress={() => {
               if (activeKey === option.key) {
@@ -195,7 +198,7 @@ export function ExpandableCircleMenu<Key extends string>({
           ]}
           onPress={onToggle}
         >
-          {activeIcon}
+          <SurfaceProvider surface="control">{activeIcon}</SurfaceProvider>
         </Pressable>
       </Animated.View>
     </Animated.View>
@@ -212,6 +215,7 @@ interface CircleMenuOptionButtonProps {
   activeBorder: string
   inactiveBackground: string
   inactiveBorder: string
+  optionSurface: 'neutral' | 'control'
   metrics: (typeof MENU_METRICS)[ExpandableCircleMenuSize]
   onPress: () => void
 }
@@ -226,6 +230,7 @@ function CircleMenuOptionButton({
   activeBorder,
   inactiveBackground,
   inactiveBorder,
+  optionSurface,
   metrics,
   onPress,
 }: CircleMenuOptionButtonProps) {
@@ -275,9 +280,13 @@ function CircleMenuOptionButton({
         style={[styles.optionPressable, { paddingHorizontal: metrics.paddingHorizontal }]}
         onPress={onPress}
       >
-        <View style={[styles.iconBox, { width: metrics.iconBoxSize, height: metrics.iconBoxSize }]}>
-          {icon}
-        </View>
+        <SurfaceProvider surface={optionSurface}>
+          <View
+            style={[styles.iconBox, { width: metrics.iconBoxSize, height: metrics.iconBoxSize }]}
+          >
+            {icon}
+          </View>
+        </SurfaceProvider>
         <Animated.Text
           allowFontScaling={false}
           numberOfLines={1}

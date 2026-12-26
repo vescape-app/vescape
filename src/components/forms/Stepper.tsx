@@ -1,10 +1,10 @@
 import { MinusIcon, PlusIcon } from 'phosphor-react-native'
 import { Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native'
 import { Text } from '@/components/base/Text'
-import { useInheritedAccent } from '@/components/controls/accent'
-import { theme } from '@/constants/theme'
+import { useAccentColor, useInheritedAccent } from '@/components/controls/accent'
+import { SurfaceProvider, useSurfaceColors } from '@/components/controls/surface'
 import { inputBase } from '@/components/forms/Input'
-import { useColoredActionForeground, useResolvedControlColors } from '@/hooks/useTheme'
+import { useResolvedControlColors } from '@/hooks/useTheme'
 
 interface StepperProps {
   value: number
@@ -32,7 +32,10 @@ export function Stepper({
   testIDPrefix,
 }: StepperProps) {
   const control = useResolvedControlColors()
-  const iconColor = useColoredActionForeground(useInheritedAccent() ?? control.icon)
+  const surface = useSurfaceColors('control')
+  const inheritedAccent = useInheritedAccent()
+  const accentIconColor = useAccentColor(inheritedAccent, 'icon', 'control')
+  const iconColor = inheritedAccent ? accentIconColor : surface.icon
   const stepFor = (direction: 1 | -1) =>
     typeof step === 'function' ? step(value, direction) : step
   const decrementValue = min == null ? value - stepFor(-1) : Math.max(min, value - stepFor(-1))
@@ -48,26 +51,32 @@ export function Stepper({
         style,
       ]}
     >
-      <Pressable
-        style={[styles.stepperBtn, !canDecrement && styles.stepperBtnDisabled]}
-        onPress={() => onChange(decrementValue)}
-        disabled={!canDecrement}
-        testID={testIDPrefix ? `${testIDPrefix}-decrement` : undefined}
-      >
-        <MinusIcon size={14} color={iconColor} weight="bold" />
-      </Pressable>
-      <View style={[styles.valueWrap, fullWidth && styles.fullWidthValueWrap]}>
-        <Text style={styles.stepperValue}>{formatValue ? formatValue(value) : value}</Text>
-        {unit ? <Text style={styles.stepperUnit}>{unit}</Text> : null}
-      </View>
-      <Pressable
-        style={[styles.stepperBtn, !canIncrement && styles.stepperBtnDisabled]}
-        onPress={() => onChange(incrementValue)}
-        disabled={!canIncrement}
-        testID={testIDPrefix ? `${testIDPrefix}-increment` : undefined}
-      >
-        <PlusIcon size={14} color={iconColor} weight="bold" />
-      </Pressable>
+      <SurfaceProvider surface="control">
+        <Pressable
+          style={[styles.stepperBtn, !canDecrement && styles.stepperBtnDisabled]}
+          onPress={() => onChange(decrementValue)}
+          disabled={!canDecrement}
+          testID={testIDPrefix ? `${testIDPrefix}-decrement` : undefined}
+        >
+          <MinusIcon size={14} color={iconColor} weight="bold" />
+        </Pressable>
+        <View style={[styles.valueWrap, fullWidth && styles.fullWidthValueWrap]}>
+          <Text style={[styles.stepperValue, { color: surface.text }]}>
+            {formatValue ? formatValue(value) : value}
+          </Text>
+          {unit ? (
+            <Text style={[styles.stepperUnit, { color: surface.textMuted }]}>{unit}</Text>
+          ) : null}
+        </View>
+        <Pressable
+          style={[styles.stepperBtn, !canIncrement && styles.stepperBtnDisabled]}
+          onPress={() => onChange(incrementValue)}
+          disabled={!canIncrement}
+          testID={testIDPrefix ? `${testIDPrefix}-increment` : undefined}
+        >
+          <PlusIcon size={14} color={iconColor} weight="bold" />
+        </Pressable>
+      </SurfaceProvider>
     </View>
   )
 }
@@ -99,13 +108,11 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   stepperValue: {
-    color: theme.control.text,
     fontSize: 15,
     fontWeight: '700',
     textAlign: 'center',
   },
   stepperUnit: {
-    color: theme.control.textMuted,
     fontSize: 11,
     fontWeight: '600',
     marginTop: 0,
