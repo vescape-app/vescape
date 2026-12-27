@@ -62,7 +62,6 @@ export type ServerMessage =
   | { type: 'ready' }
   | { type: 'lost'; status: number; message: string }
   | { type: 'found'; rssi: number }
-  | { type: 'fix'; fix: RecordedFix }
 
 export interface AppPort {
   text(message: ServerMessage): void
@@ -490,11 +489,12 @@ export class VirtualBoard {
     if (this.link === 'linked') this.loseLink('link dropped')
   }
 
-  tick(dtMs: number): void {
+  tick(dtMs: number): ReturnType<RideModel['takeMotion']> {
     this.ride.step(dtMs)
-    for (const fix of this.ride.takeFixes()) this.port?.text({ type: 'fix', fix })
+    const motion = this.ride.takeMotion()
     const answer = this.backend.tick(dtMs)
     if (answer) this.deliver(answer, true)
+    return motion
   }
 
   async close(): Promise<void> {

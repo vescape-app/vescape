@@ -26,6 +26,7 @@ import {
 } from './emulated.ts'
 import { loadRecording, type BoardProfile } from './profile.ts'
 import { RideModel } from './ride.ts'
+import { VirtualWorld, type WorldControl, type WorldMessage } from './world.ts'
 
 export const BOARD_ID_PREFIX = 'vb:'
 
@@ -100,6 +101,7 @@ function followed(board: VirtualBoard): FollowedBoard {
 }
 
 export class VirtualHub {
+  readonly world: VirtualWorld
   private readonly batteries = new Map<string, VirtualBattery>()
   private readonly boards = new Map<string, VirtualBoard>()
   private readonly starting = new Set<VirtualBoard>()
@@ -110,12 +112,14 @@ export class VirtualHub {
   private readonly launcher: (pair: EmulatedPair) => FirmwareLauncher
   private readonly log: (line: string) => void
   private created = 0
+  private lastAttachedBoardId: string | null = null
 
   constructor(private readonly options: HubOptions) {
     this.log = options.log ?? (() => {})
     this.loadProfile = options.loadProfile ?? ((name) => loadRecording(name))
     this.launcher =
       options.launcher ?? ((pair) => firmwareLauncher(pair, this.log, this.builds.signal))
+    this.world = new VirtualWorld(undefined, seededRandom((options.seed ?? 1) + 10_000))
   }
 
   list(): VirtualBoard[] {
@@ -213,6 +217,18 @@ export class VirtualHub {
     return () => this.listeners.delete(listener)
   }
 
+  subscribeWorld(listener: (message: WorldMessage) => void): () => void {
+    return this.world.subscribe(listener)
+  }
+
+  worldSnapshot(): WorldMessage[] {
+    return this.world.connectMessages()
+  }
+
+  applyWorld(control: WorldControl): void {
+    this.world.apply(control)
+  }
+
   async create(spec: BoardSpec): Promise<VirtualBoard> {
     if (spec.vesc && spec.recording)
       throw new SpecError('pick a recording or a VESC firmware, not both')
@@ -267,6 +283,7 @@ export class VirtualHub {
       throw new Error('the hub is shutting down')
     }
     this.boards.set(board.id, board)
+    this.world.seedOrigin(ride.origin())
     board.onVisibility((visible) =>
       this.emit(
         visible
@@ -290,6 +307,8 @@ export class VirtualHub {
     )
     for (const battery of followers) battery.follow(null)
     if (followers.length) this.emitBatteries()
+    if (this.world.follow === board.id) this.world.apply({ type: 'follow', target: 'auto' })
+    if (this.lastAttachedBoardId === board.id) this.lastAttachedBoardId = null
     await board.close()
     return true
   }
@@ -303,7 +322,49 @@ export class VirtualHub {
   }
 
   tick(dtMs: number): void {
-    for (const board of this.boards.values()) board.tick(dtMs)
+    const motions = new Map<string, ReturnType<VirtualBoard['tick']>>()
+    for (const board of this.boards.values()) {
+      motions.set(board.id, board.tick(dtMs))
+    }
+    const driver = this.followedBoard()
+    if (!driver || !driver.powered || !driver.faults.inRange) {
+      this.world.tick(dtMs, null)
+      return
+    }
+    const motion = motions.get(driver.id)
+    if (!motion) {
+      this.world.tick(dtMs, null)
+      return
+    }
+    this.world.tick(dtMs, {
+      boardId: driver.id,
+      distanceM: motion.distanceM,
+      speedMps: motion.speedMps,
+      bearingDeg: motion.bearingDeg,
+      moving: motion.moving,
+      replaying: motion.replaying,
+      fixes: motion.replaying ? motion.fixes : [],
+    })
+  }
+
+  private followedBoard(): VirtualBoard | null {
+    const target = this.world.follow
+    if (target === 'off') return null
+    if (target !== 'auto') return this.boards.get(boardId(target)) ?? null
+    for (const board of this.boards.values()) {
+      if (board.attached) {
+        this.lastAttachedBoardId = board.id
+        return board
+      }
+    }
+    if (this.lastAttachedBoardId) {
+      const last = this.boards.get(this.lastAttachedBoardId)
+      if (last) return last
+    }
+    for (const board of this.boards.values()) {
+      if (board.powered && board.faults.inRange) return board
+    }
+    return this.boards.values().next().value ?? null
   }
 
   async close(): Promise<void> {

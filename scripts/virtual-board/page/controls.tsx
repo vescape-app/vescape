@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { DASH } from '../../../src/helpers/format.ts'
 import type { BackendStatus, ConfigWriteMode, Faults } from '../board.ts'
 import type { AndroidPhone, ScenarioName, VirtualBoardState } from '../control.ts'
+import type { WorldControl, WorldGpsMode } from '../world.ts'
 import type { RideOverrides, RideSettings } from '../ride.ts'
 import { RUN_STATE_NAMES, clamp } from '../ride.ts'
 import {
@@ -811,6 +812,112 @@ export function ImuControlsBlock(props: { state: VirtualBoardState; send: Send }
           tone={overrides.faultCode != null ? 'bad' : undefined}
           onChange={(v) => setOverrides({ faultCode: v })}
         />
+      </div>
+    </div>
+  )
+}
+
+export function WorldControlsBlock(props: { state: VirtualBoardState; send: Send }) {
+  const { world } = props.state
+  const sendWorld = (control: WorldControl) => props.send({ type: 'world', control })
+  const gpsModes: WorldGpsMode[] = ['live', 'weak', 'lost', 'off']
+
+  return (
+    <div className="vb-control-stack">
+      <div className="vb-pill-row">
+        {gpsModes.map((mode) => (
+          <button
+            key={mode}
+            type="button"
+            className={`vb-toggle-chip ${world.gpsMode === mode ? 'active' : ''}`}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => sendWorld({ type: 'gps-mode', mode })}
+          >
+            GPS {mode}
+          </button>
+        ))}
+      </div>
+      <div className="vb-pill-row">
+        <button
+          type="button"
+          className={`vb-toggle-chip ${world.headingMode === 'follow' ? 'active' : ''}`}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => sendWorld({ type: 'heading', mode: 'follow' })}
+        >
+          Compass follow
+        </button>
+        <button
+          type="button"
+          className={`vb-toggle-chip ${world.headingMode === 'spin' ? 'active' : ''}`}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => sendWorld({ type: 'heading', mode: 'spin', spinDegPerSec: 20 })}
+        >
+          Spin 20°/s
+        </button>
+        <button
+          type="button"
+          className={`vb-toggle-chip ${world.headingMode === 'off' ? 'active' : ''}`}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => sendWorld({ type: 'heading', mode: 'off' })}
+        >
+          Real compass
+        </button>
+      </div>
+      <div className="vb-scrub-grid">
+        <ScrubNumber
+          label="Accuracy"
+          value={world.accuracyM}
+          min={1}
+          max={200}
+          step={1}
+          unit=" m"
+          onChange={(v) => sendWorld({ type: 'accuracy', accuracyM: v ?? 4 })}
+        />
+        <ScrubNumber
+          label="GPS Jitter"
+          value={world.jitterM}
+          min={0}
+          max={100}
+          step={1}
+          unit=" m"
+          onChange={(v) => sendWorld({ type: 'jitter', jitterM: v ?? 0 })}
+        />
+        <ScrubNumber
+          label="Heading"
+          value={world.headingDeg ?? 0}
+          min={0}
+          max={359}
+          step={5}
+          unit="°"
+          onChange={(v) => sendWorld({ type: 'heading', mode: 'fixed', headingDeg: v ?? 0 })}
+        />
+        <ScrubNumber
+          label="Altitude"
+          value={world.altitudeM}
+          min={-100}
+          max={3000}
+          step={10}
+          unit=" m"
+          onChange={(v) => sendWorld({ type: 'altitude', altitudeM: v ?? 120 })}
+        />
+      </div>
+      <div className="vb-pill-row">
+        <button
+          type="button"
+          className="vb-toggle-chip"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => sendWorld({ type: 'jump', meters: 250 })}
+        >
+          Jump 250 m
+        </button>
+        <button
+          type="button"
+          className="vb-toggle-chip"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => sendWorld({ type: 'reset' })}
+        >
+          Reset world
+        </button>
       </div>
     </div>
   )

@@ -5,6 +5,7 @@ internal final class LocationTracker {
   private(set) var latestLocation: TelemetryLocationCapture?
   private(set) var latestPreciseLocation: TelemetryLocationCapture?
   private(set) var recentLocations: [[String: Any?]] = []
+  private(set) var trailGeneration: Int64 = 0
   private var clearTrailOnNextFix = false
   private var hasSimulatedFixes = false
   private let courseDeriver = GpsCourseDeriver()
@@ -127,5 +128,6 @@ internal final class LocationTracker {
     latestPreciseLocation = nil
     courseDeriver.reset()
     recentLocations.removeAll(keepingCapacity: true)
+    trailGeneration += 1
   }
 }

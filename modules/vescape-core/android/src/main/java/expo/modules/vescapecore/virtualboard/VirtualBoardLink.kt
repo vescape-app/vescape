@@ -62,3 +62,20 @@ internal interface VirtualBoardLink : SessionTransport, ReconnectBlePort
 internal interface VirtualHubScan {
     fun stop()
 }
+
+/**
+ * @parity /modules/vescape-core/ios/virtualboard/VirtualBoardLink.swift `VirtualWorldState`
+ */
+internal data class VirtualWorldState(
+    val gpsActive: Boolean,
+    val headingDeg: Double?,
+)
+
+/**
+ * @parity /modules/vescape-core/ios/virtualboard/VirtualBoardLink.swift `VirtualWorldHandle`
+ */
+internal interface VirtualWorldHandle {
+    val isReachable: Boolean
+    fun reconnect()
+    fun stop(notify: Boolean = true)
+}

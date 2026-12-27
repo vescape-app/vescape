@@ -6,6 +6,7 @@ private let defaultUrlKey = "vescape.virtualHub.defaultUrl"
 private let overrideUrlKey = "vescape.virtualHub.overrideUrl"
 private let hubPort = 7878
 private let hubRetryMs: Int64 = 2_000
+private let worldMaxRetryMs: Int64 = 10_000
 let virtualHubPingIntervalMs: Int64 = 5_000
 
 /// @parity /modules/vescape-core/android/src/debug/java/expo/modules/vescapecore/virtualboard/VirtualHub.kt `VirtualHubStore`
@@ -218,6 +219,201 @@ internal final class VirtualHubClient: VirtualHubScan {
 
   private func withdrawAll(keeping: Set<String>) {
     advertised.subtracting(keeping).forEach(withdraw)
+  }
+}
+
+/// @parity /modules/vescape-core/android/src/debug/java/expo/modules/vescapecore/virtualboard/VirtualHub.kt `VirtualWorldClient`
+internal final class VirtualWorldClient: VirtualWorldHandle {
+  private let scheduler: Scheduler
+  private let onState: (VirtualWorldState) -> Void
+  private let onLocation: (ReplayLocation) -> Void
+  private let onHeading: (Double?) -> Void
+  private let session = URLSession(configuration: .ephemeral)
+  private var socket: URLSessionWebSocketTask?
+  private var pinger: Cancellable?
+  private var retryHandle: Cancellable?
+  private var awaitingPong = false
+  private var active = true
+  private var reachable = false
+  private var retryDelayMs: Int64 = hubRetryMs
+  private var reportedState: VirtualWorldState?
+
+  var isReachable: Bool { reachable }
+
+  init(
+    scheduler: Scheduler,
+    onState: @escaping (VirtualWorldState) -> Void,
+    onLocation: @escaping (ReplayLocation) -> Void,
+    onHeading: @escaping (Double?) -> Void
+  ) {
+    self.scheduler = scheduler
+    self.onState = onState
+    self.onLocation = onLocation
+    self.onHeading = onHeading
+    open()
+  }
+
+  func reconnect() {
+    guard active else { return }
+    retryHandle?.cancel()
+    retryHandle = nil
+    retryDelayMs = hubRetryMs
+    closeSocket(with: .normalClosure)
+    if reachable {
+      reachable = false
+      resetReportedState()
+    }
+    reportedState = nil
+    open()
+  }
+
+  func stop(notify: Bool) {
+    active = false
+    retryHandle?.cancel()
+    retryHandle = nil
+    closeSocket(with: .normalClosure)
+    reachable = false
+    if notify { resetReportedState() } else { reportedState = nil }
+  }
+
+  private func open() {
+    guard active, socket == nil else { return }
+    guard let url = VirtualHubStore.socketUrl(segment: "world") else {
+      resetReportedState()
+      scheduleRetry()
+      return
+    }
+    let task = session.webSocketTask(with: url)
+    socket = task
+    task.resume()
+    receive(task)
+    schedulePing(task)
+  }
+
+  private func scheduleRetry() {
+    guard active else { return }
+    retryHandle?.cancel()
+    let delay = retryDelayMs
+    retryDelayMs = min(retryDelayMs * 2, worldMaxRetryMs)
+    retryHandle = scheduler.postDelayed(delay) { [weak self] in
+      guard let self else { return }
+      self.retryHandle = nil
+      self.open()
+    }
+  }
+
+  private func schedulePing(_ task: URLSessionWebSocketTask) {
+    pinger = scheduler.postDelayed(virtualHubPingIntervalMs) { [weak self] in
+      guard let self, self.socket === task else { return }
+      guard !self.awaitingPong else {
+        self.onLost("ping timed out")
+        return
+      }
+      self.awaitingPong = true
+      task.sendPing { [weak self] error in
+        self?.scheduler.post { [weak self] in
+          guard let self, self.socket === task else { return }
+          self.awaitingPong = false
+          if let error { self.onLost(error.localizedDescription) }
+        }
+      }
+      self.schedulePing(task)
+    }
+  }
+
+  private func receive(_ task: URLSessionWebSocketTask) {
+    task.receive { [weak self] result in
+      self?.scheduler.post { [weak self] in
+        guard let self, self.socket === task else { return }
+        switch result {
+        case let .failure(error):
+          self.onLost(error.localizedDescription)
+        case let .success(.string(text)):
+          self.onOpen()
+          self.onText(text)
+          self.receive(task)
+        case .success:
+          self.receive(task)
+        }
+      }
+    }
+  }
+
+  private func onOpen() {
+    retryDelayMs = hubRetryMs
+    if !reachable { NSLog("[VescapeCore] virtual world reachable") }
+    reachable = true
+  }
+
+  private func onLost(_ reason: String) {
+    closeSocket(with: .goingAway)
+    if reachable { NSLog("[VescapeCore] virtual world lost reason=%@", reason) }
+    reachable = false
+    resetReportedState()
+    scheduleRetry()
+  }
+
+  private func closeSocket(with code: URLSessionWebSocketTask.CloseCode) {
+    pinger?.cancel()
+    pinger = nil
+    awaitingPong = false
+    socket?.cancel(with: code, reason: nil)
+    socket = nil
+  }
+
+  private func resetReportedState() {
+    if reportedState == nil || reportedState?.gpsActive == true || reportedState?.headingDeg != nil {
+      let cleared = VirtualWorldState(gpsActive: false, headingDeg: nil)
+      reportedState = cleared
+      onState(cleared)
+    }
+  }
+
+  private func onText(_ text: String) {
+    guard
+      let data = text.data(using: .utf8),
+      // intentional-suppression: an unreadable world message is skipped
+      let message = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+    else { return }
+    switch message["type"] as? String {
+    case "world":
+      let next = VirtualWorldState(
+        gpsActive: message["gpsActive"] as? Bool ?? false,
+        headingDeg: Self.finiteDouble(message["headingDeg"])
+      )
+      reportedState = next
+      onState(next)
+    case "fix":
+      if let fix = (message["fix"] as? [String: Any]).flatMap(Self.location) {
+        onLocation(fix)
+      }
+    case "heading":
+      let headingDeg = Self.finiteDouble(message["headingDeg"])
+      reportedState = VirtualWorldState(gpsActive: reportedState?.gpsActive ?? false, headingDeg: headingDeg)
+      onHeading(headingDeg)
+    default:
+      break
+    }
+  }
+
+  private static func finiteDouble(_ value: Any?) -> Double? {
+    guard let number = (value as? NSNumber)?.doubleValue, number.isFinite else { return nil }
+    return number
+  }
+
+  private static func location(_ fix: [String: Any]) -> ReplayLocation? {
+    guard let latitude = finiteDouble(fix["latitude"]), let longitude = finiteDouble(fix["longitude"]) else {
+      return nil
+    }
+    return ReplayLocation(
+      t: 0,
+      latitude: latitude,
+      longitude: longitude,
+      speedMps: finiteDouble(fix["speedMps"]),
+      bearingDeg: finiteDouble(fix["bearingDeg"]),
+      accuracyM: finiteDouble(fix["accuracyM"]),
+      altitudeM: finiteDouble(fix["altitudeM"])
+    )
   }
 }
 #endif

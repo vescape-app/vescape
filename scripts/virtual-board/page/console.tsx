@@ -943,7 +943,7 @@ function Card({ name, state }: { name: CardName; state: VirtualBoardState }) {
             ],
             ['heading', `${ride.headingDeg.toFixed(0)}°`],
             ['odometer', `${ride.odometerKm.toFixed(3)} km`],
-            ['position', `${ride.latitude.toFixed(5)}, ${ride.longitude.toFixed(5)}`],
+            ['position', `${state.world.latitude.toFixed(5)}, ${state.world.longitude.toFixed(5)}`],
           ]}
         />
       )

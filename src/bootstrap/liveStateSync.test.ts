@@ -354,3 +354,21 @@ test('restarting app synchronization restores held focused and BMS streams', () 
   expect(focusedMetrics).toEqual([])
   expect(bmsFocused).toBe(false)
 })
+
+test('a GPS trailGeneration change replaces stale JS history without a session change', () => {
+  state.gps.trailGeneration = 1
+  const fixes = restoreTrail()
+  expect(useLocationStore.getState().liveLocationHistory).toEqual(fixes)
+
+  state.gps = {
+    ...state.gps,
+    trailGeneration: 2,
+    latestFix: null,
+    latestApproximateFix: null,
+    latestPreciseFix: null,
+    recentLocations: [],
+  }
+  onLiveState(state)
+  expect(useLocationStore.getState().liveLocationHistory).toEqual([])
+  expect(useLocationStore.getState().latestApproximateLocation).toBeNull()
+})

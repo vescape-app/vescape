@@ -17,6 +17,7 @@ public class VescapeCoreModule: VescapeModuleBase, AnyModule {
     "onBms",
     "onBmsSeries",
     "onLocation",
+    "onVirtualHeading",
     "onAppDataChanged",
   ]
 
@@ -47,6 +48,7 @@ public class VescapeCoreModule: VescapeModuleBase, AnyModule {
       "onBms",
       "onBmsSeries",
       "onLocation",
+      "onVirtualHeading",
       "onBoardProbeProgress",
       "onAppDataChanged"
     )
@@ -355,16 +357,30 @@ public class VescapeCoreModule: VescapeModuleBase, AnyModule {
     // @parity /modules/vescape-core/src/index.ts `VirtualHubSettings`
     Function("getVirtualHubSettings") { () -> [String: Any?] in VirtualBoards.settings().bridgeValue }
     Function("setVirtualHubMetroHost") { (host: String?) -> [String: Any?] in
-      VirtualBoards.setMetroHost(host).bridgeValue
+      let previousUrl = VirtualBoards.settings().url
+      let updated = VirtualBoards.setMetroHost(host)
+      if updated.url != previousUrl {
+        DispatchQueue.main.async { self.coordinator.refreshVirtualWorld() }
+      }
+      return updated.bridgeValue
     }
     Function("setVirtualHubOverrideUrl") { (url: String?) throws -> [String: Any?] in
+      let previousUrl = VirtualBoards.settings().url
       guard let settings = VirtualBoards.setOverrideUrl(url) else {
         throw codedException(
           "INVALID_VIRTUAL_HUB_URL",
           "Virtual Hub address must be an http(s) URL with no query"
         )
       }
+      if settings.url != previousUrl {
+        DispatchQueue.main.async { self.coordinator.refreshVirtualWorld() }
+      }
       return settings.bridgeValue
+    }
+    // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `getVirtualHeading`
+    // @parity /modules/vescape-core/src/index.ts `getVirtualHeading`
+    Function("getVirtualHeading") { () -> Double? in
+      onMainSync { self.coordinator.virtualHeadingDeg() }
     }
 
     AsyncFunction("stopDebugReplay") { () -> Void in
