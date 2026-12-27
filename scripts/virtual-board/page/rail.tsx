@@ -7,12 +7,13 @@ import {
   LinkControlsBlock,
   PowerControlsBlock,
   ThermalControlsBlock,
+  WorldControlsBlock,
   WRITE_MODE_SHORT,
 } from './controls.tsx'
 import { WRITE_MODES } from '../commands.ts'
 import type { Send } from './session.ts'
 
-export type TuneTab = 'terrain' | 'power' | 'thermal' | 'link'
+export type TuneTab = 'terrain' | 'power' | 'thermal' | 'link' | 'world'
 
 interface Condition {
   label: string
@@ -167,6 +168,42 @@ const GROUPS: Group[] = [
       },
     ],
   },
+  {
+    tab: 'world',
+    title: 'World',
+    conditions: [
+      {
+        label: 'Weak GPS',
+        hint: 'Raise simulated accuracy above 20 m to trigger Weak GPS',
+        active: (s) => s.world.gpsMode === 'weak',
+        value: (s) => (s.world.gpsMode === 'weak' ? `±${s.world.accuracyM} m` : null),
+        apply: (_, send, on) =>
+          send({ type: 'world', control: { type: 'gps-mode', mode: on ? 'weak' : 'live' } }),
+      },
+      {
+        label: 'GPS lost',
+        hint: 'Stop sending fixes while keeping simulated GPS active',
+        active: (s) => s.world.gpsMode === 'lost',
+        apply: (_, send, on) =>
+          send({ type: 'world', control: { type: 'gps-mode', mode: on ? 'lost' : 'live' } }),
+      },
+      {
+        label: 'OS GPS',
+        hint: 'Release simulated GPS so the app uses the device OS GPS',
+        active: (s) => s.world.gpsMode === 'off',
+        apply: (_, send, on) =>
+          send({ type: 'world', control: { type: 'gps-mode', mode: on ? 'off' : 'live' } }),
+      },
+      {
+        label: 'Compass',
+        hint: 'Send simulated phone compass heading to Compass map mode',
+        active: (s) => s.world.headingDeg != null,
+        value: (s) => (s.world.headingDeg == null ? null : `${Math.round(s.world.headingDeg)}°`),
+        apply: (_, send, on) =>
+          send({ type: 'world', control: { type: 'heading', mode: on ? 'follow' : 'off' } }),
+      },
+    ],
+  },
 ]
 
 export function ConditionRail(props: {
@@ -255,6 +292,7 @@ export function TunePopover(props: {
       {props.tab === 'power' && <PowerControlsBlock state={state} send={send} />}
       {props.tab === 'thermal' && <ThermalControlsBlock state={state} send={send} />}
       {props.tab === 'link' && <LinkControlsBlock state={state} send={send} />}
+      {props.tab === 'world' && <WorldControlsBlock state={state} send={send} />}
     </div>
   )
 }

@@ -25,6 +25,7 @@ internal data class VescLiveStateSnapshot(
     val recentTelemetry: List<Map<String, Any?>>,
     val gpsPhase: GpsPhase,
     val gpsMode: GpsPowerMode,
+    val gpsTrailGeneration: Long = 0L,
     val latestLocation: LocationSnapshot?,
     val latestPreciseLocation: LocationSnapshot?,
     val recentLocations: List<Map<String, Any?>>,
@@ -84,6 +85,7 @@ internal fun buildLiveState(snapshot: VescLiveStateSnapshot): Map<String, Any?> 
         "gps" to mapOf(
             "phase" to snapshot.gpsPhase.wireValue,
             "mode" to snapshot.gpsMode.slug,
+            "trailGeneration" to snapshot.gpsTrailGeneration,
             "latestFix" to snapshot.latestPreciseLocation?.toMap(),
             "latestApproximateFix" to snapshot.latestLocation?.toMap(),
             "latestPreciseFix" to snapshot.latestPreciseLocation?.toMap(),

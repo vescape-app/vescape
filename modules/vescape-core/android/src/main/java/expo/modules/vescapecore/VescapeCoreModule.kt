@@ -289,16 +289,25 @@ class VescapeCoreModule : VescapeModuleBase() {
     // @parity /modules/vescape-core/src/index.ts `VirtualHubSettings`
     Function("getVirtualHubSettings") { VirtualBoards.settings(context).toBridge() }
     Function("setVirtualHubMetroHost") { host: String? ->
-      VirtualBoards.setMetroHost(context, host).toBridge()
+      val previousUrl = VirtualBoards.settings(context).url
+      val updated = VirtualBoards.setMetroHost(context, host)
+      if (updated.url != previousUrl) BoardSessionHost.refreshVirtualWorld()
+      updated.toBridge()
     }
     Function("setVirtualHubOverrideUrl") { url: String? ->
-      VirtualBoards.setOverrideUrl(context, url)?.toBridge()
+      val previousUrl = VirtualBoards.settings(context).url
+      val updated = VirtualBoards.setOverrideUrl(context, url)
         ?: throw CodedException(
           "INVALID_VIRTUAL_HUB_URL",
           "Virtual Hub address must be an http(s) URL with no query",
           null,
         )
+      if (updated.url != previousUrl) BoardSessionHost.refreshVirtualWorld()
+      updated.toBridge()
     }
+    // @parity /modules/vescape-core/ios/VescapeCoreModule.swift `getVirtualHeading`
+    // @parity /modules/vescape-core/src/index.ts `getVirtualHeading`
+    Function("getVirtualHeading") { BoardSessionHost.currentVirtualHeadingDeg() }
     AsyncFunction("stopDebugReplay") Coroutine { ->
       val stopped = CompletableDeferred<Unit>()
       BoardSessionHost.stopBoardSession(appCtx) { stopped.complete(Unit) }
@@ -504,6 +513,7 @@ class VescapeCoreModule : VescapeModuleBase() {
       "onBms",
       "onBmsSeries",
       "onLocation",
+      "onVirtualHeading",
       "onBoardProbeProgress",
       "onAppDataChanged",
     )
@@ -517,6 +527,7 @@ class VescapeCoreModule : VescapeModuleBase() {
       "onBms",
       "onBmsSeries",
       "onLocation",
+      "onVirtualHeading",
       "onAppDataChanged",
     )
   }

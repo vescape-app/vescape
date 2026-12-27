@@ -13,7 +13,6 @@ internal final class RemoteVirtualBoard: VirtualBoardLink {
   private let deviceId: String
   private weak var listener: SessionTransportListener?
   private let scheduler: Scheduler
-  private let onLocation: (ReplayLocation) -> Void
   private let session = URLSession(configuration: .ephemeral)
 
   private var socket: URLSessionWebSocketTask?
@@ -30,13 +29,11 @@ internal final class RemoteVirtualBoard: VirtualBoardLink {
   init(
     deviceId: String,
     listener: SessionTransportListener,
-    scheduler: Scheduler,
-    onLocation: @escaping (ReplayLocation) -> Void
+    scheduler: Scheduler
   ) {
     self.deviceId = deviceId
     self.listener = listener
     self.scheduler = scheduler
-    self.onLocation = onLocation
     openSocket()
   }
 
@@ -228,8 +225,6 @@ internal final class RemoteVirtualBoard: VirtualBoardLink {
       guard scanning else { return }
       scanning = false
       if !linked { requestLink() }
-    case "fix":
-      (message["fix"] as? [String: Any]).flatMap(Self.location).map(onLocation)
     default:
       break
     }
@@ -257,19 +252,6 @@ internal final class RemoteVirtualBoard: VirtualBoardLink {
       guard let self, self.link == queuedOn, let listener = self.listener else { return }
       call(listener)
     }
-  }
-
-  private static func location(_ fix: [String: Any]) -> ReplayLocation? {
-    guard let latitude = fix["latitude"] as? Double, let longitude = fix["longitude"] as? Double else { return nil }
-    return ReplayLocation(
-      t: 0,
-      latitude: latitude,
-      longitude: longitude,
-      speedMps: fix["speedMps"] as? Double,
-      bearingDeg: fix["bearingDeg"] as? Double,
-      accuracyM: fix["accuracyM"] as? Double,
-      altitudeM: fix["altitudeM"] as? Double
-    )
   }
 
   private static func log(_ message: String) { NSLog("[VescapeCore] %@", message) }

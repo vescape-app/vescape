@@ -6,6 +6,7 @@ import { SCENARIOS, type VirtualBoardState } from './control.ts'
 import type { FirmwareCatalog } from './emulated.ts'
 import type { BoardSpec, HubBoard } from './hub.ts'
 import { RUN_STATE_NAMES, defaultOverrides, type RideInput } from './ride.ts'
+import { WORLD_COMMANDS, type WorldSnapshot } from './world.ts'
 
 const FLAGS = new Set([
   'url',
@@ -48,6 +49,9 @@ const USAGE = `Drive the running virtual hub (bun run virtual) from a shell.
   bun run virtual:cli battery state            compact JSON of link, cells, faults and last requests
   bun run virtual:cli battery wait <cond>…     e.g. linked=true counts.unsafe=0
   bun run virtual:cli battery <command>[; …]   run battery commands, e.g. "cells 32; mute on"
+
+  bun run virtual:cli world                    compact JSON of simulated GPS and compass sensors
+  bun run virtual:cli world <command>[; …]     run world commands, e.g. "gps weak; heading 90"
 
   bun run virtual:cli help                     this text plus every command
 
@@ -220,6 +224,7 @@ function printHelp(): void {
   console.log(USAGE)
   printCommands(BOARD_COMMANDS)
   printCommands(BATTERY_COMMANDS, 'battery ')
+  printCommands(WORLD_COMMANDS, 'world ')
   console.log('\nscenarios (run by bare name):')
   for (const [name, description] of Object.entries(SCENARIOS))
     console.log(`  ${name.padEnd(34)} ${description}`)
@@ -321,6 +326,33 @@ async function batteryVerb(words: string[], flags: Record<string, string>, call:
   }
 }
 
+async function worldVerb(words: string[], flags: Record<string, string>, call: Call) {
+  const [verb, ...rest] = words
+  switch (verb) {
+    case undefined:
+    case 'state':
+      console.log(JSON.stringify(await call<WorldSnapshot>('/api/world'), null, 2))
+      return 0
+    case 'wait':
+      return waitFor(rest, flags.timeout, 'world', () => call<WorldSnapshot>('/api/world'))
+    default: {
+      const { results, world } = await call<{ results: CommandResult[]; world: WorldSnapshot }>(
+        '/api/world/command',
+        {
+          method: 'POST',
+          body: JSON.stringify({ line: words.join(' ') }),
+        },
+      )
+      const exitCode = printResults(results)
+      const heading = world.headingDeg == null ? 'off' : `${world.headingDeg}°`
+      console.log(
+        `gps=${world.gpsMode} (±${world.accuracyM}m) pos=${world.latitude.toFixed(5)},${world.longitude.toFixed(5)} heading=${world.headingMode}(${heading})`,
+      )
+      return exitCode
+    }
+  }
+}
+
 async function main(): Promise<number> {
   const { flags, words } = parse(process.argv.slice(2))
   const base = (
@@ -399,6 +431,8 @@ async function main(): Promise<number> {
     }
     case 'battery':
       return batteryVerb(rest, flags, call)
+    case 'world':
+      return worldVerb(rest, flags, call)
     case 'fw-list': {
       const catalog = await call<FirmwareCatalog>('/api/firmware')
       for (const [title, entries] of [

@@ -43,6 +43,7 @@ enum LiveStateMapper {
         "gps": [
           "phase": coordinator.gpsPhase(),
           "mode": coordinator.gpsMode(),
+          "trailGeneration": coordinator.gpsTrailGeneration(),
           "latestFix": coordinator.gpsLatestPreciseLocation(),
           "latestApproximateFix": coordinator.gpsLatestLocation(),
           "latestPreciseFix": coordinator.gpsLatestPreciseLocation(),

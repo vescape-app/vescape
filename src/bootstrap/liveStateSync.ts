@@ -19,12 +19,18 @@ import { getLiveWindowMs, useSettingsStore } from '@/modules/settings/store/sett
 
 let stopSync: (() => void) | null = null
 let seenConnectionSeq: number | null = null
+let seenGpsTrailGeneration: number | null = null
 let seenConnected = false
 
 function onLiveStateEvent(state: LiveStateEvent): void {
   const connected = state.board.phase === 'connected'
   const newSession = state.board.connectionSeq !== seenConnectionSeq
-  if (newSession || (connected && !seenConnected)) {
+  const nextTrailGeneration = state.gps.trailGeneration ?? null
+  const trailChanged =
+    nextTrailGeneration !== null &&
+    seenGpsTrailGeneration !== null &&
+    nextTrailGeneration !== seenGpsTrailGeneration
+  if (newSession || trailChanged || (connected && !seenConnected)) {
     if (newSession) resetBoardLivePresentation()
     syncLiveState()
     return
@@ -34,6 +40,7 @@ function onLiveStateEvent(state: LiveStateEvent): void {
 
 function applyLiveState(state: LiveStateEvent, source: 'snapshot' | 'event'): void {
   seenConnectionSeq = state.board.connectionSeq
+  seenGpsTrailGeneration = state.gps.trailGeneration ?? null
   seenConnected = state.board.phase === 'connected'
   applyBoardLiveState(state, source)
   const location = useLocationStore.getState()

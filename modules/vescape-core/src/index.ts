@@ -926,6 +926,7 @@ export interface LiveStateEvent {
   gps: {
     phase: GpsPhase
     mode: GpsPowerMode
+    trailGeneration?: number
     latestFix: LocationEvent | null
     latestApproximateFix?: LocationEvent | null
     latestPreciseFix?: LocationEvent | null
@@ -2615,6 +2616,14 @@ export type CriticalRideNotificationPermissionStatus =
   'not-determined' | 'denied' | 'authorized' | 'provisional' | 'ephemeral' | 'unknown'
 
 /**
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `updateVirtualHeading`
+ * @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `updateVirtualHeading`
+ */
+export interface VirtualHeadingEvent {
+  headingDeg: number | null
+}
+
+/**
  * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `Events`
  * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `Events`
  */
@@ -2629,6 +2638,7 @@ type VescapeCoreEvents = {
   onBms: (event: BmsEvent) => void
   onBmsSeries: (event: NativeBmsSeriesEvent) => void
   onLocation: (event: LocationEvent) => void
+  onVirtualHeading: (event: VirtualHeadingEvent) => void
   onBoardProbeProgress: (event: BoardProbeProgressEvent) => void
   onAppDataChanged: (event: AppDataChangedEvent) => void
 }
@@ -2766,6 +2776,7 @@ type VescapeCoreNativeModule = NativeEventEmitter<VescapeCoreEvents> & {
   getVirtualHubSettings(): VirtualHubSettings
   setVirtualHubMetroHost(host: string | null): VirtualHubSettings
   setVirtualHubOverrideUrl(url: string | null): VirtualHubSettings
+  getVirtualHeading(): number | null
   setWatchRouteSpanM(spanM: number | null): void
   stopDebugReplay(): Promise<void>
   getDebugReplayState(): DebugReplayState | null
@@ -3489,6 +3500,14 @@ export function setVirtualHubMetroHost(host: string | null): VirtualHubSettings 
 
 export function setVirtualHubOverrideUrl(url: string | null): VirtualHubSettings {
   return coreNative.setVirtualHubOverrideUrl(url)
+}
+
+/**
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `getVirtualHeading`
+ * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `getVirtualHeading`
+ */
+export function getVirtualHeading(): number | null {
+  return coreNative.getVirtualHeading()
 }
 
 export async function stopDebugReplay(): Promise<void> {
@@ -4753,6 +4772,12 @@ export function addBmsSeriesListener(cb: (event: BmsSeriesUpdate) => void): Even
 
 export function addLocationListener(cb: (event: LocationEvent) => void): EventSubscription {
   return coreNative.addListener('onLocation', cb)
+}
+
+export function addVirtualHeadingListener(
+  cb: (event: VirtualHeadingEvent) => void,
+): EventSubscription {
+  return coreNative.addListener('onVirtualHeading', cb)
 }
 
 /**

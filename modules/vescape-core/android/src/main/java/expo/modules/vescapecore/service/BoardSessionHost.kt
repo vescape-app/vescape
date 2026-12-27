@@ -622,6 +622,18 @@ object BoardSessionHost {
 
     fun currentRiderPosition(): LocationSnapshot? = onMainSync { activeService?.controller?.riderPosition() }
 
+    /**
+     * @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `virtualHeadingDeg`
+     */
+    fun currentVirtualHeadingDeg(): Double? = onMainSync { activeService?.controller?.currentVirtualHeadingDeg() }
+
+    /**
+     * @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `refreshVirtualWorld`
+     */
+    fun refreshVirtualWorld() {
+        onMain { activeService?.controller?.refreshVirtualWorld() }
+    }
+
     private fun idleState(settings: AppSettings?): Map<String, Any?> = mapOf(
         "board" to mapOf(
             "phase" to "idle",
@@ -642,6 +654,7 @@ object BoardSessionHost {
             // no serviceless window, its monitor reports `starting` itself.
             "phase" to if (pending.isPendingGpsStart()) "starting" else "idle",
             "mode" to GpsPowerMode.Off.slug,
+            "trailGeneration" to 0L,
             "latestFix" to null,
             "latestApproximateFix" to null,
             "latestPreciseFix" to null,
