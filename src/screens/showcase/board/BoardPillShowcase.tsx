@@ -33,6 +33,8 @@ export function BoardPillShowcase() {
   const [longName, setLongName] = useState(false)
   const [narrow, setNarrow] = useState(false)
   const [accessory, setAccessory] = useState(false)
+  const [powerOffSupported, setPowerOffSupported] = useState(true)
+  const [poweringOff, setPoweringOff] = useState(false)
   const [width, setWidth] = useState(300)
   const [lastAction, setLastAction] = useState('Tap any pill button to see its action here.')
 
@@ -68,6 +70,12 @@ export function BoardPillShowcase() {
           />
           <ToggleRow label="VESC fault" value={faults} onToggle={setFaults} />
           <ToggleRow label="accessory connected" value={accessory} onToggle={setAccessory} />
+          <ToggleRow
+            label="power off supported"
+            value={powerOffSupported}
+            onToggle={setPowerOffSupported}
+          />
+          <ToggleRow label="powering off" value={poweringOff} onToggle={setPoweringOff} />
           <ToggleRow label="debug recording" value={recording} onToggle={setRecording} />
           <ToggleRow label="long board name" value={longName} onToggle={setLongName} />
           <ToggleRow label="narrow layout" value={narrow} onToggle={setNarrow} />
@@ -91,6 +99,15 @@ export function BoardPillShowcase() {
             setStatus('idle')
             setLastAction('Board disconnected')
           }}
+          onPowerOff={
+            powerOffSupported
+              ? () => {
+                  setStatus('idle')
+                  setLastAction('Board powered off')
+                }
+              : undefined
+          }
+          poweringOff={poweringOff}
           onStopRecording={
             recording
               ? () => {

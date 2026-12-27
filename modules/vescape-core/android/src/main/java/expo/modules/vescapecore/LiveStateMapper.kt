@@ -36,6 +36,7 @@ internal data class VescLiveStateSnapshot(
     val remoteTiltDecay: RemoteTiltDecayProgress?,
     val remoteTiltOwner: RemoteInputOwner,
     val linkIntegrity: LinkIntegrity,
+    val powerOffSupported: Boolean = false,
     val settings: AppSettings,
 )
 
@@ -74,6 +75,7 @@ internal fun buildLiveState(snapshot: VescLiveStateSnapshot): Map<String, Any?> 
             "error" to snapshot.boardError,
             "autoConnect" to snapshot.settings.autoConnect,
             "linkIntegrity" to snapshot.linkIntegrity.wireValue,
+            "powerOffSupported" to snapshot.powerOffSupported,
             "remoteTilt" to remoteTiltWire(
                 snapshot.remoteTiltValue,
                 snapshot.remoteTiltPhase,

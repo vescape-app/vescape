@@ -7,6 +7,7 @@ import android.os.Looper
 import android.util.Log
 import app.vescape.core.connection.BoardLinkConfigKind
 import app.vescape.core.location.LocationSnapshot
+import app.vescape.core.power.BoardPowerOffOutcome
 import app.vescape.core.runtime.LinkIntegrity
 import expo.modules.vescapecore.alerts.AlertFeedback
 import expo.modules.vescapecore.alerts.alertSoundMaps
@@ -301,6 +302,17 @@ object BoardSessionHost {
     fun startBoardMove(input: Int): Boolean = onMainSync { activeService?.controller?.startBoardMove(input) ?: false }
 
     fun stopBoardMove(): Boolean = onMainSync { activeService?.controller?.stopBoardMove() ?: false }
+
+    fun powerOffBoard(onComplete: (BoardPowerOffOutcome) -> Unit) {
+        onMain {
+            val controller = activeService?.controller
+            if (controller == null) {
+                onComplete(BoardPowerOffOutcome.NotConnected)
+            } else {
+                controller.powerOffBoard(onComplete)
+            }
+        }
+    }
 
     fun watchMove(direction: Int) {
         onMain { activeService?.controller?.watchMove(direction) }

@@ -1,15 +1,17 @@
-import { useMemo, useRef, useState } from 'react'
-import { StyleSheet, useWindowDimensions, View } from 'react-native'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { AccessibilityInfo, Platform, StyleSheet, useWindowDimensions, View } from 'react-native'
 import {
   ArrowFatLinesUpIcon,
   ArrowsClockwiseIcon,
   DatabaseIcon,
   GearSixIcon,
+  PowerIcon,
   type Icon,
 } from 'phosphor-react-native'
 import { router } from 'expo-router'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
+import { Text } from '@/components/base/Text'
 import { BoardSelectorSheet } from '@/modules/board/components/BoardSelectorSheet'
 import { EdgeDrawer } from '@/components/overlays/EdgeDrawer'
 import { IconButton } from '@/components/base/IconButton'
@@ -17,6 +19,9 @@ import { SocialTrigger } from '@/screens/main/overlays/SocialTrigger'
 import { SettingsSheet } from '@/screens/main/overlays/SettingsSheet'
 import { ConnectedBoardPill } from '@/modules/board/components/ConnectedBoardPill'
 import { BoardIssueDrawers } from '@/modules/board/components/BoardIssueDrawers'
+import type { BoardPowerOffFeedback } from '@/modules/board/lib/boardPowerOffFeedback'
+import { useAccentColor } from '@/components/controls/accent'
+import { useSurfaceColors } from '@/components/controls/surface'
 import { BoardSelectorAccessories } from '@/screens/main/overlays/BoardSelectorAccessories'
 import { AccessoryIcon } from '@/modules/accessories/constants/accessoryIcon'
 import {
@@ -91,6 +96,33 @@ export function TopBar({
   const [selectorOpen, setSelectorOpen] = useState(false)
   const [warningsOpen, setWarningsOpen] = useState(false)
   const [faultsOpen, setFaultsOpen] = useState(false)
+  const [powerOffFeedback, setPowerOffFeedback] = useState<BoardPowerOffFeedback | null>(null)
+  const powerOffTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  const handlePowerOffFeedback = useCallback((feedback: BoardPowerOffFeedback) => {
+    setPowerOffFeedback(feedback)
+    if (Platform.OS === 'ios') {
+      AccessibilityInfo.announceForAccessibility(feedback.message)
+    }
+    if (powerOffTimerRef.current) clearTimeout(powerOffTimerRef.current)
+    powerOffTimerRef.current = setTimeout(() => {
+      powerOffTimerRef.current = null
+      setPowerOffFeedback(null)
+    }, 3000)
+  }, [])
+
+  useEffect(
+    () => () => {
+      if (powerOffTimerRef.current) clearTimeout(powerOffTimerRef.current)
+    },
+    [],
+  )
+  const controlSurface = useSurfaceColors('control')
+  const powerOffIconColor = useAccentColor(
+    powerOffFeedback?.variant === 'error' ? theme.status.error.color : theme.status.success.color,
+    'icon',
+    'control',
+  )
   const pendingExit = useRef<{
     kind: 'warnings' | 'faults' | 'edit' | 'config' | 'accessory'
     boardId?: string
@@ -179,6 +211,7 @@ export function TopBar({
                   onOpenSelector={() => setSelectorOpen(true)}
                   onDisconnect={onDisconnect}
                   onConnect={onConnect}
+                  onPowerOffFeedback={handlePowerOffFeedback}
                 />
               }
               maxWidth={Math.min(boardPillMaxWidth, 240)}
@@ -208,6 +241,7 @@ export function TopBar({
             onOpenSelector={() => setSelectorOpen(true)}
             onDisconnect={onDisconnect}
             onConnect={onConnect}
+            onPowerOffFeedback={handlePowerOffFeedback}
           />
         )}
         <View ref={settingsRef} collapsable={false} style={styles.iconRight}>
@@ -230,6 +264,20 @@ export function TopBar({
           />
         </View>
       </View>
+      {powerOffFeedback ? (
+        <View pointerEvents="none" style={styles.feedbackWrap}>
+          <View
+            style={styles.feedbackPill}
+            testID="board-power-off-feedback"
+            accessibilityLiveRegion="polite"
+          >
+            <PowerIcon size={13} color={powerOffIconColor} weight="bold" />
+            <Text style={[styles.feedbackText, { color: controlSurface.text }]}>
+              {powerOffFeedback.message}
+            </Text>
+          </View>
+        </View>
+      ) : null}
       <EdgeDrawer
         visible={settingsOpen}
         triggerRef={settingsRef}
@@ -337,5 +385,24 @@ const styles = StyleSheet.create({
     position: 'absolute',
     top: 0,
     right: 10,
+  },
+  feedbackWrap: {
+    alignItems: 'center',
+    marginTop: 8,
+  },
+  feedbackPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: theme.control.border,
+    backgroundColor: theme.control.background,
+  },
+  feedbackText: {
+    fontSize: 12,
+    fontWeight: '700',
   },
 })

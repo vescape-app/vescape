@@ -219,6 +219,11 @@ class VescapeCoreModule : VescapeModuleBase() {
       BoardSessionHost.stopBoardSession(appCtx) { stopped.complete(Unit) }
       stopped.await()
     }
+    AsyncFunction("powerOffBoard") Coroutine { ->
+      val outcome = CompletableDeferred<String>()
+      BoardSessionHost.powerOffBoard { result -> outcome.complete(result.wireValue) }
+      outcome.await()
+    }
     AsyncFunction("probeBoardLink") Coroutine { bleId: String, probeId: String ->
       probeBoardLink(bleId, probeId)
     }

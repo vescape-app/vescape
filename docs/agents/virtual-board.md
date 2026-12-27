@@ -37,7 +37,9 @@ The Hub adds a numeric suffix if the name's slug is already taken.
 - **Power.** Off drops a live link (status 8), withdraws the advertisement, stops the firmware
   worker and refuses connects (status 133) until it is back on. On counts only once the firmware
   answers. A failed start leaves an existing board off or prevents a new powered board from being
-  added. Power changes on one board run in order. The ride model keeps running while off.
+  added. Power changes on one board run in order. The ride model keeps running while off. Receiving
+  `COMM_SHUTDOWN` (`force = 0`, `restart = 0`) powers off a stationary board and is ignored while
+  moving.
 
 Use a fixture name from `shared/fixtures` or the `recordings` list returned by `GET /api/firmware`.
 
