@@ -337,7 +337,7 @@ class RideTogetherObserverTest {
         h.flush()
         h.observer.start("wss://example.com/ws/ride-together")
         h.ready()
-        for (expectedDelay in longArrayOf(500, 1_000, 2_000, 4_000, 8_000, 15_000, 30_000, 30_000)) {
+        for (expectedDelay in longArrayOf(500, 1_000, 2_000, 3_000, 3_000)) {
             val count = h.links.size
             h.drop()
             h.clock.advance(expectedDelay - 1)
@@ -405,8 +405,11 @@ class RideTogetherObserverTest {
     }
 
     @Test
-    fun `server replaced revoked and 429 closes jump past fast retries and apply jitter`() {
+    fun `server replaced revoked and 429 closes escalate on penalized schedule even while sharing`() {
         val h = RelayHarness()
+        h.observer.loadPublicRide(PublicRideSwitch(true, null), "acc")
+        h.observer.setBoardConnected(true)
+        h.flush()
         h.observer.start("wss://example.com/ws/ride-together")
         h.ready()
         h.clock.advance(20_000)
@@ -436,6 +439,14 @@ class RideTogetherObserverTest {
         assertEquals(afterRateLimit, h.links.size)
         h.clock.advance(1)
         assertEquals(afterRateLimit + 1, h.links.size)
+
+        val beforeSignIn = h.links.size
+        h.drop(code = 4002, reason = "revoked")
+        h.token = "fresh-token"
+        h.observer.setAccount("acc")
+        h.flush()
+        assertEquals(beforeSignIn + 1, h.links.size)
+        assertEquals("Bearer fresh-token", h.links.last().request.header("Authorization"))
         h.observer.stop()
     }
 

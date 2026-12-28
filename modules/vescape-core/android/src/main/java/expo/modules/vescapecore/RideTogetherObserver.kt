@@ -59,6 +59,7 @@ internal class RideTogetherObserver(
     private var socketCredential: DeviceCredential? = null
     private var serverUrl: String? = null
     private var reconnectAttempt = 0
+    private var penalizedBackoff = false
     private var openedAtMs: Long? = null
     private var stopped = true
     private val signalNotices = RiderSignalNotices()
@@ -139,6 +140,7 @@ internal class RideTogetherObserver(
         stopped = false
         serverUrl = url
         reconnectAttempt = 0
+        penalizedBackoff = false
         onlineUnsub?.invoke()
         onlineUnsub = online.addListener(::onOnlineChanged)
         networkUnsub?.invoke()
@@ -150,6 +152,7 @@ internal class RideTogetherObserver(
     fun stop() {
         stopped = true
         openedAtMs = null
+        penalizedBackoff = false
         handler.removeCallbacks(reconnectRunnable)
         onlineUnsub?.invoke()
         onlineUnsub = null
@@ -201,6 +204,7 @@ internal class RideTogetherObserver(
         if (stopped || online.onlineBlocked || lastConnection == "blocked" || linkOpen) return
         if (webSocket != null && !restartPending) return
         reconnectAttempt = 0
+        penalizedBackoff = false
         connect()
     }
 
@@ -226,6 +230,7 @@ internal class RideTogetherObserver(
         webSocket?.close(NORMAL_CLOSURE, "online blocked")
         webSocket = null
         reconnectAttempt = 0
+        penalizedBackoff = false
         stopHeartbeat()
         publicRide.linkLost()
         publicRide.clearRecentRiders()
@@ -345,11 +350,16 @@ internal class RideTogetherObserver(
             val changed = publicRide.setAccount(accountId)
             val credential = deviceCredential()
             if (stopped || (!changed && credential?.token == socketCredential?.token && credential?.serverUrl == socketCredential?.serverUrl)) return@post
-            val ws = webSocket ?: return@post
-            webSocket = null
-            ws.close(NORMAL_CLOSURE, "account changed")
             reconnectAttempt = 0
-            scheduleReconnect()
+            penalizedBackoff = false
+            val ws = webSocket
+            if (ws != null) {
+                webSocket = null
+                ws.close(NORMAL_CLOSURE, "account changed")
+                scheduleReconnect()
+            } else if (!online.onlineBlocked && lastConnection != "blocked") {
+                connect()
+            }
         }
     }
 
@@ -452,12 +462,18 @@ internal class RideTogetherObserver(
         stopHeartbeat()
         publicRide.linkLost()
         emitConnection("disconnected")
-        if (stable) {
+        if (penalize) {
+            if (!penalizedBackoff) reconnectAttempt = 0
+            penalizedBackoff = true
+        } else if (stable) {
             reconnectAttempt = 0
-        } else if (penalize) {
-            reconnectAttempt = maxOf(reconnectAttempt, PENALIZED_MIN_ATTEMPT)
+            penalizedBackoff = false
         }
-        val delays = if (publicRide.needsLink) SHARING_RECONNECT_DELAYS_MS else IDLE_RECONNECT_DELAYS_MS
+        val delays = when {
+            penalizedBackoff -> PENALIZED_RECONNECT_DELAYS_MS
+            publicRide.needsLink -> SHARING_RECONNECT_DELAYS_MS
+            else -> IDLE_RECONNECT_DELAYS_MS
+        }
         val base = delays[reconnectAttempt.coerceAtMost(delays.lastIndex)]
         val factor = 1.0 - JITTER_FRACTION + 2.0 * JITTER_FRACTION * jitter().coerceIn(0.0, 1.0)
         val delay = (base * factor).roundToLong().coerceAtLeast(1L)
@@ -545,10 +561,10 @@ internal class RideTogetherObserver(
         private const val CONNECT_TIMEOUT_SECONDS = 5L
         private const val HEARTBEAT_INTERVAL_MS = 3_000L
         private const val STABLE_CONNECTION_MS = 15_000L
-        private const val PENALIZED_MIN_ATTEMPT = 2
         private const val JITTER_FRACTION = 0.25
-        private val SHARING_RECONNECT_DELAYS_MS = longArrayOf(500, 1_000, 2_000, 4_000, 8_000, 15_000, 30_000)
+        private val SHARING_RECONNECT_DELAYS_MS = longArrayOf(500, 1_000, 2_000, 3_000)
         private val IDLE_RECONNECT_DELAYS_MS = longArrayOf(1_000, 2_000, 5_000, 10_000, 30_000, 60_000)
+        private val PENALIZED_RECONNECT_DELAYS_MS = longArrayOf(5_000, 10_000, 30_000, 60_000)
 
         /**
          * @parity /modules/vescape-core/ios/ridetogether/RideTogetherObserver.swift `presenceMap`
