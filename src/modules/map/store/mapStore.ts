@@ -21,6 +21,7 @@ interface MapState {
   navigation: Navigation | null
   acceptedNavigationRevision: number | null
   navigationComputing: boolean
+  navigationNearTarget: boolean
   routeProgress: RouteProgress | null
   error: string | null
 }
@@ -29,7 +30,7 @@ interface MapActions {
   loadDirectionPoint(): Promise<void>
   setDirectionPoint(latitude: number, longitude: number): Promise<void>
   clearDirectionPoint(): Promise<void>
-  replaceNavigation(navigation: Navigation | null, computing: boolean): void
+  replaceNavigation(navigation: Navigation | null, computing: boolean, nearTarget?: boolean): void
   replaceRouteProgress(progress: RouteProgress | null): void
   recomputeNavigation(): Promise<void>
   setNavigationProfile(profile: NavigationProfile): Promise<void>
@@ -53,7 +54,12 @@ function acceptedRevisionAfter(state: MapState, navigation: Navigation | null): 
 export const useMapStore = create<MapState & MapActions>((set, get) => {
   async function moveDirectionPoint(next: DirectionPoint | null) {
     const previous = get().directionPoint
-    set({ directionPoint: next, acceptedNavigationRevision: null, error: null })
+    set({
+      directionPoint: next,
+      acceptedNavigationRevision: null,
+      navigationNearTarget: false,
+      error: null,
+    })
     try {
       await persistDirectionPoint(next?.latitude ?? null, next?.longitude ?? null)
     } catch {
@@ -66,6 +72,7 @@ export const useMapStore = create<MapState & MapActions>((set, get) => {
     navigation: null,
     acceptedNavigationRevision: null,
     navigationComputing: false,
+    navigationNearTarget: false,
     routeProgress: null,
     error: null,
 
@@ -89,10 +96,11 @@ export const useMapStore = create<MapState & MapActions>((set, get) => {
       await moveDirectionPoint(null)
     },
 
-    replaceNavigation(navigation, computing) {
+    replaceNavigation(navigation, computing, nearTarget = false) {
       set((state) => ({
         navigation,
         navigationComputing: computing,
+        navigationNearTarget: nearTarget,
         routeProgress:
           state.routeProgress?.navigationRevision === navigation?.revision
             ? state.routeProgress
@@ -125,7 +133,7 @@ export const useMapStore = create<MapState & MapActions>((set, get) => {
 
 export function startNavigationSync(): () => void {
   const sub = addNavigationListener((event) =>
-    useMapStore.getState().replaceNavigation(event.navigation, event.computing),
+    useMapStore.getState().replaceNavigation(event.navigation, event.computing, event.nearTarget),
   )
   const progressSub = addRouteProgressListener((event) =>
     useMapStore.getState().replaceRouteProgress(event.progress),

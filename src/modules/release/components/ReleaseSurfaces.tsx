@@ -1,5 +1,4 @@
 import { useState } from 'react'
-import { Alert } from 'react-native'
 
 import { openAppUpdate, type CommunityMessageAction } from 'vescape-core'
 
@@ -13,6 +12,7 @@ import { selectReleaseSurface, type ReleaseSurface } from '@/modules/release/lib
 import { useAppStatusStore } from '@/modules/release/store/appStatusStore'
 import { useSettingsStore } from '@/modules/settings/store/settingsStore'
 import { openExternalUrl } from '@/components/base/openExternalUrl'
+import { useAsyncAction } from '@/hooks/useAsyncAction'
 
 export function ReleaseSurfaces() {
   const status = useAppStatusStore((state) => state.status)
@@ -22,6 +22,8 @@ export function ReleaseSurfaces() {
     (state) => state.dismissedCommunityMessageIds,
   )
   const setSetting = useSettingsStore((state) => state.set)
+  const dismissal = useAsyncAction()
+  const [dismissingId, setDismissingId] = useState<string | null>(null)
 
   const surface = selectReleaseSurface({
     status,
@@ -32,9 +34,10 @@ export function ReleaseSurfaces() {
 
   const acknowledge = (id: string) => {
     const current = useSettingsStore.getState().dismissedCommunityMessageIds
-    void setSetting('dismissedCommunityMessageIds', acknowledgeCommunityMessage(current, id)).catch(
-      () =>
-        Alert.alert('Could not dismiss message', 'The message will remain until it can be saved.'),
+    setDismissingId(id)
+    void dismissal.run(
+      () => setSetting('dismissedCommunityMessageIds', acknowledgeCommunityMessage(current, id)),
+      'Could not dismiss message. It will remain until it can be saved.',
     )
   }
 
@@ -93,6 +96,7 @@ export function ReleaseSurfaces() {
     return (
       <CommunityMessageModal
         message={exiting ? null : communityMessage}
+        error={communityMessage?.id === dismissingId ? dismissal.error : null}
         onDismiss={onCommunityDismiss}
         onAction={onCommunityAction}
         onExited={finishExit}

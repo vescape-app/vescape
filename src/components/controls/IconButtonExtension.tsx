@@ -10,9 +10,9 @@ import Animated, {
 } from 'react-native-reanimated'
 
 import { Text } from '@/components/base/Text'
+import { useSurfaceColors } from '@/components/controls/surface'
 import { GlassSurface } from '@/components/overlays/GlassSurface'
 import { interaction, theme, type ThemeColor } from '@/constants/theme'
-import { useResolvedNeutralColors } from '@/hooks/useTheme'
 
 interface IconButtonExtensionProps {
   extension: ReactNode
@@ -86,17 +86,17 @@ interface IconButtonExtensionStatProps {
 }
 
 export function IconButtonExtensionStat({ value, unit, color }: IconButtonExtensionStatProps) {
-  const neutral = useResolvedNeutralColors()
+  const surface = useSurfaceColors()
   return (
     <View style={styles.stat}>
       <Text
         numberOfLines={1}
         adjustsFontSizeToFit
-        style={[styles.value, { color: color ?? neutral.textPrimary }]}
+        style={[styles.value, { color: color ?? surface.text }]}
       >
         {value}
       </Text>
-      {unit ? <Text style={[styles.unit, { color: neutral.textSecondary }]}>{unit}</Text> : null}
+      {unit ? <Text style={[styles.unit, { color: surface.textMuted }]}>{unit}</Text> : null}
     </View>
   )
 }

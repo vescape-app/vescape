@@ -36,7 +36,8 @@ export function SettingsRow({
   const showChevron = onPress && !right
   const neutral = useResolvedNeutralColors()
   const inheritedAccent = useInheritedAccent()
-  const resolvedIconColor = iconColor ?? inheritedAccent ?? neutral.textSecondary
+  const resolvedIconColor =
+    iconColor ?? (inheritedAccent ? theme.palette[inheritedAccent].color : neutral.textSecondary)
   const { targetRef, onLayout, highlighted } = useFocusTarget(focusId)
   const highlightBg = highlighted ? { backgroundColor: neutral.surface } : null
 

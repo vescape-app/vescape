@@ -45,5 +45,11 @@ internal object WatchRouteMirror {
                 active.pushRoute(points.map { (latitude, longitude) -> GeoPoint(latitude, longitude) })
             }
         }
+        controller.onTargetChange = { target, nearTarget ->
+            active.pushDirectionPoint(target?.let { (latitude, longitude) -> WatchDirectionPoint(latitude, longitude, nearTarget) })
+        }
+        active.pushDirectionPoint(
+            controller.currentTarget?.let { (latitude, longitude) -> WatchDirectionPoint(latitude, longitude, controller.nearTarget) },
+        )
     }
 }

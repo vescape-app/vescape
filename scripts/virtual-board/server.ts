@@ -12,6 +12,7 @@ import { SCENARIOS, applyControl } from './control.ts'
 import { firmwareCatalog, type FirmwareLauncher, type EmulatedPair } from './emulated.ts'
 import { SpecError, VirtualHub, type BoardSpec } from './hub.ts'
 import { fixtureRecordings, type BoardProfile } from './profile.ts'
+import { WORLD_COMMANDS } from './world.ts'
 
 const TICK_MS = 20
 const UI_PUBLISH_MS = 50
@@ -36,6 +37,7 @@ type Socket =
   | { role: 'ui'; board: VirtualBoard }
   | { role: 'battery'; battery: VirtualBattery; port?: BatteryPort }
   | { role: 'hub' }
+  | { role: 'world' }
 
 export interface VirtualHubServer {
   server: Server<Socket>
@@ -137,6 +139,7 @@ export async function startServer(options: ServerOptions): Promise<VirtualHubSer
       input: ride.input,
       settings: ride.settings,
       overrides: ride.overrides,
+      world: hub.world.snapshot(),
       scenarios: SCENARIOS,
       links: links(),
     }
@@ -272,7 +275,7 @@ export async function startServer(options: ServerOptions): Promise<VirtualHubSer
           if (typeof line !== 'string') return badRequest('send {"line": "<commands>"}')
           const results = runBoardLine(line, BOARD_COMMANDS, {
             state: () => state(board),
-            send: (control) => applyControl(control, board),
+            send: (control) => applyControl(control, board, (world) => hub.applyWorld(world)),
           })
           return Response.json({ results, state: state(board) })
         }),
@@ -339,6 +342,19 @@ export async function startServer(options: ServerOptions): Promise<VirtualHubSer
           return Response.json({ results, state: battery.state() })
         }),
       },
+      '/api/world': localOnly(() => Response.json(hub.world.snapshot())),
+      '/api/world/command': {
+        POST: localOnly(async (req) => {
+          const line = (await jsonBody(req))?.line
+          if (typeof line !== 'string') return badRequest('send {"line": "<commands>"}')
+          const results = runLine(line, WORLD_COMMANDS, {
+            world: hub.world,
+            apply: (control) => hub.applyWorld(control),
+            resolveBoard: (id) => hub.get(id)?.id,
+          })
+          return Response.json({ results, world: hub.world.snapshot() })
+        }),
+      },
       '/api/android-phones': localOnly(async () => Response.json(await listAndroidPhones())),
       '/api/launch/:target': {
         POST: localOnly(async (req) => {
@@ -361,6 +377,10 @@ export async function startServer(options: ServerOptions): Promise<VirtualHubSer
       const url = new URL(req.url)
       if (url.pathname === '/hub') {
         if (bun.upgrade(req, { data: { role: 'hub' } satisfies Socket })) return undefined
+        return badRequest('expected a WebSocket upgrade')
+      }
+      if (url.pathname === '/world') {
+        if (bun.upgrade(req, { data: { role: 'world' } satisfies Socket })) return undefined
         return badRequest('expected a WebSocket upgrade')
       }
       if (url.pathname === '/battery') {
@@ -390,6 +410,11 @@ export async function startServer(options: ServerOptions): Promise<VirtualHubSer
         if (data.role === 'hub') {
           ws.subscribe('hub')
           for (const message of hub.snapshot()) ws.send(JSON.stringify(message))
+          return
+        }
+        if (data.role === 'world') {
+          ws.subscribe('world')
+          for (const message of hub.worldSnapshot()) ws.send(JSON.stringify(message))
           return
         }
         if (data.role === 'battery') {
@@ -430,12 +455,12 @@ export async function startServer(options: ServerOptions): Promise<VirtualHubSer
           else data.battery.handleBinary(data.port, new Uint8Array(message))
           return
         }
-        if (data.role === 'hub' || !live(data.board)) return
+        if (data.role === 'hub' || data.role === 'world' || !live(data.board)) return
         const { board } = data
         if (data.role === 'ui') {
           if (typeof message !== 'string') return
           try {
-            applyControl(JSON.parse(message) as Control, board)
+            applyControl(JSON.parse(message) as Control, board, (world) => hub.applyWorld(world))
           } catch (error) {
             log(`${board.id}: ${errorMessage(error)}`)
           }
@@ -460,6 +485,9 @@ export async function startServer(options: ServerOptions): Promise<VirtualHubSer
   })
 
   const unsubscribe = hub.subscribe((message) => server.publish('hub', JSON.stringify(message)))
+  const unsubscribeWorld = hub.subscribeWorld((message) =>
+    server.publish('world', JSON.stringify(message)),
+  )
   let lastTickMs = performance.now()
   const ticker = setInterval(() => {
     const nowMs = performance.now()
@@ -483,6 +511,7 @@ export async function startServer(options: ServerOptions): Promise<VirtualHubSer
         clearInterval(ticker)
         clearInterval(publisher)
         unsubscribe()
+        unsubscribeWorld()
         await server.stop(true)
         await hub.close()
       })()

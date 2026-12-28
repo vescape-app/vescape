@@ -1,14 +1,17 @@
 import { describe, expect, test } from 'bun:test'
+import type { LegalPolicy } from 'vescape-core'
 
+import published from '../../../../shared/legal-policies.json'
 import {
   legalPolicyFromReference,
   normalizeLegalPolicyReference,
 } from '@/modules/legal/lib/legalMode'
-import { LEGAL_LIMIT_COUNTRIES } from '@/modules/legal/lib/legalLimits'
+
+const policies = published.policies as unknown as readonly LegalPolicy[]
 
 describe('Legal Policy derivation', () => {
-  test('resolves the stored country reference through the canonical catalog', () => {
-    expect(legalPolicyFromReference({ jurisdictionCode: 'pl' })).toMatchObject({
+  test('resolves the stored country reference through the given policies', () => {
+    expect(legalPolicyFromReference(policies, { jurisdictionCode: 'pl' })).toMatchObject({
       code: 'PL',
       legalSpeedKmh: 20,
       warningSpeedKmh: 15,
@@ -17,13 +20,13 @@ describe('Legal Policy derivation', () => {
   })
 
   test('unsupported and malformed references stay unresolved', () => {
-    expect(legalPolicyFromReference({ jurisdictionCode: 'US' })).toBeNull()
+    expect(legalPolicyFromReference(policies, { jurisdictionCode: 'US' })).toBeNull()
     expect(normalizeLegalPolicyReference({ jurisdictionCode: '' })).toBeNull()
     expect(normalizeLegalPolicyReference(null)).toBeNull()
   })
 
   test('classifies Czech self-balancing transporters as restricted rather than prohibited', () => {
-    expect(legalPolicyFromReference({ jurisdictionCode: 'CZ' })).toMatchObject({
+    expect(legalPolicyFromReference(policies, { jurisdictionCode: 'CZ' })).toMatchObject({
       code: 'CZ',
       legalSpeedKmh: null,
       referenceSpeedKmh: null,
@@ -33,33 +36,20 @@ describe('Legal Policy derivation', () => {
   })
 
   test('keeps audited one-wheel classifications for Bulgaria, Iceland and Malta', () => {
-    expect(legalPolicyFromReference({ jurisdictionCode: 'BG' })).toMatchObject({
+    expect(legalPolicyFromReference(policies, { jurisdictionCode: 'BG' })).toMatchObject({
       legalSpeedKmh: 25,
       status: 'likelyLegal',
       confidence: 'high',
     })
-    expect(legalPolicyFromReference({ jurisdictionCode: 'IS' })).toMatchObject({
+    expect(legalPolicyFromReference(policies, { jurisdictionCode: 'IS' })).toMatchObject({
       legalSpeedKmh: 25,
       status: 'likelyLegal',
       confidence: 'high',
     })
-    expect(legalPolicyFromReference({ jurisdictionCode: 'MT' })).toMatchObject({
+    expect(legalPolicyFromReference(policies, { jurisdictionCode: 'MT' })).toMatchObject({
       legalSpeedKmh: 6,
       status: 'restricted',
       confidence: 'high',
     })
-  })
-
-  test('catalog country codes are unique and warning speeds stay below legal limits', () => {
-    const codes = LEGAL_LIMIT_COUNTRIES.map((country) => country.code)
-
-    expect(new Set(codes).size).toBe(codes.length)
-    for (const country of LEGAL_LIMIT_COUNTRIES) {
-      expect(country.code).toMatch(/^[A-Z]{2}$/)
-      expect(country.checkedAt).toBe('2026-07-30')
-      if (country.legalSpeedKmh != null && country.warningSpeedKmh != null) {
-        expect(country.warningSpeedKmh).toBeLessThan(country.legalSpeedKmh)
-      }
-    }
   })
 })

@@ -177,7 +177,7 @@ export default function SettingsPage() {
             value={accentName}
             onChange={setAccentName}
           />
-          <AccentProvider accent={theme.palette[accentName].color}>
+          <AccentProvider accent={accentName}>
             <SettingsCard>
               <SettingsRow
                 icon={GaugeIcon}

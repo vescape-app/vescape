@@ -284,8 +284,10 @@ internal class AlertAudioLatencyTracker {
  * @parity /modules/vescape-core/ios/alerts/AlertAudioLatencyTracker.swift `detectAudioRoute`
  */
 internal fun detectAudioRoute(context: Context): String {
+    // intentional-suppression: audio route lookup is best-effort telemetry
     val manager = runCatching { context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager }.getOrNull()
         ?: return "other"
+    // intentional-suppression: audio route lookup is best-effort telemetry
     val outputs = runCatching { manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS) }.getOrNull().orEmpty()
     if (outputs.any { it.type == AudioDeviceInfo.TYPE_BLE_HEADSET || it.type == AudioDeviceInfo.TYPE_BLE_SPEAKER }) return "bt_le"
     if (outputs.any { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP }) return "bt_a2dp"
@@ -300,6 +302,7 @@ internal fun detectAudioRoute(context: Context): String {
  */
 internal fun reportAlertAudioLatencySummaryToSentry(summary: SessionLatencySummary) {
     val props = summary.toDiagnosticMap()
+    // intentional-suppression: Sentry telemetry reporting must never fail alert playback
     runCatching {
         Sentry.addBreadcrumb(Breadcrumb().apply {
             category = "alert.audio"
@@ -323,6 +326,7 @@ internal fun reportAlertAudioLatencySummaryToSentry(summary: SessionLatencySumma
  */
 internal fun reportCriticalAlertAudioOutlierToSentry(outlier: AudioLatencyOutlier) {
     if (!outlier.reportCriticalToSentry) return
+    // intentional-suppression: Sentry telemetry reporting must never fail alert playback
     runCatching {
         Sentry.captureMessage("Critical alert audio delayed", SentryLevel.WARNING) { scope ->
             scope.setTag("platform", "android")

@@ -8,7 +8,7 @@ import {
   TextTIcon,
 } from 'phosphor-react-native'
 
-import { Text } from '@/components/base/Text'
+import { InlineError } from '@/components/base/InlineError'
 import { SettingsCard } from '@/components/settings/SettingsCard'
 import { SettingsRow } from '@/components/settings/SettingsRow'
 import { SettingsSectionTitle } from '@/components/settings/SettingsSectionTitle'
@@ -59,11 +59,7 @@ export function ConfirmStep({ wizard }: { wizard: UseAddBoardWizard }) {
     <WizardStepLayout
       footer={
         <View style={styles.footer}>
-          {wizard.saveError ? (
-            <Text style={{ color: theme.status.error.color }} testID="add-board-save-error">
-              {wizard.saveError}
-            </Text>
-          ) : null}
+          <InlineError message={wizard.saveError} testID="add-board-save-error" />
           <WizardNextButton
             variant="tune"
             disabled={!wizard.canSave || previewErrors.length > 0}
@@ -111,9 +107,7 @@ export function ConfirmStep({ wizard }: { wizard: UseAddBoardWizard }) {
 
       <SettingsSectionTitle>Alerts</SettingsSectionTitle>
       {previewErrors.map((error) => (
-        <Text key={error} style={{ color: theme.status.error.color }}>
-          {error}
-        </Text>
+        <InlineError key={error} message={error} />
       ))}
       <SettingsCard>
         {alertSummaries.length === 0 ? (

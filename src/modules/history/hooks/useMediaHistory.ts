@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo } from 'react'
 import * as ImagePicker from 'expo-image-picker'
 import {
   getFavoriteMedia,
@@ -18,6 +18,9 @@ import type {
   HistoryMarker,
   HistorySession,
 } from '@/modules/history/store/historyStore'
+import { useAsyncAction } from '@/hooks/useAsyncAction'
+import { useAsyncRead } from '@/hooks/useAsyncRead'
+import { errorMessage } from '@/helpers/error'
 
 const NO_ASSETS: MediaHistoryAsset[] = []
 const NO_UNMATCHED: MediaAssetInput[] = []
@@ -65,53 +68,33 @@ export function useFavoriteMedia({
   gpsSamples: HistoryGpsSample[]
   markers: HistoryMarker[]
 }) {
-  const [stored, setStored] = useState<MediaAssetInput[]>([])
-  const [loading, setLoading] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const readKey = selectedSession ? favoriteId : null
+  const read = useAsyncRead(
+    async () => (readKey ? (await getFavoriteMedia(readKey)).map(toMediaAsset) : NO_UNMATCHED),
+    NO_UNMATCHED,
+    readKey ?? '',
+  )
+  const { run, pending, error, clearError } = useAsyncAction()
+  const stored = read.value
 
-  useEffect(() => {
-    let cancelled = false
-    queueMicrotask(() => {
-      if (cancelled) return
-      setError(null)
-      if (!selectedSession || !favoriteId) {
-        setStored([])
-        return
-      }
-      void getFavoriteMedia(favoriteId)
-        .then((media) => {
-          if (!cancelled) setStored(media.map(toMediaAsset))
-        })
-        .catch((cause: unknown) => {
-          if (cancelled) return
-          setStored([])
-          setError(cause instanceof Error ? cause.message : 'Could not read Favorite Media')
-        })
-    })
-    return () => {
-      cancelled = true
-    }
-  }, [favoriteId, selectedSession])
+  useEffect(() => clearError(), [readKey, clearError])
 
-  const add = useCallback(async () => {
-    if (!selectedSession || !favoriteId) return
-    setLoading(true)
-    setError(null)
-    try {
-      const picked = await pickFavoriteMedia(favoriteId)
-      if (picked.length === 0) return
-      const imports = await Promise.allSettled(picked.map((media) => importFavoriteMedia(media)))
-      setStored((await getFavoriteMedia(favoriteId)).map(toMediaAsset))
-      const failedCount = imports.filter((result) => result.status === 'rejected').length
-      if (failedCount > 0) {
-        setError(`Could not save ${failedCount} of ${picked.length} Favorite Media items`)
-      }
-    } catch (cause: unknown) {
-      setError(cause instanceof Error ? cause.message : 'Could not save Favorite Media')
-    } finally {
-      setLoading(false)
-    }
-  }, [favoriteId, selectedSession])
+  const add = async () => {
+    if (!readKey) return
+    await run(
+      async () => {
+        const picked = await pickFavoriteMedia(readKey)
+        if (picked.length === 0) return
+        const imports = await Promise.allSettled(picked.map((media) => importFavoriteMedia(media)))
+        read.reload()
+        const failedCount = imports.filter((result) => result.status === 'rejected').length
+        if (failedCount > 0) {
+          throw new Error(`Could not save ${failedCount} of ${picked.length} Favorite Media items`)
+        }
+      },
+      (cause) => errorMessage(cause, 'Could not save Favorite Media'),
+    )
+  }
 
   const { assets, unmatched } = useMemo(() => {
     if (!selectedSession || stored.length === 0) {
@@ -134,8 +117,8 @@ export function useFavoriteMedia({
   return {
     assets,
     unmatched,
-    loading,
-    error,
+    loading: pending,
+    error: error ?? (read.error ? errorMessage(read.error, 'Could not read Favorite Media') : null),
     add,
   }
 }

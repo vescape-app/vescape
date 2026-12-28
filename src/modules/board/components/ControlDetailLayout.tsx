@@ -14,10 +14,8 @@ import { useBoardMetricAlerts } from '@/modules/alerts/hooks/useMetricAlerts'
 import { theme } from '@/constants/theme'
 import { MetricDetailAlertContext } from '@/modules/board/components/metricDetailAlertContext'
 import { useSettingsStore } from '@/modules/settings/store/settingsStore'
-import {
-  getHistoryMetricHotRange,
-  getHistoryMetricKeyForControlId,
-} from '@/modules/history/lib/metricColorScale'
+import { getHistoryMetricHotRange } from '@/modules/history/lib/metricColorScale'
+import { telemetryByControlId } from '@/modules/board/constants/telemetry'
 
 interface Props {
   title: string
@@ -92,7 +90,7 @@ function ControlDetailAlerts({
     )
   }
 
-  const hotMetric = getHistoryMetricKeyForControlId(controlId)
+  const hotMetric = telemetryByControlId[controlId]?.historyKey
   const hotRange = hotMetric
     ? getHistoryMetricHotRange(hotMetric, hotRanges, gradientsEnabled)
     : null

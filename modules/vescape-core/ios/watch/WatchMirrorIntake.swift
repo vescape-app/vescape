@@ -5,6 +5,7 @@ struct WatchMirrorIntake {
   private(set) var mirror = MirrorStateReducer.reduce(frame: nil, lastFrameAtMs: nil, nowMs: 0)
   private(set) var route: WatchRoute?
   private(set) var routeStatus: WatchRouteStatus?
+  private(set) var directionPoint: WatchDirectionPoint?
   private(set) var settings: WatchSettings = .wristDefaults
   private(set) var weather: WatchWeather?
   private(set) var board = WatchBoardLights()
@@ -44,6 +45,9 @@ struct WatchMirrorIntake {
   }
 
   mutating func acceptRoute(_ bytes: Data?) { route = bytes.flatMap(WatchRouteCodec.decode) }
+  mutating func acceptDirectionPoint(_ payload: [String: Any]?) {
+    directionPoint = WatchDirectionPoint.decode(payload: payload)
+  }
   mutating func acceptSettings(_ payload: [String: Any]?) { settings = WatchSettings.decode(payload ?? [:]) }
   mutating func acceptWeather(_ payload: [String: Any]?) { weather = WatchWeather.decode(payload) }
   mutating func acceptBoard(_ payload: [String: Any]?) {
@@ -63,6 +67,7 @@ struct WatchMirrorIntake {
   @discardableResult
   mutating func restoreColdState(_ context: [String: Any]) -> Bool {
     route = WatchRoute.decode(context: context)
+    directionPoint = WatchDirectionPoint.decode(context: context)
     acceptSettings(context[watchSettingsChannel] as? [String: Any])
     acceptWeather(context[watchWeatherChannel] as? [String: Any])
     acceptBoard(context[watchBoardChannel] as? [String: Any])

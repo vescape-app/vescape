@@ -8,7 +8,7 @@ import { FootpadIndicator } from '@/modules/board/components/FootpadIndicator'
 import { liveTelemetryRuntime } from '@/modules/board/lib/liveTelemetryRuntime'
 import { ControlDetailLayout } from '@/modules/board/components/ControlDetailLayout'
 import { LiveChartStack } from '@/modules/board/components/LiveChartStack'
-import { toChartSeries, toLiveChart } from '@/modules/board/components/metricDetailData'
+import { toChartSeries } from '@/modules/board/components/metricDetailData'
 import { telemetry } from '@/modules/board/constants/telemetry'
 import { useLiveMetric, liveSelectors } from '@/modules/board/hooks/useLiveMetric'
 import { useFootpadThreshold, usePosiSensor } from '@/modules/board/store/boardConfigValuesStore'
@@ -35,7 +35,7 @@ export default function FootpadScreen() {
     const firstLines = thresholdLines(adc1Threshold)
     const secondLines = thresholdLines(adc2Threshold)
     return [
-      toLiveChart({
+      {
         key: 'footpadAdc1',
         metric: adc1,
         data: first,
@@ -43,8 +43,8 @@ export default function FootpadScreen() {
           baseline: adc1.chartRange,
         }),
         thresholds: firstLines,
-      }),
-      toLiveChart({
+      },
+      {
         key: 'footpadAdc2',
         metric: adc2,
         data: second,
@@ -52,7 +52,7 @@ export default function FootpadScreen() {
           baseline: adc2.chartRange,
         }),
         thresholds: secondLines,
-      }),
+      },
     ]
   }, [adc1Data, adc2Data, adc1Threshold, adc2Threshold, windowMs])
 

@@ -1,8 +1,8 @@
 import { expect, test } from 'bun:test'
 
+import { presentQuantity, type UnitPreferences } from '@/helpers/units'
 import {
   ALL_CHART_METRICS,
-  historyChartPresentation,
   EXTRA_CHART_METRICS,
   PANEL_CHART_METRICS,
   OPTIONAL_CHART_METRICS,
@@ -59,21 +59,29 @@ test('the ride panel offers speed and a short list, the full-screen page offers 
   )
 })
 
-test('chart axes and scrubs share selected speed and fixed length units', () => {
-  const speed = historyChartPresentation('speed', 'mi')
+test('chart axes and scrubs share selected speed, length and temperature units', () => {
+  const present = (key: ChartToggleMetric, preferences: UnitPreferences) => {
+    const { unit, displayScale, displayOffset } = presentQuantity(
+      ALL_CHART_METRICS.find((metric) => metric.key === key)!,
+      preferences,
+    )
+    return { unit, displayScale, displayOffset }
+  }
+  const metric = { distanceUnit: 'km', temperatureUnit: 'celsius' } as const
+  const imperial = { distanceUnit: 'mi', temperatureUnit: 'fahrenheit' } as const
+
+  const speed = present('speed', imperial)
   expect(speed.unit).toBe('mph')
   expect(40 * speed.displayScale).toBeCloseTo(24.8548476895)
+  expect(present('speed', metric)).toEqual({ unit: 'km/h', displayScale: 1, displayOffset: 0 })
   for (const key of ['altitude', 'gpsAccuracy'] as const) {
-    const length = historyChartPresentation(key, 'mi')
+    const length = present(key, imperial)
     expect(length.unit).toBe('ft')
     expect(1000 * length.displayScale).toBeCloseTo(3280.839895)
-    expect(historyChartPresentation(key, 'km')).toEqual({ unit: 'm', displayScale: 1 })
+    expect(present(key, metric)).toEqual({ unit: 'm', displayScale: 1, displayOffset: 0 })
   }
-  expect(historyChartPresentation('speed', 'km')).toEqual({ unit: 'km/h', displayScale: 1 })
-  expect(historyChartPresentation('tempMotor', 'mi')).toEqual(
-    historyChartPresentation('tempMotor', 'km'),
-  )
-  const tempF = historyChartPresentation('tempMotor', 'km', 'fahrenheit')
-  expect(tempF).toEqual({ unit: '°F', displayScale: 1.8, displayOffset: 32 })
-  expect(80 * tempF.displayScale + (tempF.displayOffset ?? 0)).toBeCloseTo(176)
+  for (const key of ['tempMotor', 'tempController'] as const) {
+    expect(present(key, imperial)).toEqual({ unit: '°F', displayScale: 1.8, displayOffset: 32 })
+    expect(present(key, metric)).toEqual({ unit: '°C', displayScale: 1, displayOffset: 0 })
+  }
 })

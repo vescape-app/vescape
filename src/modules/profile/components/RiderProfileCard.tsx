@@ -1,15 +1,17 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { StyleSheet, View } from 'react-native'
 import { ChartBarIcon, UserCircleIcon, UserMinusIcon } from 'phosphor-react-native'
 import { getRider, type RiderDetail, type RiderProfile } from 'vescape-core'
 
 import { Button } from '@/components/base/Button'
+import { InlineError } from '@/components/base/InlineError'
 import { SectionHeader } from '@/components/base/SectionHeader'
 import { Text } from '@/components/base/Text'
 import { ConfirmModal } from '@/components/modals/ConfirmModal'
 import { useResolvedSecondaryWidgetSurface } from '@/components/widgets/widgetSurface'
 import { theme } from '@/constants/theme'
 import { DASH } from '@/helpers/format'
+import { useAsyncRead } from '@/hooks/useAsyncRead'
 import { useMinuteNow } from '@/hooks/useMinuteNow'
 import { useResolvedNeutralColors } from '@/hooks/useTheme'
 import { AccountPill } from '@/modules/profile/components/AccountPill'
@@ -35,31 +37,16 @@ export function RiderProfileCard({
 }) {
   const neutral = useResolvedNeutralColors()
   const signedIn = useDeviceAccountReady()
-  const [loaded, setLoaded] = useState<{
-    accountId: string
-    detail: RiderDetail | null
-    failed: boolean
-  } | null>(null)
-  useEffect(() => {
-    if (!signedIn) return
-    let live = true
-    getRider(accountId).then(
-      (detail) => {
-        if (live) setLoaded({ accountId, detail, failed: false })
-      },
-      () => {
-        if (live) setLoaded({ accountId, detail: null, failed: true })
-      },
-    )
-    return () => {
-      live = false
-    }
-  }, [accountId, signedIn])
+  const read = useAsyncRead<RiderDetail | null>(
+    async () => (signedIn ? getRider(accountId) : null),
+    null,
+    `${signedIn}:${accountId}`,
+  )
+  const loading = signedIn && read.loading
+  const failed = read.error != null
 
-  const result = signedIn && loaded?.accountId === accountId ? loaded : null
-
-  const rider = result?.detail ?? seen
-  const stats = result?.detail?.stats
+  const rider = read.value ?? seen
+  const stats = read.value?.stats
   const friend = useFriendsStore((s) => s.lists.friends.find((row) => row.accountId === accountId))
   const error = useFriendsStore((s) => s.error)
   const nowMs = useMinuteNow(friend !== undefined && !friend.ridingNow)
@@ -80,11 +67,11 @@ export function RiderProfileCard({
             {rider?.nick ??
               (!signedIn
                 ? 'Rider'
-                : result?.failed
+                : failed
                   ? 'Rider profile unavailable'
-                  : result
-                    ? 'Rider not found'
-                    : 'Loading rider…')}
+                  : loading
+                    ? 'Loading rider…'
+                    : 'Rider not found')}
           </Text>
           {caption ? <Text style={styles.caption}>{caption}</Text> : null}
         </View>
@@ -100,14 +87,9 @@ export function RiderProfileCard({
           <FriendAction accountId={accountId} nick={rider.nick} />
         ) : null}
       </View>
-      {error ? <Text style={styles.error}>{error}</Text> : null}
+      <InlineError message={error} />
       {children}
-      <PublicRiderStats
-        signedIn={signedIn}
-        stats={stats}
-        loading={signedIn && !result}
-        failed={result?.failed}
-      />
+      <PublicRiderStats signedIn={signedIn} stats={stats} loading={loading} failed={failed} />
       {afterStats}
       {friend ? (
         <ConfirmModal
@@ -144,7 +126,7 @@ function PublicRiderStats({
       {signedIn ? (
         <>
           {failed ? (
-            <Text style={styles.error}>Couldn’t load ride stats.</Text>
+            <InlineError message="Couldn’t load ride stats." />
           ) : !loading && !stats?.total && !stats?.months.length ? (
             <Text style={styles.caption}>No public ride stats available.</Text>
           ) : null}
@@ -195,7 +177,6 @@ const styles = StyleSheet.create({
   flex: { flex: 1, minWidth: 0 },
   nick: { color: theme.neutral.textPrimary, fontSize: 20, fontWeight: '700' },
   caption: { color: theme.neutral.textSecondary, fontSize: 11, lineHeight: 17, flexShrink: 1 },
-  error: { color: theme.status.error.text, fontSize: 12 },
   signedOutBox: { padding: 16 },
   covered: { opacity: 0.25 },
   overlay: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center' },

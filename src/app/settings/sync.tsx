@@ -20,17 +20,19 @@ import {
   setSyncWifiOnly,
   triggerSync,
   type SyncDeleteScope,
+  type SyncStatusSnapshot,
 } from 'vescape-core'
 
 import { IconButton } from '@/components/base/IconButton'
+import { InlineError } from '@/components/base/InlineError'
 import { PageScrollView } from '@/components/base/PageScrollView'
-import { Text } from '@/components/base/Text'
 import { Switch } from '@/components/controls/Switch'
 import { EdgeDrawer } from '@/components/overlays/EdgeDrawer'
 import { SettingsCard } from '@/components/settings/SettingsCard'
 import { SettingsRow } from '@/components/settings/SettingsRow'
 import { SettingsSectionTitle } from '@/components/settings/SettingsSectionTitle'
 import { theme } from '@/constants/theme'
+import { useAsyncAction } from '@/hooks/useAsyncAction'
 import { useResolvedColor, useResolvedNeutralColors } from '@/hooks/useTheme'
 import { SyncDeleteForm } from '@/modules/profile/components/SyncDeleteForm'
 import { SyncStatusPanel } from '@/modules/profile/components/SyncStatusPanel'
@@ -39,6 +41,8 @@ import type { SyncProblemAction } from '@/modules/profile/lib/syncRoute'
 import { useSyncStatusStore } from '@/modules/profile/store/syncStatusStore'
 import { useSettingsStore } from '@/modules/settings/store/settingsStore'
 import { routes } from '@/navigation/routes'
+
+type SyncAction = 'enabled' | 'rides' | 'places' | 'wifi' | 'retry' | 'refresh' | 'delete'
 
 export default function SyncSettingsScreen() {
   const navigation = useNavigation()
@@ -49,13 +53,8 @@ export default function SyncSettingsScreen() {
   const signedIn = Boolean(isSignedIn) || deviceReady
   const status = useSyncStatusStore((s) => s.status)
   const setStatus = useSyncStatusStore((s) => s.setStatus)
-  const [wifiPending, setWifiPending] = useState(false)
-  const [ridesPending, setRidesPending] = useState(false)
-  const [placesPending, setPlacesPending] = useState(false)
-  const [syncPending, setSyncPending] = useState(false)
-  const [runningAction, setRunningAction] = useState<SyncProblemAction | null>(null)
-  const [refreshing, setRefreshing] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const { run, pendingKeys, error } = useAsyncAction<SyncAction>()
+  const wifiPending = pendingKeys.includes('wifi')
   const setSetting = useSettingsStore((s) => s.set)
   const deleteAnchorRef = useRef<View>(null)
   const [deleteOpen, setDeleteOpen] = useState(false)
@@ -88,105 +87,34 @@ export default function SyncSettingsScreen() {
     })
   }, [navigation, isSignedOut, deleting])
 
-  const deleteServerCopy = async (scope: SyncDeleteScope) => {
+  const save = (key: SyncAction, write: () => Promise<SyncStatusSnapshot>, failure: string) =>
+    void run(async () => setStatus(await write()), failure, key)
+
+  const deleteServerCopy = (scope: SyncDeleteScope) => {
     setDeleteOpen(false)
-    setError(null)
     void setSetting('syncRidesBannerDismissed', true)
-    try {
-      setStatus(await deleteSyncServerCopy(scope))
-    } catch {
-      setError('Could not delete from the server. Check your connection and try again.')
-    }
+    save(
+      'delete',
+      () => deleteSyncServerCopy(scope),
+      'Could not delete from the server. Check your connection and try again.',
+    )
   }
+  const setWifiOnly = (next: boolean) =>
+    save('wifi', () => setSyncWifiOnly(next), 'Could not update Wi-Fi sync preference.')
+  const setSync = (next: boolean) =>
+    save('enabled', () => setSyncEnabled(next), 'Could not update sync preference.')
+  const setRides = (next: boolean) =>
+    save('rides', () => setSyncRidesEnabled(next), 'Could not update ride sync preference.')
+  const setPlaces = (next: boolean) =>
+    save('places', () => setSyncPlacesEnabled(next), 'Could not update place sync preference.')
+  const startSync = (key: 'retry' | 'refresh') =>
+    void run(triggerSync, 'Could not start sync.', key)
 
-  const setWifiOnly = async (next: boolean) => {
-    if (wifiPending) return
-    setWifiPending(true)
-    setError(null)
-    try {
-      setStatus(await setSyncWifiOnly(next))
-    } catch {
-      setError('Could not update Wi-Fi sync preference.')
-    } finally {
-      setWifiPending(false)
-    }
-  }
-
-  const setSync = async (next: boolean) => {
-    if (syncPending) return
-    setSyncPending(true)
-    setError(null)
-    try {
-      setStatus(await setSyncEnabled(next))
-    } catch {
-      setError('Could not update sync preference.')
-    } finally {
-      setSyncPending(false)
-    }
-  }
-
-  const setRides = async (next: boolean) => {
-    if (ridesPending) return
-    setRidesPending(true)
-    setError(null)
-    try {
-      setStatus(await setSyncRidesEnabled(next))
-    } catch {
-      setError('Could not update ride sync preference.')
-    } finally {
-      setRidesPending(false)
-    }
-  }
-
-  const setPlaces = async (next: boolean) => {
-    if (placesPending) return
-    setPlacesPending(true)
-    setError(null)
-    try {
-      setStatus(await setSyncPlacesEnabled(next))
-    } catch {
-      setError('Could not update place sync preference.')
-    } finally {
-      setPlacesPending(false)
-    }
-  }
-
-  const startSync = async () => {
-    setError(null)
-    try {
-      await triggerSync()
-    } catch {
-      setError('Could not start sync.')
-    }
-  }
-
-  const runAction = async (action: SyncProblemAction) => {
-    if (runningAction) return
-    if (action === 'signIn') {
-      router.push(routes.signIn)
-      return
-    }
-    if (action === 'update') {
-      openAppUpdate()
-      return
-    }
-    setRunningAction(action)
-    try {
-      if (action === 'mobileData') await setWifiOnly(false)
-      else await startSync()
-    } finally {
-      setRunningAction(null)
-    }
-  }
-
-  const refresh = async () => {
-    if (ridesLocked) return
-    setRefreshing(true)
-    try {
-      await startSync()
-    } finally {
-      setRefreshing(false)
-    }
+  const runAction = (action: SyncProblemAction) => {
+    if (action === 'signIn') router.push(routes.signIn)
+    else if (action === 'update') openAppUpdate()
+    else if (action === 'mobileData') setWifiOnly(false)
+    else startSync('retry')
   }
 
   return (
@@ -196,8 +124,8 @@ export default function SyncSettingsScreen() {
         refreshControl={
           ridesLocked ? undefined : (
             <RefreshControl
-              refreshing={refreshing}
-              onRefresh={() => void refresh()}
+              refreshing={pendingKeys.includes('refresh')}
+              onRefresh={() => startSync('refresh')}
               tintColor={refreshColor}
               colors={[refreshColor]}
             />
@@ -208,12 +136,14 @@ export default function SyncSettingsScreen() {
           <SyncStatusPanel
             signedIn={signedIn}
             status={status}
-            runningAction={runningAction}
-            onAction={(action) => void runAction(action)}
+            runningAction={
+              wifiPending ? 'mobileData' : pendingKeys.includes('retry') ? 'retry' : null
+            }
+            onAction={runAction}
           />
         </View>
 
-        {error ? <Text style={styles.error}>{error}</Text> : null}
+        <InlineError message={error} align="center" />
 
         <SettingsSectionTitle>What syncs</SettingsSectionTitle>
         <SettingsCard>
@@ -224,14 +154,14 @@ export default function SyncSettingsScreen() {
               iconColor={theme.settingsIcon.sync}
               label="Sync"
               hint="Boards and settings"
-              onPress={syncLocked ? undefined : () => void setSync(!syncOn)}
+              onPress={syncLocked ? undefined : () => setSync(!syncOn)}
               right={
                 <View pointerEvents="none">
                   <Switch
                     value={syncOn}
-                    pending={syncPending}
+                    pending={pendingKeys.includes('enabled')}
                     disabled={syncLocked}
-                    onValueChange={(next) => void setSync(next)}
+                    onValueChange={setSync}
                     accessibilityLabel="Sync"
                     testID="sync-enabled-switch"
                   />
@@ -246,14 +176,14 @@ export default function SyncSettingsScreen() {
               iconColor={theme.palette.orange.color}
               label="Rides and favorites"
               hint="Includes routes and locations"
-              onPress={ridesLocked ? undefined : () => void setRides(!ridesOn)}
+              onPress={ridesLocked ? undefined : () => setRides(!ridesOn)}
               right={
                 <View pointerEvents="none">
                   <Switch
                     value={ridesOn}
-                    pending={ridesPending}
+                    pending={pendingKeys.includes('rides')}
                     disabled={ridesLocked}
-                    onValueChange={(next) => void setRides(next)}
+                    onValueChange={setRides}
                     accessibilityLabel="Sync rides and favorites"
                     testID="sync-rides-enabled-switch"
                   />
@@ -268,14 +198,14 @@ export default function SyncSettingsScreen() {
               iconColor={theme.settingsIcon.places}
               label="Places"
               hint="Home, Work and privacy zones"
-              onPress={ridesLocked ? undefined : () => void setPlaces(!placesOn)}
+              onPress={ridesLocked ? undefined : () => setPlaces(!placesOn)}
               right={
                 <View pointerEvents="none">
                   <Switch
                     value={placesOn}
-                    pending={placesPending}
+                    pending={pendingKeys.includes('places')}
                     disabled={ridesLocked}
-                    onValueChange={(next) => void setPlaces(next)}
+                    onValueChange={setPlaces}
                     accessibilityLabel="Sync places"
                     testID="sync-places-enabled-switch"
                   />
@@ -290,14 +220,14 @@ export default function SyncSettingsScreen() {
               iconColor={theme.palette.sky.color}
               label="Wi-Fi only"
               hint="Rides wait for Wi-Fi"
-              onPress={wifiLocked ? undefined : () => void setWifiOnly(!wifiOnly)}
+              onPress={wifiLocked ? undefined : () => setWifiOnly(!wifiOnly)}
               right={
                 <View pointerEvents="none">
                   <Switch
                     value={wifiOnly}
                     pending={wifiPending}
                     disabled={wifiLocked}
-                    onValueChange={(next) => void setWifiOnly(next)}
+                    onValueChange={setWifiOnly}
                     accessibilityLabel="Sync rides over Wi-Fi only"
                     testID="sync-wifi-only-switch"
                   />
@@ -316,7 +246,7 @@ export default function SyncSettingsScreen() {
         iconColor={theme.status.error.color}
         onClose={() => setDeleteOpen(false)}
       >
-        <SyncDeleteForm onDelete={(scope) => void deleteServerCopy(scope)} />
+        <SyncDeleteForm onDelete={deleteServerCopy} />
       </EdgeDrawer>
     </SafeAreaView>
   )
@@ -333,11 +263,6 @@ const styles = StyleSheet.create({
   content: {
     padding: 16,
     gap: 8,
-  },
-  error: {
-    color: theme.status.error.text,
-    fontSize: 12,
-    textAlign: 'center',
   },
   dim: {
     opacity: 0.4,

@@ -1,15 +1,7 @@
 import { useEventListener } from 'expo'
 import { Image } from 'expo-image'
 import { VideoView, useVideoPlayer } from 'expo-video'
-import {
-  BatteryMediumIcon,
-  CaretLeftIcon,
-  CaretRightIcon,
-  GaugeIcon,
-  LightningIcon,
-  XIcon,
-  type Icon,
-} from 'phosphor-react-native'
+import { CaretLeftIcon, CaretRightIcon, XIcon, type Icon } from 'phosphor-react-native'
 import { useMemo, useState } from 'react'
 import { Modal, StyleSheet, View } from 'react-native'
 import { Text } from '@/components/base/Text'
@@ -19,6 +11,7 @@ import type { HistoryMarker, TelemetrySample } from 'vescape-core'
 import { IconButton } from '@/components/base/IconButton'
 import { useFormat } from '@/hooks/useFormat'
 import { telemetry } from '@/modules/board/constants/telemetry'
+import { telemetryIcons } from '@/modules/board/constants/telemetryIcons'
 import { dutyPercent } from '@/helpers/format'
 import { findVideoTelemetrySample, type MediaAssetInput } from '@/modules/history/lib/mediaHistory'
 import { theme, type ThemeColor } from '@/constants/theme'
@@ -60,21 +53,21 @@ function VideoAsset({
       {sample ? (
         <View style={[styles.telemetryRow, { top }]}>
           <VideoTelemetryStat
-            label="Speed"
+            label={telemetry.speed.shortLabel}
             value={formatSpeedWithUnit(Math.abs(sample.speedKmh))}
-            icon={GaugeIcon}
+            icon={telemetryIcons.speed}
             accent={telemetry.speed.color}
           />
           <VideoTelemetryStat
-            label="Duty"
+            label={telemetry.duty.shortLabel}
             value={telemetry.duty.formatWithUnit(dutyPercent(sample.dutyCycle, false))}
-            icon={LightningIcon}
+            icon={telemetryIcons.duty}
             accent={telemetry.duty.color}
           />
           <VideoTelemetryStat
-            label="Battery"
+            label={telemetry.batteryPercent.shortLabel}
             value={telemetry.battVoltage.formatWithUnit(sample.batteryVoltage)}
-            icon={BatteryMediumIcon}
+            icon={telemetryIcons.batteryPercent}
             accent={telemetry.battVoltage.color}
           />
         </View>

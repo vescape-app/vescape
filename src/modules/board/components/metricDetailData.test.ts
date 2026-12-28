@@ -1,6 +1,12 @@
 import { expect, test } from 'bun:test'
 
-import { toChartBands, toChartSeries } from '@/modules/board/components/metricDetailData'
+import { formatReadout, presentQuantity } from '@/helpers/units'
+import {
+  buildMetricChart,
+  toChartBands,
+  toChartSeries,
+} from '@/modules/board/components/metricDetailData'
+import { telemetry } from '@/modules/board/constants/telemetry'
 
 test('toChartSeries splits live samples into parallel arrays', () => {
   const series = toChartSeries([
@@ -35,41 +41,52 @@ test('toChartBands colors free-spin stretches apart from the rest', () => {
   expect(bands?.every((band) => band.fill === 'floor')).toBe(true)
 })
 
-test('unit presentation preserves samples, thresholds, ranges, and chart identity', async () => {
-  const { toLiveChart, presentLiveChart } = await import('./metricDetailData')
-  const { telemetry, presentTelemetryMetric } = await import('../constants/telemetry')
+test('unit presentation preserves samples, thresholds, ranges, and chart identity', () => {
   const data = { ts: [1000, 2000], vs: [16.09344, 32.18688] }
   const range = { min: 0, max: 50 }
   const thresholds = [40]
-  const canonical = toLiveChart({ key: 'speed', metric: telemetry.speed, data, range, thresholds })
-  const miles = presentLiveChart(canonical, 'mi')
-  expect(miles.series[0].data).toBe(data)
-  expect(miles.left.range).toBe(range)
-  expect(miles.thresholds).toBe(thresholds)
-  expect(miles.key).toBe(canonical.key)
-  expect(miles.series[0].unit).toBe('mph')
-  expect(miles.left.displayScale).toBe(miles.series[0].displayScale)
-  expect(data.vs[0] * miles.series[0].displayScale!).toBeCloseTo(10)
-  expect(presentTelemetryMetric(telemetry.speed, 'mi').formatWithUnit(-16.09344)).toBe('10 mph')
-  expect(telemetry.speed.unit).toBe('km/h')
-  expect(presentLiveChart(canonical, 'km').series[0].data).toBe(data)
-
-  const tempData = { ts: [1000, 2000], vs: [20, 80] }
-  const tempCanonical = toLiveChart({
-    key: 'motorTemp',
-    metric: telemetry.motorTemp,
-    data: tempData,
-    range: { min: 0, max: 100 },
-    thresholds: [80],
-  })
-  const fahrenheit = presentLiveChart(tempCanonical, 'km', 'fahrenheit')
-  expect(fahrenheit.series[0].unit).toBe('°F')
-  expect(fahrenheit.left.displayScale).toBe(1.8)
-  expect(fahrenheit.left.displayOffset).toBe(32)
-  expect(
-    tempData.vs[1] * fahrenheit.series[0].displayScale! + fahrenheit.series[0].displayOffset!,
-  ).toBeCloseTo(176)
-  expect(presentTelemetryMetric(telemetry.motorTemp, 'km', 'fahrenheit').formatWithUnit(80)).toBe(
-    '176 °F',
+  const imperial = { distanceUnit: 'mi', temperatureUnit: 'fahrenheit' } as const
+  const speed = buildMetricChart(
+    { key: 'speed', metric: telemetry.speed, data, range, thresholds },
+    imperial,
   )
+  expect(speed.series[0].data).toBe(data)
+  expect(speed.left.range).toBe(range)
+  expect(speed.thresholds).toBe(thresholds)
+  expect(speed.key).toBe('speed')
+  expect(speed.series[0].unit).toBe('mph')
+  expect(speed.left.displayScale).toBe(speed.series[0].displayScale)
+  expect(data.vs[0] * speed.series[0].displayScale!).toBeCloseTo(10)
+  expect(formatReadout(16.09344, presentQuantity(telemetry.speed, imperial))).toBe('10')
+
+  const temperature = buildMetricChart(
+    { key: 'motorTemp', metric: telemetry.motorTemp, data, range },
+    imperial,
+  )
+  expect(temperature.series[0].unit).toBe('°F')
+  expect(temperature.left).toEqual({ range, displayScale: 1.8, displayOffset: 32 })
+})
+
+test('a secondary metric gets its own right axis and unit', () => {
+  const data = { ts: [1000], vs: [50] }
+  const chart = buildMetricChart(
+    {
+      key: 'batteryPercent',
+      metric: telemetry.batteryPercent,
+      data,
+      range: { min: 0, max: 100 },
+      secondary: {
+        key: 'batteryVoltage',
+        metric: telemetry.battVoltage,
+        data,
+        range: { min: 40, max: 84 },
+      },
+    },
+    { distanceUnit: 'km', temperatureUnit: 'celsius' },
+  )
+  expect(chart.right?.range).toEqual({ min: 40, max: 84 })
+  expect(chart.series.map(({ axis, unit, decimals }) => ({ axis, unit, decimals }))).toEqual([
+    { axis: undefined, unit: '%', decimals: 0 },
+    { axis: 'right', unit: 'V', decimals: 1 },
+  ])
 })

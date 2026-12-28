@@ -109,7 +109,68 @@ private struct RouteShape: Shape {
   }
 }
 
+/// @parity /watch/wearos/src/main/java/app/vescape/wear/NavRoute.kt `DestinationPin`
+/// @parity /src/modules/map/components/NavigationTargetPin.tsx `NavigationTargetPin`
+struct DestinationPin: View {
+  let target: WatchMapPosition
+  let mapView: WatchMapView
+  let mapMoving: Bool
+  let color: Color
+
+  var body: some View {
+    TimelineView(.animation(paused: !mapMoving)) { timeline in
+      let at = mapMoving ? timeline.date : .distantFuture
+      Canvas { context, size in
+        guard let anchor = mapView.motion.position else { return }
+        let offset = mapView.motion.offset(at: at)
+        let relative = target.offset(from: anchor)
+        let projection = WatchMapProjection(size: size, spanM: mapView.spanM(at: at), courseDeg: mapView.courseDeg(at: at))
+        let placed = projection.place(eastM: relative.eastM + offset.eastM, northM: relative.northM + offset.northM, margin: 0)
+        let scale = DESTINATION_PIN_SIZE / 40
+        let originX = placed.point.x - 20 * scale
+        let originY = placed.point.y - 39.2 * scale
+        var pin = Path()
+        pin.move(to: CGPoint(x: originX + 20 * scale, y: originY + 39.2 * scale))
+        pin.addCurve(
+          to: CGPoint(x: originX + 5 * scale, y: originY + 16.5 * scale),
+          control1: CGPoint(x: originX + 14.6 * scale, y: originY + 34.6 * scale),
+          control2: CGPoint(x: originX + 5 * scale, y: originY + 25.6 * scale)
+        )
+        pin.addArc(
+          center: CGPoint(x: originX + 20 * scale, y: originY + 16.5 * scale),
+          radius: 15 * scale,
+          startAngle: .degrees(180),
+          endAngle: .degrees(0),
+          clockwise: false
+        )
+        pin.addCurve(
+          to: CGPoint(x: originX + 20 * scale, y: originY + 39.2 * scale),
+          control1: CGPoint(x: originX + 35 * scale, y: originY + 25.6 * scale),
+          control2: CGPoint(x: originX + 25.4 * scale, y: originY + 34.6 * scale)
+        )
+        pin.closeSubpath()
+        let dotRadius = 4.5 * scale
+        let dotCenter = CGPoint(x: originX + 20 * scale, y: originY + 16.5 * scale)
+        let dot = Path(
+          ellipseIn: CGRect(
+            x: dotCenter.x - dotRadius, y: dotCenter.y - dotRadius,
+            width: dotRadius * 2, height: dotRadius * 2
+          )
+        )
+        context.clip(to: Rim.path(in: size, inset: Rim.inset))
+        context.fill(pin, with: .color(.black.opacity(DESTINATION_PIN_FILL_ALPHA)))
+        context.stroke(pin, with: .color(color), style: StrokeStyle(lineWidth: DESTINATION_PIN_STROKE_WIDTH, lineJoin: .round))
+        context.fill(dot, with: .color(color))
+      }
+    }
+    .allowsHitTesting(false)
+  }
+}
+
 private let ROUTE_WIDTH: CGFloat = 2.5
+private let DESTINATION_PIN_SIZE: CGFloat = 18
+private let DESTINATION_PIN_STROKE_WIDTH: CGFloat = 1.5
+private let DESTINATION_PIN_FILL_ALPHA = 0.65
 private let ROUTE_ALPHA = 0.55
 private let ROUTE_FOCUS_ALPHA = 0.85
 private let PASSED_ALPHA = 0.2

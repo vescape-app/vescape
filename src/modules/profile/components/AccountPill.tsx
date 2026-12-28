@@ -12,8 +12,10 @@ import {
 import { WarningCircleIcon, CaretRightIcon, UserCircleIcon } from 'phosphor-react-native'
 
 import { Text } from '@/components/base/Text'
+import { useAccentColor } from '@/components/controls/accent'
+import { SurfaceProvider, useSurfaceColors } from '@/components/controls/surface'
 import { theme, type ThemeColor } from '@/constants/theme'
-import { useColoredAction, useColoredActionForeground } from '@/hooks/useTheme'
+import { useColoredAction } from '@/hooks/useTheme'
 import { useDeviceAccountReady } from '@/modules/profile/hooks/useDeviceAccountReady'
 import { accountScreenView } from '@/modules/profile/lib/accountScreen'
 import { useDeviceAuthStore } from '@/modules/profile/store/deviceAuthStore'
@@ -30,6 +32,7 @@ export function AccountPill({ onNavigate, signInSize }: AccountPillProps) {
   const { isLoaded, isSignedIn, user } = useUser()
   const deviceAuthStatus = useDeviceAuthStore((s) => s.status)
   const nick = useRiderProfileStore((s) => s.profile?.nick ?? null)
+  const surface = useSurfaceColors('control')
 
   const navigate = (route: typeof routes.signIn | typeof routes.account) => {
     onNavigate?.()
@@ -46,7 +49,7 @@ export function AccountPill({ onNavigate, signInSize }: AccountPillProps) {
     return (
       <View style={styles.pill}>
         <ActivityIndicator size="small" color={theme.settingsIcon.account} />
-        <Text style={styles.label}>Checking account…</Text>
+        <Text style={[styles.label, { color: surface.text }]}>Checking account…</Text>
       </View>
     )
   }
@@ -75,13 +78,13 @@ export function AccountPill({ onNavigate, signInSize }: AccountPillProps) {
       ) : (
         <UserCircleIcon size={18} color={theme.settingsIcon.account} weight="duotone" />
       )}
-      <Text style={styles.label} numberOfLines={1}>
+      <Text style={[styles.label, { color: surface.text }]} numberOfLines={1}>
         {name}
       </Text>
       {deviceAuthStatus === 'provisioning' ? (
         <ActivityIndicator size="small" color={theme.settingsIcon.account} />
       ) : (
-        <CaretRightIcon size={13} color={theme.control.textMuted} weight="bold" />
+        <CaretRightIcon size={13} color={surface.textMuted} weight="bold" />
       )}
     </Pill>
   )
@@ -94,27 +97,38 @@ export function AccountSignInPill({
   size?: 'sm' | 'lg'
   onPress: () => void
 }) {
+  const surface = useSurfaceColors('control')
   const accent = theme.palette.rideTogether.color
   const backgroundColor = useColoredAction(accent)
-  const foreground = useColoredActionForeground(accent)
+  const foreground = useAccentColor('mint', 'text', 'control')
+  const iconForeground = useAccentColor('mint', 'icon', 'control')
   const large = size === 'lg'
 
   return (
     <Pill
       onPress={onPress}
-      style={large ? [styles.largePill, { backgroundColor, borderColor: foreground }] : undefined}
+      style={
+        large ? [styles.largePill, { backgroundColor, borderColor: iconForeground }] : undefined
+      }
     >
       <UserCircleIcon
         size={large ? 22 : 18}
-        color={large ? foreground : theme.settingsIcon.account}
+        color={large ? iconForeground : theme.settingsIcon.account}
         weight="duotone"
       />
-      <Text style={[styles.label, large && { fontSize: 16, color: foreground }]} numberOfLines={1}>
+      <Text
+        style={[
+          styles.label,
+          { color: surface.text },
+          large && { fontSize: 16, color: foreground },
+        ]}
+        numberOfLines={1}
+      >
         Sign in
       </Text>
       <CaretRightIcon
         size={large ? 16 : 13}
-        color={large ? foreground : theme.control.textMuted}
+        color={large ? iconForeground : surface.textMuted}
         weight="bold"
       />
     </Pill>
@@ -144,7 +158,7 @@ function Pill({
       accessibilityRole="button"
       testID="account-pill"
     >
-      {children}
+      <SurfaceProvider surface="control">{children}</SurfaceProvider>
     </Pressable>
   )
 }
@@ -171,7 +185,6 @@ const styles = StyleSheet.create({
   },
   label: {
     flexShrink: 1,
-    color: theme.control.text,
     fontSize: 13,
     fontWeight: '700',
   },

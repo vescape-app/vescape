@@ -24,7 +24,7 @@ function SelectShowcase() {
   const options: SelectOption[] = useMemo(
     () => [
       { label: 'Speed', value: 'speed' },
-      { label: 'Duty Cycle', value: 'duty' },
+      { label: 'Duty cycle', value: 'duty' },
       { label: 'Current', value: 'current' },
       { label: 'Temperature', value: 'temperature' },
     ],

@@ -52,12 +52,7 @@ export function BoardIssueDrawers({
           iconColor={theme.status.caution.color}
           onClose={onCloseFaults}
         >
-          <VescFaultsSheet
-            key={activeBoardId}
-            boardId={activeBoardId}
-            faults={issues.faults}
-            visible={faultsOpen}
-          />
+          <VescFaultsSheet key={activeBoardId} boardId={activeBoardId} faults={issues.faults} />
         </EdgeDrawer>
       )}
     </>

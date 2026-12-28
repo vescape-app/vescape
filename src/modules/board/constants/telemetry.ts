@@ -1,154 +1,129 @@
-import {
-  speedFromKmh,
-  speedUnit,
-  temperatureDisplayOffset,
-  temperatureDisplayScale,
-  temperatureSymbol,
-  type DistanceUnit,
-  type TemperatureUnit,
-} from '@/helpers/units'
-import { theme, type ThemeColor } from '@/constants/theme'
+import { theme, type TelemetryColorName, type ThemeColor } from '@/constants/theme'
+import { formatRounded, type QuantityFormat } from '@/helpers/units'
 
-interface TelemetryChartRange {
-  min: number
-  max: number
-}
-
-export interface TelemetryMetricConfig {
+interface TelemetryMetricDefinition extends QuantityFormat {
   label: string
-  unit: string
-  color: ThemeColor
-  decimals: number
-  chartRange: TelemetryChartRange
-  minSpan?: number
+  shortLabel?: string
+  colorName: TelemetryColorName
+  chartRange: { min: number; max: number }
+  minSpan: number
+  hotRange?: { start: number; end: number }
+  statKeys?: readonly string[]
   controlId?: string
-  format: (value: number) => string
-  formatWithUnit: (value: number) => string
-}
-
-type TelemetryMetricDefinition = Omit<TelemetryMetricConfig, 'format' | 'formatWithUnit'> & {
+  historyKey?: string
+  liveKey?: string
   abs?: boolean
 }
 
-type TelemetryDefinitions = Record<string, TelemetryMetricDefinition>
-
-function defineMetric(config: TelemetryMetricDefinition): TelemetryMetricConfig {
-  const abs = config.abs ?? false
-  const formatNumber = (value: number) => {
-    const val = abs ? Math.abs(value) : value
-    return config.decimals === 0 ? Math.round(val).toString() : val.toFixed(config.decimals)
-  }
-
-  return {
-    label: config.label,
-    unit: config.unit,
-    color: config.color,
-    decimals: config.decimals,
-    chartRange: config.chartRange,
-    minSpan: config.minSpan,
-    controlId: config.controlId,
-    format: formatNumber,
-    formatWithUnit: (v: number) => {
-      const num = formatNumber(v)
-      if (!config.unit) return num
-      return `${num} ${config.unit}`
-    },
-  }
-}
-
-function defineTelemetry<const T extends TelemetryDefinitions>(
-  definitions: T,
-): { readonly [K in keyof T]: TelemetryMetricConfig } {
-  return Object.fromEntries(
-    Object.entries(definitions).map(([key, definition]) => [key, defineMetric(definition)]),
-  ) as { readonly [K in keyof T]: TelemetryMetricConfig }
-}
-
-const telemetryDefinitions = {
+const definitions = {
   speed: {
     label: 'Speed',
+    quantity: 'speed',
     unit: 'km/h',
-    color: theme.telemetry.speed,
+    colorName: 'speed',
     decimals: 0,
     chartRange: { min: 0, max: 50 },
     minSpan: 10,
+    hotRange: { start: 30, end: 40 },
+    statKeys: ['avg_speed', 'max_speed'],
     controlId: 'speed',
+    historyKey: 'speed',
     abs: true,
   },
   duty: {
-    label: 'Duty Cycle',
+    label: 'Duty cycle',
+    shortLabel: 'Duty',
     unit: '%',
-    color: theme.telemetry.duty,
+    colorName: 'duty',
     decimals: 0,
     chartRange: { min: 0, max: 100 },
     minSpan: 20,
+    hotRange: { start: 60, end: 80 },
+    statKeys: ['max_duty'],
     controlId: 'duty',
+    historyKey: 'duty',
   },
   motorCurrent: {
-    label: 'Motor Current',
+    label: 'Motor current',
     unit: 'A',
-    color: theme.telemetry.motorCurrent,
+    colorName: 'motorCurrent',
     decimals: 0,
     chartRange: { min: -300, max: 300 },
     minSpan: 20,
+    hotRange: { start: 35, end: 55 },
     controlId: 'motor-current',
+    historyKey: 'motorCurrent',
   },
   battCurrent: {
-    label: 'Batt Current',
+    label: 'Battery current',
     unit: 'A',
-    color: theme.telemetry.battCurrent,
+    colorName: 'battCurrent',
     decimals: 0,
     chartRange: { min: -300, max: 300 },
     minSpan: 20,
+    hotRange: { start: 25, end: 45 },
     controlId: 'batt-current',
+    historyKey: 'batteryCurrent',
+    liveKey: 'batteryCurrent',
   },
   battVoltage: {
-    label: 'Battery Voltage',
+    label: 'Battery voltage',
+    shortLabel: 'Battery',
     unit: 'V',
-    color: theme.telemetry.battVoltage,
+    colorName: 'battVoltage',
     decimals: 1,
     chartRange: { min: 0, max: 100 },
     minSpan: 5,
     controlId: 'battery',
+    historyKey: 'battery',
+    liveKey: 'batteryVoltage',
   },
   batteryPercent: {
-    label: 'Battery Charge',
+    label: 'Battery',
     unit: '%',
-    color: theme.telemetry.battVoltage,
+    colorName: 'battVoltage',
     decimals: 0,
     chartRange: { min: 0, max: 100 },
     minSpan: 20,
   },
   motorTemp: {
-    label: 'Motor Temp',
+    label: 'Motor temp',
+    shortLabel: 'Motor',
+    quantity: 'temperature',
     unit: '°C',
-    color: theme.telemetry.motorTemp,
+    colorName: 'motorTemp',
     decimals: 0,
     chartRange: { min: 0, max: 100 },
     minSpan: 30,
+    hotRange: { start: 70, end: 90 },
     controlId: 'motor-temp',
+    historyKey: 'tempMotor',
   },
   controllerTemp: {
-    label: 'Controller Temp',
+    label: 'Controller temp',
+    shortLabel: 'Ctrl',
+    quantity: 'temperature',
     unit: '°C',
-    color: theme.telemetry.controllerTemp,
+    colorName: 'controllerTemp',
     decimals: 0,
     chartRange: { min: 0, max: 100 },
     minSpan: 30,
+    hotRange: { start: 60, end: 80 },
     controlId: 'controller-temp',
+    historyKey: 'tempController',
   },
   footpadAdc1: {
-    label: 'ADC 1',
+    label: 'Footpad ADC 1',
     unit: 'V',
-    color: theme.telemetry.footpad1,
+    colorName: 'footpad1',
     decimals: 3,
     chartRange: { min: 0, max: 3.3 },
     minSpan: 0.5,
   },
   footpadAdc2: {
-    label: 'ADC 2',
+    label: 'Footpad ADC 2',
     unit: 'V',
-    color: theme.telemetry.footpad2,
+    colorName: 'footpad2',
     decimals: 3,
     chartRange: { min: 0, max: 3.3 },
     minSpan: 0.5,
@@ -156,7 +131,7 @@ const telemetryDefinitions = {
   pitch: {
     label: 'Pitch',
     unit: '°',
-    color: theme.telemetry.pitch,
+    colorName: 'pitch',
     decimals: 1,
     chartRange: { min: -15, max: 15 },
     minSpan: 20,
@@ -164,22 +139,82 @@ const telemetryDefinitions = {
   roll: {
     label: 'Roll',
     unit: '°',
-    color: theme.telemetry.roll,
+    colorName: 'roll',
     decimals: 1,
     chartRange: { min: -15, max: 15 },
     minSpan: 20,
   },
   balancePitch: {
-    label: 'Balance Pitch',
+    label: 'Balance pitch',
     unit: '°',
-    color: theme.telemetry.balancePitch,
+    colorName: 'balancePitch',
     decimals: 1,
     chartRange: { min: -15, max: 15 },
     minSpan: 20,
   },
-} satisfies TelemetryDefinitions
+} as const satisfies Record<string, TelemetryMetricDefinition>
 
-export const telemetry = defineTelemetry(telemetryDefinitions)
+type Definitions = typeof definitions
+type AliasOf<Field extends string> = {
+  [Key in keyof Definitions]: Definitions[Key] extends Record<Field, infer Alias> ? Alias : never
+}[keyof Definitions]
+
+export type TelemetryKey = keyof Definitions
+export type ControlMetricId = AliasOf<'controlId'>
+export type TelemetryHistoryKey = AliasOf<'historyKey'>
+export type LiveSeriesKey = {
+  [Key in TelemetryKey]: Definitions[Key] extends { liveKey: infer Alias } ? Alias : Key
+}[TelemetryKey]
+
+export interface TelemetryMetricConfig extends Omit<TelemetryMetricDefinition, 'abs'> {
+  shortLabel: string
+  color: ThemeColor
+  controlId?: ControlMetricId
+  historyKey?: TelemetryHistoryKey
+  liveKey: LiveSeriesKey
+  format: (value: number) => string
+  formatWithUnit: (value: number) => string
+}
+
+function defineMetric([key, { abs, ...definition }]: [string, TelemetryMetricDefinition]): [
+  string,
+  TelemetryMetricConfig,
+] {
+  const format = (value: number) =>
+    formatRounded(abs ? Math.abs(value) : value, definition.decimals)
+  return [
+    key,
+    {
+      shortLabel: definition.label,
+      liveKey: key,
+      ...definition,
+      color: theme.telemetry[definition.colorName],
+      format,
+      formatWithUnit: (value: number) => `${format(value)} ${definition.unit}`,
+    } as TelemetryMetricConfig,
+  ]
+}
+
+export const telemetry = Object.fromEntries(Object.entries(definitions).map(defineMetric)) as {
+  [Key in TelemetryKey]: TelemetryMetricConfig &
+    Pick<
+      Definitions[Key],
+      keyof Definitions[Key] & ('controlId' | 'historyKey' | 'liveKey' | 'hotRange')
+    >
+}
+
+const metricsBy = (alias: 'controlId' | 'historyKey') =>
+  Object.fromEntries(
+    Object.values(telemetry).flatMap((metric) => (metric[alias] ? [[metric[alias], metric]] : [])),
+  )
+
+export const telemetryByControlId: Partial<Record<string, TelemetryMetricConfig>> =
+  metricsBy('controlId')
+
+export const telemetryByHistoryKey = metricsBy('historyKey') as Record<
+  TelemetryHistoryKey,
+  TelemetryMetricConfig
+>
 
 /**
  * @parity /modules/vescape-core/ios/watch/WatchGauge.swift `tempMin`
@@ -190,44 +225,3 @@ export const RIM_TEMP_RANGE = { min: 20, max: 100 } as const
 export const HUD_ARC_EDGE_INSET = 12
 
 export const HUD_IDLE_GLYPH_COLOR = theme.alpha(theme.palette.slate.textDim, 0.4)
-
-export const telemetryByControlId = Object.fromEntries(
-  Object.values(telemetry)
-    .filter((metric) => metric.controlId != null)
-    .map((metric) => [metric.controlId, metric]),
-) as Record<string, TelemetryMetricConfig>
-
-export function presentTelemetryMetric(
-  metric: TelemetryMetricConfig,
-  distanceUnit: DistanceUnit,
-  temperatureUnit: TemperatureUnit = 'celsius',
-) {
-  if (metric.unit === 'km/h') {
-    const displayScale = speedFromKmh(1, distanceUnit)
-    const unit = speedUnit(distanceUnit)
-    const format = (value: number) => metric.format(value * displayScale)
-    return {
-      ...metric,
-      unit,
-      displayScale,
-      displayOffset: 0,
-      format,
-      formatWithUnit: (value: number) => `${format(value)} ${unit}`,
-    }
-  }
-  if (metric.unit === '°C') {
-    const displayScale = temperatureDisplayScale(temperatureUnit)
-    const displayOffset = temperatureDisplayOffset(temperatureUnit)
-    const unit = temperatureSymbol(temperatureUnit)
-    const format = (value: number) => metric.format(value * displayScale + displayOffset)
-    return {
-      ...metric,
-      unit,
-      displayScale,
-      displayOffset,
-      format,
-      formatWithUnit: (value: number) => `${format(value)} ${unit}`,
-    }
-  }
-  return { ...metric, displayScale: 1, displayOffset: 0 }
-}

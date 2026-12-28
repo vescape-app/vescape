@@ -1,4 +1,5 @@
-import { useFormat } from '@/hooks/useFormat'
+import { presentQuantity } from '@/helpers/units'
+import { useUserPreferences } from '@/hooks/useUserPreferences'
 import { useRef, useState } from 'react'
 import { StyleSheet, TouchableOpacity, View } from 'react-native'
 import {
@@ -25,6 +26,8 @@ import {
   parseVoiceAlertSound,
   slotAlertSoundLabel,
 } from '@/modules/alerts/lib/alertSoundString'
+import { formatThresholdNumber } from '@/modules/alerts/lib/alertPresets'
+import { telemetryByControlId } from '@/modules/board/constants/telemetry'
 import type { MetricAlertsController } from '@/modules/alerts/hooks/useMetricAlerts'
 import type { AlertRuleDraft } from '@/modules/alerts/store/alertsStore'
 
@@ -152,14 +155,12 @@ function AlertRuleRow({
   onDelete: () => void
 }) {
   const neutral = useResolvedNeutralColors()
-  const { formatSpeedWithUnit, formatTemperatureWithUnit } = useFormat()
-  const isTemp = rule.controlId === 'motor-temp' || rule.controlId === 'controller-temp'
+  const preferences = useUserPreferences()
+  const metric = telemetryByControlId[rule.controlId]
   const format = (value: number) =>
-    rule.controlId === 'speed'
-      ? formatSpeedWithUnit(value, 1)
-      : isTemp
-        ? formatTemperatureWithUnit(value)
-        : formatAlertValue(value, batteryConfig, unit)
+    metric?.quantity
+      ? `${formatThresholdNumber(value, metric.quantity, preferences)} ${presentQuantity(metric, preferences).unit}`
+      : formatAlertValue(value, batteryConfig, unit)
   const isGeiger = rule.thresholdMax != null
   const tts = parseTtsAlertSound(rule.spec)
   const voice = parseVoiceAlertSound(rule.spec)

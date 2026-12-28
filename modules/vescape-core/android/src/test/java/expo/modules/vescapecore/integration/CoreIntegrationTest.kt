@@ -5,6 +5,7 @@ import android.os.Handler
 import android.os.Looper
 import app.vescape.core.connection.BoardLinkFlow
 import app.vescape.core.config.BoardConfigRevisionSource
+import app.vescape.core.power.BoardPowerOffOutcome
 import expo.modules.vescapecore.connection.PendingLinkConnect
 import expo.modules.vescapecore.connection.createBoardLinkFlow
 import app.vescape.core.config.RefloatConfigEncoder
@@ -88,6 +89,7 @@ class CoreIntegrationTest {
         "recording" to ::recording,
         "alerts" to ::alerts,
         "move" to ::move,
+        "power-off" to ::powerOff,
     )
 
     // @platform-diff Android scans the Virtual Hub directly; module-level scanning needs a live Expo module.
@@ -493,6 +495,51 @@ class CoreIntegrationTest {
         check(BoardSessionHost.stopRemoteTilt()) { "Remote Tilt was not running" }
         session.events.until("Remote Tilt to ease back to centre") { BoardSessionHost.currentRemoteTiltState() == null }
         check(session.phase == "connected") { "Session left connected state during Board Move" }
+    }
+
+    private fun powerOff(board: CoreIntegrationCase, hub: HubControl) = withSession { session ->
+        val context = session.context
+        val appBoardId = CoreIntegration.pair(context, board.label, board.boardId, session.events)
+        val connectMark = session.events.mark
+        session.connect(CoreIntegration.connectConfig(context, appBoardId))
+        waitForInitialConfigRead(session, connectMark)
+
+        try {
+            val rideMark = session.events.mark
+            hub.command(board.boardId, "ride 20")
+            session.liveTick(rideMark, "riding at 20 km/h") { value(it, "speed") > 15 }
+
+            val movingOutcome = requestPowerOff(session)
+            check(movingOutcome == BoardPowerOffOutcome.NotIdle) {
+                "Power off while riding returned $movingOutcome, expected NotIdle"
+            }
+            check(session.phase == "connected") { "Session left connected state after refused power off" }
+
+            val stopMark = session.events.mark
+            hub.command(board.boardId, "dismount")
+            session.liveTick(stopMark, "the board to stop") { abs(value(it, "speed")) < 1 }
+
+            val sinceMs = System.currentTimeMillis()
+            val outcome = requestPowerOff(session)
+            check(outcome == BoardPowerOffOutcome.PoweredOff) {
+                "Power off while stationary returned $outcome, expected PoweredOff"
+            }
+            session.waitForPhase("the powered-off session to go idle") { it == "idle" }
+            session.events.until("Virtual Board to power off after SHUTDOWN") {
+                hub.status(board.boardId).optBoolean("powered", true) == false
+            }
+            check("SHUTDOWN" in hub.receivedCommands(board.boardId, sinceMs)) {
+                "Virtual Board did not record SHUTDOWN command"
+            }
+        } finally {
+            runCatching { hub.power(board.boardId, on = true) }
+        }
+    }
+
+    private fun requestPowerOff(session: CoreSession): BoardPowerOffOutcome {
+        var outcome: BoardPowerOffOutcome? = null
+        BoardSessionHost.powerOffBoard { outcome = it }
+        return session.events.await("power off outcome") { outcome }
     }
 
     private fun withSession(body: (CoreSession) -> Unit) {

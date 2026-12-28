@@ -8,6 +8,7 @@ import android.util.Log
 import androidx.annotation.AnyThread
 import androidx.annotation.MainThread
 import androidx.annotation.WorkerThread
+import expo.modules.vescapecore.replay.ReplayLocation
 import expo.modules.vescapecore.service.VESC_SESSION_TAG
 import java.util.concurrent.TimeUnit
 import okhttp3.HttpUrl
@@ -26,6 +27,7 @@ private const val KEY_OVERRIDE_URL = "overrideUrl"
 private const val HUB_PORT = 7878
 private const val EMULATOR_HOST_LOOPBACK = "10.0.2.2"
 private const val HUB_RETRY_MS = 2_000L
+private const val WORLD_MAX_RETRY_MS = 10_000L
 private const val PING_INTERVAL_SECONDS = 5L
 private const val NORMAL_CLOSURE = 1000
 private val LOOPBACK_HOSTS = setOf("localhost", "127.0.0.1", "::1", "[::1]")
@@ -259,4 +261,172 @@ internal class VirtualHubClient(
     init {
         onHandler { open() }
     }
+}
+
+/**
+ * @parity /modules/vescape-core/ios/virtualboard/VirtualHub.swift `VirtualWorldClient`
+ */
+internal class VirtualWorldClient(
+    context: Context,
+    private val handler: Handler,
+    private val onState: (VirtualWorldState) -> Unit,
+    private val onLocation: (ReplayLocation) -> Unit,
+    private val onHeading: (Double?) -> Unit,
+    private val sockets: WebSocket.Factory = virtualHubHttp,
+) : VirtualWorldHandle {
+    private val context = context.applicationContext
+    private var socket: WebSocket? = null
+    private var active = true
+    private var reachable = false
+    private var retryDelayMs = HUB_RETRY_MS
+    private var reportedState: VirtualWorldState? = null
+    private var retryRunnable: Runnable? = null
+
+    override val isReachable: Boolean
+        get() = reachable
+
+    override fun reconnect() {
+        onHandler {
+            if (!active) return@onHandler
+            cancelRetry()
+            retryDelayMs = HUB_RETRY_MS
+            socket?.close(NORMAL_CLOSURE, null)
+            socket = null
+            if (reachable) {
+                reachable = false
+                resetReportedState()
+            }
+            reportedState = null
+            open()
+        }
+    }
+
+    override fun stop(notify: Boolean) {
+        onHandler {
+            active = false
+            cancelRetry()
+            socket?.close(NORMAL_CLOSURE, null)
+            socket = null
+            reachable = false
+            if (notify) resetReportedState() else reportedState = null
+        }
+    }
+
+    @MainThread
+    private fun open() {
+        if (!active || socket != null) return
+        val url = VirtualHubStore.endpoint(context, "world")
+        if (url == null) {
+            resetReportedState()
+            scheduleRetry()
+            return
+        }
+        socket = sockets.newWebSocket(Request.Builder().url(url).build(), socketListener)
+    }
+
+    @MainThread
+    private fun scheduleRetry() {
+        if (!active) return
+        cancelRetry()
+        val delay = retryDelayMs
+        retryDelayMs = (retryDelayMs * 2).coerceAtMost(WORLD_MAX_RETRY_MS)
+        val task = Runnable {
+            retryRunnable = null
+            open()
+        }
+        retryRunnable = task
+        handler.postDelayed(task, delay)
+    }
+
+    @MainThread
+    private fun cancelRetry() {
+        retryRunnable?.let { handler.removeCallbacks(it) }
+        retryRunnable = null
+    }
+
+    @MainThread
+    private fun onOpen() {
+        retryDelayMs = HUB_RETRY_MS
+        if (!reachable) Log.d(VESC_SESSION_TAG, "virtual world reachable")
+        reachable = true
+    }
+
+    @MainThread
+    private fun onLost(reason: String) {
+        socket = null
+        if (reachable) Log.w(VESC_SESSION_TAG, "virtual world lost reason=$reason")
+        reachable = false
+        resetReportedState()
+        scheduleRetry()
+    }
+
+    @MainThread
+    private fun resetReportedState() {
+        val current = reportedState
+        if (current == null || current.gpsActive || current.headingDeg != null) {
+            val cleared = VirtualWorldState(gpsActive = false, headingDeg = null)
+            reportedState = cleared
+            onState(cleared)
+        }
+    }
+
+    @MainThread
+    private fun onText(text: String) {
+        val message = try {
+            JSONObject(text)
+        } catch (error: Exception) {
+            Log.w(VESC_SESSION_TAG, "virtual world message unreadable: ${error.message}")
+            return
+        }
+        when (message.optString("type")) {
+            "world" -> {
+                val next = VirtualWorldState(
+                    gpsActive = message.optBoolean("gpsActive", false),
+                    headingDeg = message.optFiniteDouble("headingDeg"),
+                )
+                reportedState = next
+                onState(next)
+            }
+            "fix" -> message.optJSONObject("fix")?.toReplayLocation()?.let(onLocation)
+            "heading" -> {
+                val headingDeg = message.optFiniteDouble("headingDeg")
+                reportedState = (reportedState ?: VirtualWorldState(gpsActive = false, headingDeg = null))
+                    .copy(headingDeg = headingDeg)
+                onHeading(headingDeg)
+            }
+        }
+    }
+
+    private fun onHandler(block: () -> Unit) {
+        if (Looper.myLooper() == handler.looper) block() else handler.post(block)
+    }
+
+    private val socketListener = VirtualHubSocketListener(
+        handler,
+        isCurrent = { it === socket },
+        onOpen = ::onOpen,
+        onText = ::onText,
+        onLost = { reason, _ -> onLost(reason) },
+    )
+
+    init {
+        onHandler { open() }
+    }
+}
+
+private fun JSONObject.optFiniteDouble(key: String): Double? =
+    if (has(key) && !isNull(key)) optDouble(key).takeIf { it.isFinite() } else null
+
+private fun JSONObject.toReplayLocation(): ReplayLocation? {
+    val latitude = optFiniteDouble("latitude") ?: return null
+    val longitude = optFiniteDouble("longitude") ?: return null
+    return ReplayLocation(
+        t = 0L,
+        latitude = latitude,
+        longitude = longitude,
+        speedMps = optFiniteDouble("speedMps")?.toFloat(),
+        bearingDeg = optFiniteDouble("bearingDeg")?.toFloat(),
+        accuracyM = optFiniteDouble("accuracyM")?.toFloat(),
+        altitudeM = optFiniteDouble("altitudeM"),
+    )
 }

@@ -1,8 +1,10 @@
 package app.vescape.wear
 
+import expo.modules.vescapecore.watch.WatchDirectionPoint
 import expo.modules.vescapecore.watch.WatchMapGauges
 import expo.modules.vescapecore.watch.WatchMapPosition
 import expo.modules.vescapecore.watch.WatchMapSpan
+import expo.modules.vescapecore.watch.WatchRoutePhase
 import expo.modules.vescapecore.watch.WatchRouteStatus
 
 /**
@@ -19,13 +21,23 @@ internal class WatchMapSceneState(
     private val telemetryRouteEnabled: Boolean,
     streetMapEnabled: Boolean,
     mapGaugesPercent: Int,
+    directionPoint: WatchDirectionPoint? = null,
 ) {
     val navigation = if (frame.navBearingDeg != null && frame.navDistanceM != null && routeStatus?.canDraw(routeId) != false)
         WatchMapNavigation(frame.navBearingDeg, frame.navDistanceM) else null
     val hasNavigation: Boolean get() = navigation != null
+    val nearTarget: Boolean = directionPoint?.nearTarget == true
+    val drawRoute: Boolean get() = hasNavigation && !nearTarget
     val notice = routeStatus?.notice(routeId, frame.navBearingDeg != null && frame.navDistanceM != null && frame.riderEastM != null && frame.riderNorthM != null)
     val drawMap = !ambient
     val drawStreetMap = drawMap && streetMapEnabled
+    val destinationPin: WatchMapPosition? =
+        if (drawMap && frame.mapPosition != null && directionPoint != null) {
+            WatchMapPosition(directionPoint.latitude, directionPoint.longitude)
+        } else {
+            null
+        }
+    val destinationPinFailed: Boolean = routeStatus?.phase == WatchRoutePhase.FAILED
     val target = WatchMapTarget(
         spanM = WatchMapSpan.clamp(if (!hasNavigation && group != null) group.spanM else frame.routeSpanM),
         courseDeg = (if (!hasNavigation && group != null) group.courseDeg else frame.courseDeg)?.toFloat(),

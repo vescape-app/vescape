@@ -2,18 +2,18 @@ import { Pressable, StyleSheet, View } from 'react-native'
 
 import { Text } from '@/components/base/Text'
 import { theme } from '@/constants/theme'
-import { temperatureSymbol } from '@/helpers/units'
+import { presentQuantity } from '@/helpers/units'
 import { useUserPreferences } from '@/hooks/useUserPreferences'
 import {
   OPTIONAL_CHART_METRICS,
-  type ChartTabMetricDef,
+  type ChartMetricDef,
   type ChartToggleMetric,
 } from '@/modules/history/components/historyChartMetrics'
 
 interface HistoryMetricTabsProps {
   activeCharts: ReadonlySet<ChartToggleMetric>
   onToggle: (metric: ChartToggleMetric) => void
-  metrics?: readonly ChartTabMetricDef[]
+  metrics?: readonly ChartMetricDef[]
   columns?: number
 }
 
@@ -23,8 +23,7 @@ export function HistoryMetricTabs({
   metrics = OPTIONAL_CHART_METRICS,
   columns,
 }: HistoryMetricTabsProps) {
-  const { temperatureUnit } = useUserPreferences()
-  const tempUnit = temperatureSymbol(temperatureUnit)
+  const preferences = useUserPreferences()
   const perRow = columns ?? metrics.length
   const wrapped = perRow < metrics.length
   return (
@@ -33,12 +32,10 @@ export function HistoryMetricTabs({
         const active = activeCharts.has(metric.key)
         const lastInRow = index % perRow === perRow - 1
         const firstRow = index < perRow
-        const tabLabel =
-          metric.key === 'tempMotor'
-            ? `Motor ${tempUnit}`
-            : metric.key === 'tempController'
-              ? `Ctrl ${tempUnit}`
-              : metric.tabLabel
+        const lines =
+          metric.quantity === 'temperature'
+            ? [`${metric.shortLabel} ${presentQuantity(metric, preferences).unit}`]
+            : metric.shortLabel.split(/ (.*)/, 2)
         return (
           <Pressable
             key={metric.key}
@@ -60,40 +57,18 @@ export function HistoryMetricTabs({
                 { backgroundColor: active ? metric.color : theme.control.textMuted },
               ]}
             />
-            {tabLabel ? (
-              <Text
-                style={[styles.metricTabText, active && styles.metricTabTextActive]}
-                numberOfLines={1}
-                ellipsizeMode="tail"
-              >
-                {tabLabel}
-              </Text>
-            ) : metric.multilineLabel ? (
-              <View style={styles.metricTabTextStack}>
+            <View style={styles.metricTabTextStack}>
+              {lines.map((line) => (
                 <Text
+                  key={line}
                   style={[styles.metricTabText, active && styles.metricTabTextActive]}
                   numberOfLines={1}
                   ellipsizeMode="tail"
                 >
-                  {metric.multilineLabel[0]}
+                  {line}
                 </Text>
-                <Text
-                  style={[styles.metricTabText, active && styles.metricTabTextActive]}
-                  numberOfLines={1}
-                  ellipsizeMode="tail"
-                >
-                  {metric.multilineLabel[1]}
-                </Text>
-              </View>
-            ) : (
-              <Text
-                style={[styles.metricTabText, active && styles.metricTabTextActive]}
-                numberOfLines={1}
-                ellipsizeMode="tail"
-              >
-                {metric.label}
-              </Text>
-            )}
+              ))}
+            </View>
           </Pressable>
         )
       })}

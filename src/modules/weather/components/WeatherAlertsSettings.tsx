@@ -8,7 +8,7 @@ import {
 } from 'vescape-core'
 
 import { IconButton } from '@/components/base/IconButton'
-import { Text } from '@/components/base/Text'
+import { InlineError } from '@/components/base/InlineError'
 import { PillChoiceRow } from '@/components/forms/PillChoiceRow'
 import { EdgeDrawer } from '@/components/overlays/EdgeDrawer'
 import { SettingsCard } from '@/components/settings/SettingsCard'
@@ -94,7 +94,7 @@ export function WeatherAlertsSettingsView({
           </View>
         </SettingsRow>
       </SettingsCard>
-      {error ? <Text style={styles.error}>{error}</Text> : null}
+      <InlineError message={error} />
     </View>
   )
 }
@@ -148,9 +148,5 @@ const styles = StyleSheet.create({
   choices: {
     paddingHorizontal: 12,
     paddingBottom: 12,
-  },
-  error: {
-    color: theme.status.error.text,
-    fontSize: 12,
   },
 })

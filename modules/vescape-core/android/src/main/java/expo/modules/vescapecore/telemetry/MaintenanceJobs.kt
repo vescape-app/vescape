@@ -98,7 +98,7 @@ internal val MAINTENANCE_JOBS: List<MaintenanceJob> = listOf(TelemetryStorageJob
  */
 internal object RideSummariesJob : MaintenanceJob {
   override val id = "rideSummaries"
-  override val version = 2
+  override val version = 3
   override val requiresNetwork = false
   override val inputKeys = setOf(
     "movingSpeedThresholdKmh",

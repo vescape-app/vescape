@@ -3,6 +3,7 @@ import { ImagesSquareIcon, PlayIcon, PlusIcon } from 'phosphor-react-native'
 import { Pressable, StyleSheet, View, useWindowDimensions } from 'react-native'
 
 import { Button } from '@/components/base/Button'
+import { InlineError } from '@/components/base/InlineError'
 import { Text } from '@/components/base/Text'
 import { theme } from '@/constants/theme'
 import type { MediaAssetInput, MediaHistoryAsset } from '@/modules/history/lib/mediaHistory'
@@ -86,7 +87,7 @@ export function MediaHistoryGallery({
           <MediaGrid assets={unmatched} tileSize={tileSize} onOpenAsset={onOpenAsset} />
         </>
       ) : null}
-      {error ? <Text style={styles.error}>{error}</Text> : null}
+      <InlineError message={error} align="center" />
       <Button
         label="Add Photos & Videos"
         icon={PlusIcon}
@@ -151,12 +152,6 @@ const styles = StyleSheet.create({
   },
   note: {
     color: theme.neutral.textMuted,
-    fontSize: 11,
-    fontWeight: '600',
-    textAlign: 'center',
-  },
-  error: {
-    color: theme.status.error.text,
     fontSize: 11,
     fontWeight: '600',
     textAlign: 'center',

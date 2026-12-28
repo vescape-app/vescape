@@ -44,6 +44,7 @@ CRC: CRC-16/XMODEM, poly=0x1021, init=0x0000, big-endian. Native reassemblers in
 | `COMM_CUSTOM_APP_DATA` | 0x24 | Refloat package commands. Must be CAN-forwarded.                                                                            |
 | `COMM_PING_CAN`        | 0x3E | ESP32 discovers CAN bus devices. Response: `[0x3E, id0, id1, ...]`                                                          |
 | `COMM_BMS_GET_VALUES`  | 0x60 | Smart-BMS values (cell-group voltages, balancing, SoC). CAN-forwarded like other cmds. See [below](#bms-cell-group-values). |
+| `COMM_SHUTDOWN`        | 0x9C | Payload `[force, restart]` (always `[0, 0]`). **No response**; requires VESC 6.05+ and latch hardware. CAN-forwarded.       |
 
 ## Problem: GET_VALUES never responded
 

@@ -18,6 +18,7 @@ final class WatchRouteMirror {
   private var desiredOrigin: WatchGeoPoint?
 
   private var push: (([String: Any]) -> Void)?
+  private var pushTarget: (([String: Any]) -> Void)?
   private var spanM: Double?
   private var publishedRoute: WatchMapRoute?
   private var routeId: UInt32 = 0
@@ -42,15 +43,28 @@ final class WatchRouteMirror {
   }
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/watch/WatchRouteMirror.kt `attach`
-  func attach(to controller: NavigationController, push: @escaping ([String: Any]) -> Void) {
-    lock.withLock { self.push = push }
+  func attach(
+    to controller: NavigationController,
+    push: @escaping ([String: Any]) -> Void,
+    pushDirectionPoint: @escaping ([String: Any]) -> Void = { _ in }
+  ) {
+    lock.withLock {
+      self.push = push
+      self.pushTarget = pushDirectionPoint
+    }
     controller.onPathChange = { [weak self] path in self?.publish(path) }
+    controller.onTargetChange = { [weak self] target, nearTarget in self?.publishTarget(target, nearTarget: nearTarget) }
     publish(controller.currentPath)
+    publishTarget(controller.currentTarget, nearTarget: controller.nearTarget)
   }
 
   func detach(from controller: NavigationController) {
     controller.onPathChange = nil
-    lock.withLock { push = nil }
+    controller.onTargetChange = nil
+    lock.withLock {
+      push = nil
+      pushTarget = nil
+    }
   }
 
   func channelDelivered(_ channel: String) {
@@ -59,6 +73,14 @@ final class WatchRouteMirror {
       committedOrigin = desiredOrigin
       transferFailed = false
     }
+  }
+
+  private func publishTarget(_ target: (latitude: Double, longitude: Double)?, nearTarget: Bool) {
+    let payload = WatchDirectionPointCodec.payload(
+      target.map { WatchDirectionPoint(latitude: $0.latitude, longitude: $0.longitude, nearTarget: nearTarget) }
+    )
+    let pushTarget: (([String: Any]) -> Void)? = lock.withLock { self.pushTarget }
+    pushTarget?(payload)
   }
 
   private func publish(_ path: [(latitude: Double, longitude: Double)]?) {

@@ -63,7 +63,7 @@ func createBoardLinkFlow(
       scheduler: scheduler,
       openTransport: { bleId, listener, scheduler in
         if isVirtualBoardId(bleId), let transport = VirtualBoards.create(
-          deviceId: bleId, listener: listener, scheduler: scheduler, onLocation: { _ in }
+          deviceId: bleId, listener: listener, scheduler: scheduler
         ) {
           return transport
         }

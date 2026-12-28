@@ -20,6 +20,7 @@ import com.google.android.gms.wearable.DataMapItem
 import com.google.android.gms.wearable.MessageClient
 import com.google.android.gms.wearable.Wearable
 import com.google.android.gms.tasks.Tasks
+import expo.modules.vescapecore.watch.WATCH_DIRECTION_POINT_PATH
 import expo.modules.vescapecore.watch.WATCH_MAP_TILE_ASSET
 import expo.modules.vescapecore.watch.WatchMapTile
 import expo.modules.vescapecore.watch.WATCH_RIDE_TOGETHER_PATH
@@ -77,7 +78,7 @@ class MainActivity : ComponentActivity() {
                     continue
                 }
                 val battery = if (!deleted && path == LAST_BATTERY_PATH) decodeLastBatteryItem(item) else null
-                val bytes = if (!deleted && (path == ROUTE_PATH || path == WATCH_RIDE_NOTICES_PATH)) item.data else null
+                val bytes = if (!deleted && (path == ROUTE_PATH || path == WATCH_DIRECTION_POINT_PATH || path == WATCH_RIDE_NOTICES_PATH)) item.data else null
                 val payload = if (!deleted && path in setOf(SETTINGS_PATH, WEATHER_PATH, BOARD_PATH)) dataMapOf(item) else null
                 if (path == WATCH_RIDE_NOTICES_PATH) {
                     runOnUiThread { MirrorIntakeState.acceptRideNotices { acceptRideNotices(bytes) } }
@@ -87,6 +88,7 @@ class MainActivity : ComponentActivity() {
                     MirrorIntakeState.apply {
                         when (path) {
                             ROUTE_PATH -> acceptRoute(bytes)
+                            WATCH_DIRECTION_POINT_PATH -> acceptDirectionPoint(bytes)
                             SETTINGS_PATH -> acceptSettings(payload)
                             WEATHER_PATH -> acceptWeather(payload)
                             BOARD_PATH -> acceptBoard(payload)
@@ -149,11 +151,12 @@ class MainActivity : ComponentActivity() {
         dataClient.dataItems.addOnSuccessListener { items ->
             try {
                 val route = items.firstOrNull { it.uri.path == ROUTE_PATH }?.data
+                val directionPoint = items.firstOrNull { it.uri.path == WATCH_DIRECTION_POINT_PATH }?.data
                 val settings = items.firstOrNull { it.uri.path == SETTINGS_PATH }?.let(::dataMapOf)
                 val weather = items.firstOrNull { it.uri.path == WEATHER_PATH }?.let(::dataMapOf)
                 val board = items.firstOrNull { it.uri.path == BOARD_PATH }?.let(::dataMapOf)
                 val rideNotices = items.firstOrNull { it.uri.path == WATCH_RIDE_NOTICES_PATH }?.data
-                MirrorIntakeState.acceptRideNotices { restoreColdState(route, settings, weather, board, rideNotices) }
+                MirrorIntakeState.acceptRideNotices { restoreColdState(route, settings, weather, board, rideNotices, directionPoint) }
                 LastBatteryState.battery.value = items.firstOrNull { it.uri.path == LAST_BATTERY_PATH }?.let(::decodeLastBatteryItem)
                 MapTileState.replace(
                     items.mapNotNull { item ->

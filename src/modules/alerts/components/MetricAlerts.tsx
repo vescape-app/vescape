@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { StyleSheet, View } from 'react-native'
 import type { SharedValue } from 'react-native-reanimated'
 
+import { InlineError } from '@/components/base/InlineError'
 import { Text } from '@/components/base/Text'
 import { theme } from '@/constants/theme'
 import {
@@ -54,7 +55,7 @@ export function MetricAlerts({
         />
       ) : null}
 
-      {controller.presetError ? <Text style={styles.error}>{controller.presetError}</Text> : null}
+      <InlineError message={controller.presetError} />
 
       {batteryBlocked ? (
         <Text style={styles.note}>
@@ -99,11 +100,6 @@ const styles = StyleSheet.create({
   },
   rules: {
     gap: 8,
-  },
-  error: {
-    color: theme.status.error.text,
-    fontSize: 12,
-    lineHeight: 16,
   },
   note: {
     color: theme.neutral.textMuted,

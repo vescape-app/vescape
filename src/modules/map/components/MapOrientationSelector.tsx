@@ -1,4 +1,6 @@
-import { useColoredActionForeground, useResolvedColor, useThemeStore } from '@/hooks/useTheme'
+import { useThemeStore } from '@/hooks/useTheme'
+import { useAccentColor } from '@/components/controls/accent'
+import { useSurfaceColors } from '@/components/controls/surface'
 import {
   ArrowUpIcon,
   ArrowsClockwiseIcon,
@@ -34,11 +36,11 @@ export function MapOrientationSelector({
   onSelect,
 }: MapOrientationSelectorProps) {
   const light = useThemeStore((state) => state.resolvedTheme === 'light')
-  const activeForeground = useColoredActionForeground(theme.palette.green.color)
-  const inactiveForeground = useResolvedColor(
-    light ? theme.palette.green.color : theme.palette.mono.white,
-  )
-  const collapsedForeground = theme.palette.mono.white
+  const activeForeground = useAccentColor('green', 'icon', 'control')
+  const inactiveLightForeground = useAccentColor('green', 'icon', 'neutral')
+  const controlSurface = useSurfaceColors('control')
+  const inactiveForeground = light ? inactiveLightForeground : controlSurface.icon
+  const collapsedForeground = controlSurface.icon
   const iconSize = size === 'sm' ? 18 : 21
   const optionIconSize = size === 'sm' ? 17 : 20
   const freeRotateIconStyle = useAnimatedStyle(() => ({

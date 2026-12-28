@@ -136,7 +136,6 @@ export function BottomTelemetryStrip({
         <Animated.View style={[styles.rim, revealStyle]}>
           <RimTempArc
             side="left"
-            label="Motor"
             metric={telemetry.motorTemp}
             value={tick.motorTemp}
             radius={radius}
@@ -193,7 +192,6 @@ export function BottomTelemetryStrip({
           </View>
           <RimTempArc
             side="right"
-            label="Ctrl"
             metric={telemetry.controllerTemp}
             value={tick.controllerTemp}
             radius={radius}

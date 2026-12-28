@@ -284,7 +284,9 @@ composite primary key `(board_id, id)`.
 
 Legal Mode is durable per-Board state in `board_settings`, independent of Board-owned Alert Rule
 rows. Native combines that Board's `legalMode.enabled` with the app-wide Legal Policy jurisdiction
-and adds a virtual geiger speed rule whenever rules load. Nothing is written to `alerts`.
+and adds a virtual geiger speed rule whenever rules load. Nothing is written to `alerts`. The speeds
+come from the active Legal Policy Document, and a new document reloads the rules: see
+[legal-policies.md](./legal-policies.md).
 
 ## Storage note
 

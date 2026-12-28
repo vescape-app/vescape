@@ -3,6 +3,7 @@ import { XIcon, type Icon } from 'phosphor-react-native'
 
 import { Button } from '@/components/base/Button'
 import { IconButton } from '@/components/base/IconButton'
+import { InlineError } from '@/components/base/InlineError'
 import { Text } from '@/components/base/Text'
 import { useResolvedSecondaryWidgetSurface } from '@/components/widgets/widgetSurface'
 import { theme, type ThemeColor } from '@/constants/theme'
@@ -83,7 +84,7 @@ export function ActionCard({
         />
       ) : null}
       {error ? (
-        <Text style={styles.error}>{error}</Text>
+        <InlineError message={error} align="center" />
       ) : note ? (
         <Text style={styles.note}>{note}</Text>
       ) : null}
@@ -139,11 +140,6 @@ const styles = StyleSheet.create({
   },
   note: {
     color: theme.neutral.textMuted,
-    fontSize: 12,
-    textAlign: 'center',
-  },
-  error: {
-    color: theme.status.error.text,
     fontSize: 12,
     textAlign: 'center',
   },

@@ -1,7 +1,8 @@
 import type { TrioIcons } from '@/components/base/IconTrio'
+import { InlineError } from '@/components/base/InlineError'
 import { PageScrollView } from '@/components/base/PageScrollView'
 import { useState } from 'react'
-import { Alert, Linking, Platform, StyleSheet } from 'react-native'
+import { Linking, Platform, StyleSheet } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import {
   BluetoothConnectedIcon,
@@ -28,11 +29,9 @@ import {
   ensureBackgroundLocation,
   hasBackgroundLocation,
 } from '@/modules/settings/hooks/usePermissions'
+import { useAsyncAction } from '@/hooks/useAsyncAction'
 
-const alertCompanionError = (error: unknown, fallback: string) => {
-  const message = companionErrorMessage(error, fallback)
-  if (message) Alert.alert('Auto start app', message)
-}
+const MASTER = 'master'
 
 const AUTOMATION_ICONS: TrioIcons = [
   { icon: RecordIcon, accent: 'red' },
@@ -78,32 +77,14 @@ export default function AutomationSettingsScreen() {
   const [bgLocationPrompt, setBgLocationPrompt] = useState(false)
   const [disconnectPrompt, setDisconnectPrompt] = useState(false)
   const [pendingBoardId, setPendingBoardId] = useState<string | null>(null)
-  const [busyBoardId, setBusyBoardId] = useState<string | null>(null)
-  const [masterBusy, setMasterBusy] = useState(false)
+  const { run, pendingKeys, error } = useAsyncAction<string>()
 
-  const onCompanionToggle = async (enabled: boolean) => {
-    setMasterBusy(true)
-    try {
-      await setCompanionPresence(enabled)
-    } catch (error) {
-      console.warn('Companion presence toggle failed', error)
-      alertCompanionError(error, 'Could not change auto start')
-    } finally {
-      setMasterBusy(false)
-    }
-  }
+  const runCompanion = (key: string, task: () => Promise<unknown>, fallback: string) =>
+    run(task, (cause) => companionErrorMessage(cause, fallback), key)
 
   const enableCompanion = async (boardId: string) => {
-    setBusyBoardId(boardId)
-    try {
-      await addCompanionBoard(boardId)
-    } catch (error) {
-      console.warn('Companion presence toggle failed', error)
-      alertCompanionError(error, 'Could not enable auto start')
-    } finally {
-      setBusyBoardId(null)
-      setPendingBoardId(null)
-    }
+    await runCompanion(boardId, () => addCompanionBoard(boardId), 'Could not enable auto start')
+    setPendingBoardId(null)
   }
 
   const continueEnable = async (boardId: string) => {
@@ -122,18 +103,6 @@ export default function AutomationSettingsScreen() {
       return
     }
     await continueEnable(boardId)
-  }
-
-  const onRemoveCompanionBoard = async (boardId: string) => {
-    setBusyBoardId(boardId)
-    try {
-      await removeCompanionBoard(boardId)
-    } catch (error) {
-      console.warn('Companion presence removal failed', error)
-      alertCompanionError(error, 'Could not turn this board off')
-    } finally {
-      setBusyBoardId(null)
-    }
   }
 
   const onBgLocationConfirm = async () => {
@@ -155,22 +124,37 @@ export default function AutomationSettingsScreen() {
         />
 
         {Platform.OS === 'android' ? (
-          <AutoStartCard
-            enabled={companionPresenceEnabled}
-            boards={linkedBoards}
-            armedBoardIds={companionPresenceBoards.map((board) => board.boardId)}
-            cooldownMinutes={companionPresenceCooldownMinutes}
-            busyBoardId={busyBoardId}
-            masterBusy={masterBusy}
-            onToggle={(enabled) => void onCompanionToggle(enabled)}
-            onEnableBoard={(boardId) => void onAddCompanionBoard(boardId)}
-            onDisableBoard={(boardId) => void onRemoveCompanionBoard(boardId)}
-            onCooldownChange={(minutes) => {
-              if (minutes !== companionPresenceCooldownMinutes) {
-                void set('companionPresenceCooldownMinutes', minutes)
+          <>
+            <AutoStartCard
+              enabled={companionPresenceEnabled}
+              boards={linkedBoards}
+              armedBoardIds={companionPresenceBoards.map((board) => board.boardId)}
+              cooldownMinutes={companionPresenceCooldownMinutes}
+              busyBoardId={pendingKeys.find((key) => key !== MASTER) ?? null}
+              masterBusy={pendingKeys.includes(MASTER)}
+              onToggle={(enabled) =>
+                void runCompanion(
+                  MASTER,
+                  () => setCompanionPresence(enabled),
+                  'Could not change auto start',
+                )
               }
-            }}
-          />
+              onEnableBoard={(boardId) => void onAddCompanionBoard(boardId)}
+              onDisableBoard={(boardId) =>
+                void runCompanion(
+                  boardId,
+                  () => removeCompanionBoard(boardId),
+                  'Could not turn this board off',
+                )
+              }
+              onCooldownChange={(minutes) => {
+                if (minutes !== companionPresenceCooldownMinutes) {
+                  void set('companionPresenceCooldownMinutes', minutes)
+                }
+              }}
+            />
+            <InlineError message={error} />
+          </>
         ) : null}
 
         <SettingsSectionTitle>Connection</SettingsSectionTitle>
