@@ -16,6 +16,7 @@ import Reanimated from 'react-native-reanimated'
 import type { Icon } from 'phosphor-react-native'
 
 import { Text } from '@/components/base/Text'
+import { SurfaceProvider } from '@/components/controls/surface'
 import { NativeScrollGestureContext } from '@/components/gestures/NativeScrollGestureContext'
 import { GrabZone, StickyChrome, useEdgeDrawerChrome } from '@/components/overlays/EdgeDrawerChrome'
 import { useEdgeDrawerDismissal } from '@/components/overlays/useEdgeDrawerDismissal'
@@ -230,109 +231,113 @@ export function EdgeDrawer({
       onRequestClose={focusActive ? focusController.close : (onBack ?? close)}
       onShow={startOpen}
     >
-      <GestureHandlerRootView testID={testID} style={styles.modalGestureRoot}>
-        <View style={styles.drawer}>
-          <Reanimated.View style={[StyleSheet.absoluteFill, backdropStyle]}>
-            {canBlur ? (
-              <BlurView
-                pointerEvents="none"
-                style={StyleSheet.absoluteFill}
-                blurTarget={blurTarget}
-                blurMethod={ANDROID_BLUR_METHOD}
-                intensity={40}
-                tint={blurTint}
-              />
-            ) : null}
-            <View pointerEvents="none" style={[StyleSheet.absoluteFill, scrimStyle]} />
-            <Pressable style={StyleSheet.absoluteFill} onPress={close} />
-          </Reanimated.View>
-        </View>
-        <Reanimated.View
-          pointerEvents={closing ? 'none' : 'auto'}
-          style={[styles.drawer, presenceStyle]}
-        >
-          <View ref={focusRootRef} collapsable={false} style={styles.focusRoot}>
-            <NativeScrollGestureContext.Provider value={nativeScrollGesture}>
-              <GestureDetector gesture={nativeScrollGesture}>
-                {virtualizedContent ? (
-                  <Reanimated.FlatList
-                    ref={scrollRef as React.RefObject<FlatList<unknown>>}
-                    data={virtualizedContent.data as unknown[]}
-                    renderItem={virtualizedContent.renderItem}
-                    keyExtractor={virtualizedContent.keyExtractor}
-                    getItemLayout={withListHeaderLayout(
-                      virtualizedContent.getItemLayout,
-                      listHeaderHeight,
-                    )}
-                    ListHeaderComponent={listHeader}
-                    ListHeaderComponentStyle={styles.stickyCell}
-                    ListFooterComponentStyle={styles.stickyCell}
-                    removeClippedSubviews={false}
-                    ListEmptyComponent={virtualizedContent.empty}
-                    ListFooterComponent={listFooter}
-                    ItemSeparatorComponent={virtualizedContent.separator}
-                    contentContainerStyle={styles.virtualizedContent}
-                    onEndReached={virtualizedContent.onEndReached}
-                    onEndReachedThreshold={virtualizedContent.onEndReachedThreshold ?? 0.6}
-                    onContentSizeChange={handleContentSizeChange}
-                    onScroll={scrollHandler}
-                    onScrollBeginDrag={handleScrollBeginDrag}
-                    onScrollEndDrag={handleScrollEndDrag}
-                    onMomentumScrollEnd={handleScrollEnd}
-                    scrollEnabled={!closing && !focusActive}
-                    scrollEventThrottle={16}
-                    showsVerticalScrollIndicator={false}
-                    bounces={false}
-                    scrollsToTop={false}
-                    overScrollMode="never"
-                    testID={virtualizedContent.testID}
-                    initialNumToRender={8}
-                    maxToRenderPerBatch={8}
-                    windowSize={7}
-                  />
-                ) : (
-                  <Reanimated.ScrollView
-                    ref={
-                      scrollRef as React.RefObject<React.ComponentRef<typeof Reanimated.ScrollView>>
-                    }
-                    keyboardShouldPersistTaps={keyboardShouldPersistTaps}
-                    onContentSizeChange={handleContentSizeChange}
-                    onScroll={scrollHandler}
-                    onScrollBeginDrag={handleScrollBeginDrag}
-                    onScrollEndDrag={handleScrollEndDrag}
-                    onMomentumScrollEnd={handleScrollEnd}
-                    scrollEnabled={!closing && !focusActive}
-                    scrollEventThrottle={16}
-                    showsVerticalScrollIndicator={false}
-                    bounces={false}
-                    scrollsToTop={false}
-                    overScrollMode="never"
-                  >
-                    {!opensFromTop ? emptyDismissArea : null}
-                    <View
-                      style={[
-                        styles.drawerBody,
-                        opensFromTop ? undefined : { paddingBottom: edgePadding },
-                      ]}
-                    >
-                      {leadingChrome}
-                      <WidgetFocusProvider host={focus}>
-                        <View style={styles.drawerContent}>{children}</View>
-                      </WidgetFocusProvider>
-                      {trailingChrome}
-                    </View>
-                    {opensFromTop ? emptyDismissArea : null}
-                  </Reanimated.ScrollView>
-                )}
-              </GestureDetector>
-            </NativeScrollGestureContext.Provider>
-            {overlay ? leadingChrome : null}
-            {overlay ? trailingChrome : null}
-            <GrabZone {...chrome.grabZone} testID={testID ? `${testID}-grabber` : undefined} />
-            <WidgetFocusOverlay host={focus} />
+      <SurfaceProvider surface="neutral">
+        <GestureHandlerRootView testID={testID} style={styles.modalGestureRoot}>
+          <View style={styles.drawer}>
+            <Reanimated.View style={[StyleSheet.absoluteFill, backdropStyle]}>
+              {canBlur ? (
+                <BlurView
+                  pointerEvents="none"
+                  style={StyleSheet.absoluteFill}
+                  blurTarget={blurTarget}
+                  blurMethod={ANDROID_BLUR_METHOD}
+                  intensity={40}
+                  tint={blurTint}
+                />
+              ) : null}
+              <View pointerEvents="none" style={[StyleSheet.absoluteFill, scrimStyle]} />
+              <Pressable style={StyleSheet.absoluteFill} onPress={close} />
+            </Reanimated.View>
           </View>
-        </Reanimated.View>
-      </GestureHandlerRootView>
+          <Reanimated.View
+            pointerEvents={closing ? 'none' : 'auto'}
+            style={[styles.drawer, presenceStyle]}
+          >
+            <View ref={focusRootRef} collapsable={false} style={styles.focusRoot}>
+              <NativeScrollGestureContext.Provider value={nativeScrollGesture}>
+                <GestureDetector gesture={nativeScrollGesture}>
+                  {virtualizedContent ? (
+                    <Reanimated.FlatList
+                      ref={scrollRef as React.RefObject<FlatList<unknown>>}
+                      data={virtualizedContent.data as unknown[]}
+                      renderItem={virtualizedContent.renderItem}
+                      keyExtractor={virtualizedContent.keyExtractor}
+                      getItemLayout={withListHeaderLayout(
+                        virtualizedContent.getItemLayout,
+                        listHeaderHeight,
+                      )}
+                      ListHeaderComponent={listHeader}
+                      ListHeaderComponentStyle={styles.stickyCell}
+                      ListFooterComponentStyle={styles.stickyCell}
+                      removeClippedSubviews={false}
+                      ListEmptyComponent={virtualizedContent.empty}
+                      ListFooterComponent={listFooter}
+                      ItemSeparatorComponent={virtualizedContent.separator}
+                      contentContainerStyle={styles.virtualizedContent}
+                      onEndReached={virtualizedContent.onEndReached}
+                      onEndReachedThreshold={virtualizedContent.onEndReachedThreshold ?? 0.6}
+                      onContentSizeChange={handleContentSizeChange}
+                      onScroll={scrollHandler}
+                      onScrollBeginDrag={handleScrollBeginDrag}
+                      onScrollEndDrag={handleScrollEndDrag}
+                      onMomentumScrollEnd={handleScrollEnd}
+                      scrollEnabled={!closing && !focusActive}
+                      scrollEventThrottle={16}
+                      showsVerticalScrollIndicator={false}
+                      bounces={false}
+                      scrollsToTop={false}
+                      overScrollMode="never"
+                      testID={virtualizedContent.testID}
+                      initialNumToRender={8}
+                      maxToRenderPerBatch={8}
+                      windowSize={7}
+                    />
+                  ) : (
+                    <Reanimated.ScrollView
+                      ref={
+                        scrollRef as React.RefObject<
+                          React.ComponentRef<typeof Reanimated.ScrollView>
+                        >
+                      }
+                      keyboardShouldPersistTaps={keyboardShouldPersistTaps}
+                      onContentSizeChange={handleContentSizeChange}
+                      onScroll={scrollHandler}
+                      onScrollBeginDrag={handleScrollBeginDrag}
+                      onScrollEndDrag={handleScrollEndDrag}
+                      onMomentumScrollEnd={handleScrollEnd}
+                      scrollEnabled={!closing && !focusActive}
+                      scrollEventThrottle={16}
+                      showsVerticalScrollIndicator={false}
+                      bounces={false}
+                      scrollsToTop={false}
+                      overScrollMode="never"
+                    >
+                      {!opensFromTop ? emptyDismissArea : null}
+                      <View
+                        style={[
+                          styles.drawerBody,
+                          opensFromTop ? undefined : { paddingBottom: edgePadding },
+                        ]}
+                      >
+                        {leadingChrome}
+                        <WidgetFocusProvider host={focus}>
+                          <View style={styles.drawerContent}>{children}</View>
+                        </WidgetFocusProvider>
+                        {trailingChrome}
+                      </View>
+                      {opensFromTop ? emptyDismissArea : null}
+                    </Reanimated.ScrollView>
+                  )}
+                </GestureDetector>
+              </NativeScrollGestureContext.Provider>
+              {overlay ? leadingChrome : null}
+              {overlay ? trailingChrome : null}
+              <GrabZone {...chrome.grabZone} testID={testID ? `${testID}-grabber` : undefined} />
+              <WidgetFocusOverlay host={focus} />
+            </View>
+          </Reanimated.View>
+        </GestureHandlerRootView>
+      </SurfaceProvider>
     </Modal>
   )
 }

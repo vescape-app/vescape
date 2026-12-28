@@ -2,6 +2,7 @@ import { formatDateTime } from '@/helpers/time'
 import { useUserPreferences } from '@/hooks/useUserPreferences'
 import { useState } from 'react'
 import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native'
+import { InlineError } from '@/components/base/InlineError'
 import { PageScrollView } from '@/components/base/PageScrollView'
 import { Text } from '@/components/base/Text'
 import { BluetoothIcon, PackageIcon, RecordIcon, TrashIcon } from 'phosphor-react-native'
@@ -34,9 +35,6 @@ export function DebugRecordingsScreen() {
     (state) => state.boards.find((board) => board.id === state.activeBoardId)?.name ?? null,
   )
 
-  const busy =
-    debug.replayingName != null || debug.exportingName != null || debug.deletingName != null
-
   const confirmDelete = async () => {
     if (!pendingDelete) return
     await debug.deleteRecording(pendingDelete)
@@ -50,11 +48,11 @@ export function DebugRecordingsScreen() {
 
   const replayButton = (name: string) => (
     <Button
-      label={debug.replayingName === name ? 'Starting...' : 'Replay'}
+      label={debug.isPending('replay', name) ? 'Starting...' : 'Replay'}
       size="sm"
       variant="secondary"
-      loading={debug.replayingName === name}
-      disabled={busy || replayBoardName == null}
+      loading={debug.isPending('replay', name)}
+      disabled={debug.busy || replayBoardName == null}
       onPress={() => void startReplay(name)}
     />
   )
@@ -87,17 +85,13 @@ export function DebugRecordingsScreen() {
 
         <View style={styles.recordingsHeading}>
           <SettingsSectionTitle>Recordings</SettingsSectionTitle>
-          <Pressable onPress={() => void debug.refresh()} disabled={debug.loading}>
+          <Pressable onPress={debug.refresh} disabled={debug.loading}>
             <Text style={styles.refreshText}>{debug.loading ? 'Loading...' : 'Refresh'}</Text>
           </Pressable>
         </View>
 
-        {debug.error ? (
-          <Text style={styles.errorText} selectable>
-            {debug.error}
-          </Text>
-        ) : null}
-        {debug.loading ? (
+        <InlineError message={debug.error} selectable />
+        {debug.loading && debug.recordings.length === 0 ? (
           <ActivityIndicator color={theme.palette.sky.color} />
         ) : debug.recordings.length === 0 ? (
           <Text style={styles.emptyText}>No debug recordings yet.</Text>
@@ -114,20 +108,20 @@ export function DebugRecordingsScreen() {
                   <View style={styles.rowActions}>
                     {replayButton(recording.name)}
                     <Button
-                      label={debug.exportingName === recording.name ? 'Exporting...' : 'Export'}
+                      label={debug.isPending('export', recording.name) ? 'Exporting...' : 'Export'}
                       size="sm"
                       variant="secondary"
-                      loading={debug.exportingName === recording.name}
-                      disabled={busy}
-                      onPress={() => void debug.exportRecording(recording)}
+                      loading={debug.isPending('export', recording.name)}
+                      disabled={debug.busy}
+                      onPress={() => void debug.exportRecording(recording.name)}
                     />
                     <Pressable
                       hitSlop={8}
-                      disabled={busy}
+                      disabled={debug.busy}
                       onPress={() => setPendingDelete(recording.name)}
                       style={styles.deleteButton}
                     >
-                      {debug.deletingName === recording.name ? (
+                      {debug.isPending('delete', recording.name) ? (
                         <ActivityIndicator size="small" color={theme.status.error.color} />
                       ) : (
                         <TrashIcon size={20} color={theme.status.error.color} />
@@ -164,7 +158,7 @@ export function DebugRecordingsScreen() {
         message={`Permanently delete "${pendingDelete ?? ''}". This cannot be undone.`}
         confirmLabel="Delete"
         destructive
-        loading={debug.deletingName != null}
+        loading={debug.busy}
         onConfirm={() => void confirmDelete()}
         onCancel={() => setPendingDelete(null)}
       />
@@ -199,10 +193,6 @@ const styles = StyleSheet.create({
     color: theme.palette.sky.color,
     fontSize: 13,
     fontWeight: '700',
-  },
-  errorText: {
-    color: theme.status.error.color,
-    fontSize: 12,
   },
   replayBoardText: {
     color: theme.neutral.textMuted,

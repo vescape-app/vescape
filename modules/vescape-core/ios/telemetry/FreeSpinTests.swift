@@ -61,11 +61,38 @@ final class FreeSpinTests: XCTestCase {
     XCTAssertEqual(freeSpin(result), [false, true, true, false])
   }
 
-  func testSpinTimesOutAfterFifteenSecondsWhileTheMotorWorks() {
-    let result = sanitizeTelemetrySamples(spinUp + (1...17).map { sample(500 + Int64($0) * 1_000, 40, 10) })
+  func testSpinTimesOutAfterTenSecondsWhileTheMotorWorks() {
+    let result = sanitizeTelemetrySamples(spinUp + (1...12).map { sample(500 + Int64($0) * 1_000, 40, 6) })
 
-    XCTAssertTrue(freeSpin(result)[1..<16].allSatisfy { $0 })
+    XCTAssertTrue(freeSpin(result)[1..<11].allSatisfy { $0 })
     XCTAssertEqual(Array(freeSpin(result).suffix(2)), [false, false])
+  }
+
+  func testSteadyRidingAfterASpinReleasesTheLatchWellUnderTimeout() {
+    let atTwoHz = sanitizeTelemetrySamples(spinUp + (1...6).map { sample(500 + Int64($0) * 500, 40, 10) })
+    XCTAssertEqual(freeSpin(atTwoHz), [false, true, true, true, false, false, false, false])
+
+    let atTenHz = sanitizeTelemetrySamples(spinUp + (1...25).map { sample(500 + Int64($0) * 100, 40, 10) })
+    let firstReleasedIndex = atTenHz.samples.indices.first { $0 >= 2 && !atTenHz.samples[$0].excludedFromMaxSpeed }!
+    XCTAssertLessThanOrEqual(500 + Int64(firstReleasedIndex - 1) * 100, 2_000)
+
+    let coastThenSteady = sanitizeTelemetrySamples(
+      spinUp +
+        (1...6).map { sample(500 + Int64($0) * 500, 40, 2) } +
+        (7...10).map { sample(500 + Int64($0) * 500, 40, 12) }
+    )
+    XCTAssertTrue(freeSpin(coastThenSteady)[1..<8].allSatisfy { $0 })
+    XCTAssertEqual(Array(freeSpin(coastThenSteady).suffix(2)), [false, false])
+  }
+
+  func testShortSampleWobbleAt100MsIsNotASpin() {
+    let wobble = (0...20).map { i in
+      sample(Int64(i) * 100, i % 2 == 0 ? 20 : 21, 5)
+    }
+
+    let result = sanitizeTelemetrySamples(wobble)
+
+    XCTAssertTrue(freeSpin(result).allSatisfy { !$0 })
   }
 
   func testWheelHeldAtTheSpeedLimitInTheAirStaysExcludedPastTheTimeout() {
@@ -82,6 +109,42 @@ final class FreeSpinTests: XCTestCase {
     )
 
     XCTAssertEqual(freeSpin(second), [true, true])
+  }
+
+  func testASpinWindowCrossingAFlushBoundaryIsStillDetected() {
+    let first = sanitizeTelemetrySamples([sample(0, 20, 10), sample(100, 20, 10), sample(200, 20, 10)])
+    let second = sanitizeTelemetrySamples(
+      [sample(300, 40, 5), sample(400, 40, 1)],
+      freeSpinCarry: first.freeSpinCarry
+    )
+
+    XCTAssertEqual(freeSpin(first), [false, false, false])
+    XCTAssertEqual(freeSpin(second), [true, true])
+  }
+
+  func testFullRateAndTwoHzSubsetAgreeOnSharedSamples() {
+    let fullRate = (0...90).map { i -> BucketTelemetryPoint in
+      let atMs = Int64(i) * 100
+      if atMs <= 2_000 {
+        return sample(atMs, i % 2 == 0 ? 20 : 21, 5)
+      } else if atMs <= 2_500 {
+        return sample(atMs, 20 + Double(atMs - 2_000) / 500.0 * 20, 5)
+      } else if atMs <= 4_000 {
+        return sample(atMs, 40, 1)
+      } else {
+        return sample(atMs, 40, 12)
+      }
+    }
+    let twoHz = fullRate.filter { $0.capturedAtMs % 500 == 0 }
+
+    let fullResult = sanitizeTelemetrySamples(fullRate)
+    let twoHzResult = sanitizeTelemetrySamples(twoHz)
+
+    let fullShared = fullRate.indices
+      .filter { fullRate[$0].capturedAtMs % 500 == 0 }
+      .map { fullResult.samples[$0].excludedFromMaxSpeed }
+    XCTAssertTrue(freeSpin(twoHzResult).contains(true))
+    XCTAssertEqual(freeSpin(twoHzResult), fullShared)
   }
 
   func testBoardsAreReadSeparately() {

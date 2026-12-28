@@ -27,6 +27,7 @@ import { LegalMapWidget, LegalModeWidget } from '@/screens/main/overlays/TuneDra
 import { useBleStore } from '@/modules/board/store/bleStore'
 import { useBoardStore } from '@/modules/board/store/boardStore'
 import { useLegalModeToggle } from '@/modules/legal/hooks/useLegalModeToggle'
+import { useLegalPolicyStore } from '@/modules/legal/store/legalPolicyStore'
 import { useSettingsStore } from '@/modules/settings/store/settingsStore'
 import { useBoardTuneProfiles } from '@/modules/tune/hooks/useBoardTuneProfiles'
 
@@ -88,9 +89,10 @@ export function BoardDrawer({
   )
   const legalPolicyReference = useSettingsStore((state) => state.legalPolicy)
   const { setLegalMode, errorModal } = useLegalModeToggle(activeBoardId)
+  const legalPolicies = useLegalPolicyStore((state) => state.policies)
   const legalPolicy = useMemo(
-    () => legalPolicyFromReference(legalPolicyReference),
-    [legalPolicyReference],
+    () => legalPolicyFromReference(legalPolicies, legalPolicyReference),
+    [legalPolicies, legalPolicyReference],
   )
   const showLegalWarning =
     legalPolicy?.status === 'restricted' || legalPolicy?.status === 'notRoadLegal'

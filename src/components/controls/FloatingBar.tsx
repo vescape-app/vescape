@@ -10,9 +10,11 @@ import {
 } from 'react-native'
 import Animated, { type AnimatedStyle } from 'react-native-reanimated'
 import { Text } from '@/components/base/Text'
+import { useAccentColor } from '@/components/controls/accent'
+import { SurfaceProvider } from '@/components/controls/surface'
 
 import { interaction, theme, type ThemeColor } from '@/constants/theme'
-import { useColoredActionForeground, useResolvedColor } from '@/hooks/useTheme'
+import { useResolvedColor } from '@/hooks/useTheme'
 
 interface FloatingBarFrameProps {
   bottomOffset?: number
@@ -64,7 +66,8 @@ export function FloatingBarFrame({ bottomOffset = 16, children }: FloatingBarFra
 
 export function FloatingStatusPill({ pill }: { pill: FloatingStatusPillModel }) {
   const accent = pill.kind === 'spinner' ? pill.color : pill.buttonBg
-  const resolvedAccent = useColoredActionForeground(accent)
+  const resolvedAccent = useAccentColor(accent, 'icon', 'control')
+  const spinnerTextColor = useAccentColor(accent, 'text', 'control')
   const shellBackground = useResolvedColor(
     pill.kind === 'spinner' ? theme.control.background : pill.bg,
   )
@@ -106,7 +109,7 @@ export function FloatingStatusPill({ pill }: { pill: FloatingStatusPillModel }) 
         ) : null}
       </Animated.View>
       <Text
-        style={[styles.pillText, { color: isSpinner ? resolvedAccent : pill.textColor }]}
+        style={[styles.pillText, { color: isSpinner ? spinnerTextColor : pill.textColor }]}
         numberOfLines={1}
       >
         {pill.text}
@@ -134,7 +137,7 @@ export function FloatingStatusPill({ pill }: { pill: FloatingStatusPillModel }) 
         {pill.text}
       </Text>
       <Animated.View style={{ ...styles.pillShell, ...shellStyle, ...STATUS_TRANSITION }}>
-        {content}
+        <SurfaceProvider surface="control">{content}</SurfaceProvider>
       </Animated.View>
     </View>
   )

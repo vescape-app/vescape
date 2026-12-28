@@ -3,6 +3,7 @@ import { InfoIcon, WarningIcon, WarningOctagonIcon, type Icon } from 'phosphor-r
 
 import type { CommunityMessage, CommunityMessageAction, CommunityMessageType } from 'vescape-core'
 import { Button } from '@/components/base/Button'
+import { InlineError } from '@/components/base/InlineError'
 import { Markdown } from '@/components/base/Markdown'
 import { FadeCardModal } from '@/components/modals/FadeCardModal'
 import { theme, type ThemeColor } from '@/constants/theme'
@@ -15,6 +16,7 @@ const TYPE_STYLE: Record<CommunityMessageType, { icon: Icon; color: ThemeColor; 
 
 interface CommunityMessageModalProps {
   message: CommunityMessage | null
+  error?: string | null
   onDismiss: () => void
   onAction: (action: CommunityMessageAction) => void
   onExited?: () => void
@@ -22,6 +24,7 @@ interface CommunityMessageModalProps {
 
 export function CommunityMessageModal({
   message,
+  error,
   onDismiss,
   onAction,
   onExited,
@@ -56,6 +59,7 @@ export function CommunityMessageModal({
       onExited={onExited}
     >
       <Markdown>{rendered.body}</Markdown>
+      <InlineError message={error} />
     </FadeCardModal>
   )
 }

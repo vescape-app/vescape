@@ -294,6 +294,7 @@ struct MirrorScreen: View {
       awayFocus: awayFocus,
       route: link.route,
       routeStatus: link.routeStatus,
+      directionPoint: link.directionPoint,
       rideTogether: link.rideTogether,
       navArrowEnabled: link.settings.navArrowEnabled,
       telemetryTrailEnabled: link.settings.telemetryTrailEnabled,

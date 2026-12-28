@@ -3,6 +3,7 @@ import type { Icon } from 'phosphor-react-native'
 
 import { Text } from '@/components/base/Text'
 import { useAccent } from '@/components/controls/accent'
+import { useSurfaceColors } from '@/components/controls/surface'
 import { interaction, theme, type ThemeColor } from '@/constants/theme'
 import {
   useDisabledControlColors,
@@ -43,9 +44,10 @@ export function SegmentedToggle<T extends string>({
   const secondary = variant === 'secondary'
   const neutral = useResolvedNeutralColors()
   const control = useResolvedControlColors()
+  const controlSurface = useSurfaceColors('control')
   const disabledColors = useDisabledControlColors()
   const borderColor = secondary ? neutral.border : control.border
-  const restingIconColor = secondary ? neutral.textSecondary : control.textMuted
+  const restingIconColor = secondary ? neutral.textSecondary : controlSurface.textMuted
 
   return (
     <View

@@ -1,4 +1,3 @@
-import { useCallback, useEffect, useState } from 'react'
 import * as Sharing from 'expo-sharing'
 import {
   deleteDebugRecording,
@@ -10,95 +9,78 @@ import {
   type DebugRecording,
 } from 'vescape-core'
 
+import { errorMessage } from '@/helpers/error'
+import { useAsyncAction } from '@/hooks/useAsyncAction'
+import { useAsyncRead } from '@/hooks/useAsyncRead'
 import { useBleStore } from '@/modules/board/store/bleStore'
+
+type Operation = 'export' | 'delete' | 'replay'
+type ActionKey = `${Operation}:${string}`
+
+const NO_RECORDINGS: { recordings: DebugRecording[]; fixtures: DebugFixture[] } = {
+  recordings: [],
+  fixtures: [],
+}
+
+async function readRecordings() {
+  const [recordings, fixtures] = await Promise.all([
+    listDebugRecordings(),
+    listBundledDebugFixtures(),
+  ])
+  return { recordings, fixtures }
+}
 
 export function useDebugRecordings() {
   const enabled = useBleStore((state) => state.recordDebugSession)
   const setEnabled = useBleStore((state) => state.setRecordDebugSession)
-  const [recordings, setRecordings] = useState<DebugRecording[]>([])
-  const [fixtures, setFixtures] = useState<DebugFixture[]>([])
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
-  const [exportingName, setExportingName] = useState<string | null>(null)
-  const [replayingName, setReplayingName] = useState<string | null>(null)
-  const [deletingName, setDeletingName] = useState<string | null>(null)
+  const read = useAsyncRead(readRecordings, NO_RECORDINGS, 'recordings')
+  const action = useAsyncAction<ActionKey>()
 
-  const refresh = useCallback(async () => {
-    setLoading(true)
-    setError(null)
-    try {
-      const [device, bundled] = await Promise.all([
-        listDebugRecordings(),
-        listBundledDebugFixtures(),
-      ])
-      setRecordings(device)
-      setFixtures(bundled)
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not load debug recordings')
-    } finally {
-      setLoading(false)
-    }
-  }, [])
+  const exportRecording = (name: string) =>
+    action.run(
+      async () => {
+        const file = await exportDebugRecording(name)
+        await Sharing.shareAsync(file.uri, {
+          mimeType: 'application/x-ndjson',
+          dialogTitle: 'Export debug recording',
+        })
+      },
+      (cause) => errorMessage(cause, 'Could not export debug recording'),
+      `export:${name}`,
+    )
 
-  useEffect(() => {
-    const timeout = setTimeout(() => void refresh(), 0)
-    return () => clearTimeout(timeout)
-  }, [refresh])
+  const deleteRecording = (name: string) =>
+    action.run(
+      async () => {
+        await deleteDebugRecording(name)
+        read.reload()
+      },
+      (cause) => errorMessage(cause, 'Could not delete debug recording'),
+      `delete:${name}`,
+    )
 
-  const exportRecording = useCallback(async (recording: DebugRecording) => {
-    setExportingName(recording.name)
-    setError(null)
-    try {
-      const file = await exportDebugRecording(recording.name)
-      await Sharing.shareAsync(file.uri, {
-        mimeType: 'application/x-ndjson',
-        dialogTitle: 'Export debug recording',
-      })
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not export debug recording')
-    } finally {
-      setExportingName(null)
-    }
-  }, [])
-
-  const deleteRecording = useCallback(async (name: string) => {
-    setDeletingName(name)
-    setError(null)
-    try {
-      await deleteDebugRecording(name)
-      setRecordings((prev) => prev.filter((r) => r.name !== name))
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not delete debug recording')
-    } finally {
-      setDeletingName(null)
-    }
-  }, [])
-
-  const replayRecording = useCallback(async (name: string): Promise<boolean> => {
-    setReplayingName(name)
-    setError(null)
-    try {
-      await startDebugReplay(name)
-      return true
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not start replay')
-      return false
-    } finally {
-      setReplayingName(null)
-    }
-  }, [])
+  const replayRecording = (name: string) =>
+    action.run(
+      () => startDebugReplay(name),
+      (cause) => errorMessage(cause, 'Could not start replay'),
+      `replay:${name}`,
+    )
 
   return {
     enabled,
     setEnabled,
-    recordings,
-    fixtures,
-    loading,
-    error,
-    exportingName,
-    replayingName,
-    deletingName,
-    refresh,
+    ...read.value,
+    loading: read.loading,
+    error:
+      action.error ??
+      (read.error ? errorMessage(read.error, 'Could not load debug recordings') : null),
+    busy: action.pending,
+    isPending: (operation: Operation, name: string) =>
+      action.pendingKeys.includes(`${operation}:${name}`),
+    refresh: () => {
+      action.clearError()
+      read.reload()
+    },
     exportRecording,
     replayRecording,
     deleteRecording,

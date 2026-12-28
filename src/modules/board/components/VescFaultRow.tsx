@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, View } from 'react-native'
 import { ArrowCounterClockwiseIcon, CaretDownIcon, EyeSlashIcon } from 'phosphor-react-native'
 import type { VescFaultOccurrence } from 'vescape-core'
 
+import { InlineError } from '@/components/base/InlineError'
 import { Text } from '@/components/base/Text'
 import { IconButton } from '@/components/base/IconButton'
 import { VescFaultCaptureSection } from '@/modules/board/components/VescFaultCaptureSection'
@@ -84,7 +85,7 @@ export function VescFaultRow({ fault, onSetDismissed }: VescFaultRowProps) {
         />
       </Pressable>
 
-      {expanded && error ? <Text style={styles.error}>{error}</Text> : null}
+      <InlineError message={expanded ? error : null} />
       {expanded && !error ? <VescFaultCaptureSection capture={capture} loading={loading} /> : null}
     </View>
   )
@@ -139,10 +140,6 @@ const styles = StyleSheet.create({
   },
   detected: {
     color: theme.neutral.textMuted,
-    fontSize: 12,
-  },
-  error: {
-    color: theme.status.error.text,
     fontSize: 12,
   },
   expand: {

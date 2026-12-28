@@ -4,6 +4,7 @@ import { BatteryChargingIcon, CheckIcon } from 'phosphor-react-native'
 import type { BatteryConfig } from 'vescape-core'
 
 import { Button } from '@/components/base/Button'
+import { InlineError } from '@/components/base/InlineError'
 import { Text } from '@/components/base/Text'
 import { AccentProvider } from '@/components/controls/accent'
 import { Input } from '@/components/forms/Input'
@@ -12,6 +13,7 @@ import { EDGE_DRAWER_HORIZONTAL_PADDING, EdgeDrawer } from '@/components/overlay
 import { UnderlineTabs } from '@/components/widgets/UnderlineTabs'
 import { theme } from '@/constants/theme'
 import { fmtVoltageRange } from '@/helpers/format'
+import { useAsyncAction } from '@/hooks/useAsyncAction'
 import { useResolvedColor, useResolvedNeutralColors } from '@/hooks/useTheme'
 import {
   BATTERY_CELL_PRESETS,
@@ -65,26 +67,21 @@ export function BatteryPickerSheet({
 }: BatteryPickerSheetProps) {
   const [visible, setVisible] = useState(true)
   const [draft, setDraft] = useState(() => draftFromConfig(current))
-  const [saving, setSaving] = useState(false)
-  const [failed, setFailed] = useState(false)
+  const { run, pending: saving, error, clearError } = useAsyncAction()
   const change = (patch: Partial<PackDraft>) => {
-    setFailed(false)
+    clearError()
     setDraft((previous) => ({ ...previous, ...patch }))
   }
   const { byVoltage } = draft
   const config = useMemo(() => configFromDraft(draft), [draft])
 
   const submit = async () => {
-    if (!config || saving) return
-    setSaving(true)
-    try {
-      await onSubmit(config)
-      setVisible(false)
-    } catch {
-      setFailed(true)
-    } finally {
-      setSaving(false)
-    }
+    if (!config) return
+    const saved = await run(
+      async () => onSubmit(config),
+      'Could not save the battery. Please try again.',
+    )
+    if (saved) setVisible(false)
   }
 
   return (
@@ -100,9 +97,7 @@ export function BatteryPickerSheet({
         keyboardShouldPersistTaps="handled"
         stickyFooter={
           <View style={styles.footer}>
-            {failed ? (
-              <Text style={styles.error}>Could not save the battery. Please try again.</Text>
-            ) : null}
+            <InlineError message={error} />
             <Button
               label={submitLabel(config !== null, byVoltage)}
               variant="success"
@@ -436,5 +431,4 @@ const styles = StyleSheet.create({
   cellLabel: { color: theme.neutral.textPrimary, fontSize: 14, fontWeight: '700' },
   cellSpecs: { color: theme.neutral.textSecondary, fontSize: 12, fontWeight: '500' },
   footer: { alignItems: 'center', gap: 8, paddingTop: 10 },
-  error: { color: theme.status.error.text, fontSize: 13, fontWeight: '600' },
 })

@@ -1,5 +1,5 @@
 import { useUserPreferences } from '@/hooks/useUserPreferences'
-import { speedFromKmh, speedUnit } from '@/helpers/units'
+import { formatReadout, presentQuantity, type QuantityPresentation } from '@/helpers/units'
 import { useMemo, type ReactNode } from 'react'
 import { Pressable, StyleSheet, View } from 'react-native'
 import { useDerivedValue, type SharedValue } from 'react-native-reanimated'
@@ -9,9 +9,9 @@ import type { DualGaugeAlert } from '@/components/charts/gaugeAlert'
 import { useCanvasSize } from '@/hooks/useCanvasSize'
 import { useSkiaMonoFont } from '@/hooks/useSkiaFont'
 import { textAdvanceWidth } from '@/helpers/skiaText'
-import { DASH } from '@/helpers/format'
 import { interaction, theme, type AlphaLevel } from '@/constants/theme'
 import { useResolvedAccentColors, useResolvedTelemetryColors } from '@/hooks/useTheme'
+import { telemetry } from '@/modules/board/constants/telemetry'
 import type { MetricHotRange } from '@/modules/history/lib/metricColorScale'
 import {
   arcPath,
@@ -75,8 +75,7 @@ interface QuarterArcProps {
   value: SharedValue<number | null>
   max: number
   color: string
-  unit: string
-  displayScale?: number
+  presentation: QuantityPresentation
   alerts?: DualGaugeAlert[]
   hotRange?: MetricHotRange | null
   peak?: SharedValue<number | null>
@@ -94,7 +93,7 @@ function QuarterArcLayer({
   alerts = [],
   hotRange,
   peak,
-  displayScale,
+  presentation,
   transform,
 }: QuarterArcLayerProps) {
   'use no memo'
@@ -146,7 +145,7 @@ function QuarterArcLayer({
           peak={peak}
           max={max}
           color={color}
-          displayScale={displayScale}
+          presentation={presentation}
         />
       ) : null}
 
@@ -161,14 +160,14 @@ function PeakMarker({
   peak,
   max,
   color,
-  displayScale = 1,
+  presentation,
 }: {
   arc: Arc
   side: 'left' | 'right'
   peak: SharedValue<number | null>
   max: number
   color: string
-  displayScale?: number
+  presentation: QuantityPresentation
 }) {
   'use no memo'
   const font = useSkiaMonoFont('600', PEAK_LABEL_SIZE)
@@ -179,9 +178,7 @@ function PeakMarker({
   const tick = useDerivedValue(() =>
     radialTickPath(arc, fraction.value, PEAK_TICK_INSET, PEAK_TICK_OUTSET),
   )
-  const text = useDerivedValue(() =>
-    peak.value == null ? '' : Math.round(peak.value * displayScale).toString(),
-  )
+  const text = useDerivedValue(() => formatReadout(peak.value, presentation, ''))
   const anchor = useDerivedValue(() => polar(arc, arc.r + PEAK_TICK_OUTSET, fraction.value))
   const leaderEnd = useDerivedValue(() =>
     side === 'left' ? anchor.value.x - PEAK_LEADER_LENGTH : anchor.value.x + PEAK_LEADER_LENGTH,
@@ -233,16 +230,12 @@ function GaugeValueLayer({
   value,
   color,
   hotRange,
-  unit,
-  displayScale = 1,
+  presentation,
   box,
 }: Omit<QuarterArcProps, 'side' | 'max'> & { box: GaugeReadoutBox }) {
   'use no memo'
   const accents = useResolvedAccentColors()
-  const valueText = useDerivedValue(() => {
-    const current = value.value
-    return current != null ? Math.round(current * displayScale).toString() : DASH
-  })
+  const valueText = useDerivedValue(() => formatReadout(value.value, presentation))
   const valueColor = useDerivedValue(() =>
     gaugeRampColor(value.value, color, hotRange, accents.red.color),
   )
@@ -250,7 +243,7 @@ function GaugeValueLayer({
     <GaugeReadout
       text={valueText}
       color={valueColor}
-      unit={unit}
+      unit={presentation.unit}
       box={box}
       valueSize={VALUE_FONT_SIZE}
       valueLineHeight={VALUE_LINE_HEIGHT}
@@ -290,7 +283,9 @@ export function GaugePair({
   onPressSpeed,
   onPressDuty,
 }: GaugePairProps) {
-  const { distanceUnit } = useUserPreferences()
+  const preferences = useUserPreferences()
+  const speedPresentation = presentQuantity(telemetry.speed, preferences)
+  const dutyPresentation = presentQuantity(telemetry.duty, preferences)
   const telemetryColors = useResolvedTelemetryColors()
   const { size, onLayout } = useCanvasSize()
   const cellWidth = Math.max(0, (size.w - ARC_GAP) / 2)
@@ -324,11 +319,10 @@ export function GaugePair({
             value={speedValue}
             max={speedMax}
             color={telemetryColors.speed}
-            unit={speedUnit(distanceUnit)}
+            presentation={speedPresentation}
             alerts={speedAlerts}
             hotRange={speedHotRange}
             peak={speedPeak}
-            displayScale={speedFromKmh(1, distanceUnit)}
             transform={leftTransform}
           />
           <QuarterArcLayer
@@ -336,24 +330,23 @@ export function GaugePair({
             value={dutyValue}
             max={dutyMax}
             color={telemetryColors.duty}
-            unit="%"
+            presentation={dutyPresentation}
             alerts={dutyAlerts}
             hotRange={dutyHotRange}
             peak={dutyPeak}
             transform={rightTransform}
           />
           <GaugeValueLayer
-            displayScale={speedFromKmh(1, distanceUnit)}
             value={speedValue}
             color={telemetryColors.speed}
-            unit={speedUnit(distanceUnit)}
+            presentation={speedPresentation}
             hotRange={speedHotRange}
             box={{ ...bowl, x: size.w * 0.05 }}
           />
           <GaugeValueLayer
             value={dutyValue}
             color={telemetryColors.duty}
-            unit="%"
+            presentation={dutyPresentation}
             hotRange={dutyHotRange}
             box={{ ...bowl, x: size.w * 0.55 }}
           />

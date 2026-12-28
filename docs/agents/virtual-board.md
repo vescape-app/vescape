@@ -37,7 +37,9 @@ The Hub adds a numeric suffix if the name's slug is already taken.
 - **Power.** Off drops a live link (status 8), withdraws the advertisement, stops the firmware
   worker and refuses connects (status 133) until it is back on. On counts only once the firmware
   answers. A failed start leaves an existing board off or prevents a new powered board from being
-  added. Power changes on one board run in order. The ride model keeps running while off.
+  added. Power changes on one board run in order. The ride model keeps running while off. Receiving
+  `COMM_SHUTDOWN` (`force = 0`, `restart = 0`) powers off a stationary board and is ignored while
+  moving.
 
 Use a fixture name from `shared/fixtures` or the `recordings` list returned by `GET /api/firmware`.
 
@@ -75,6 +77,37 @@ as it rides. Without `--battery`, commands go to the oldest battery.
 must stay 0, because the app may only read from a battery. The Hub answers no such request and logs
 `NOT A READ`.
 
+## World sensors
+
+The Hub also hosts **World sensors** on `ws /world`, independent of any single Board connection or
+power state. While a debug build is connected to `/world`, the Hub drives simulated GPS fixes and
+phone compass heading for idle browsing and Virtual Board sessions (real BLE Board sessions always
+keep real OS GPS so fake coordinates never enter real rides). Powering off or disconnecting a
+Virtual Board leaves the rider standing at the exact stop position instead of resetting GPS.
+Stopping the Hub or running `world gps off` releases simulated GPS and restores the device's real
+OS GPS and compass. On Android, `/world` runs inside `CoreForegroundService`, so idle browsing
+needs location permission or an active session; iOS keeps the client in the app singleton.
+
+```bash
+bun run virtual:cli world                    # current GPS and compass sensor state
+bun run virtual:cli world "gps weak 40"      # raise accuracy above 20 m (triggers Weak GPS)
+bun run virtual:cli world "gps lost"         # stop emitting fixes (triggers GPS signal lost)
+bun run virtual:cli world "gps off"          # hand GPS back to the device OS
+bun run virtual:cli world "jitter 6; jump 200"
+bun run virtual:cli world "pos 51.11 17.03; heading 90"
+bun run virtual:cli world "heading spin 20"  # rotate compass at 20 deg/s for Compass map mode
+bun run virtual:cli world "heading off"      # hand compass back to DeviceMotion
+```
+
+| Command                                    | Effect                                                               |
+| ------------------------------------------ | -------------------------------------------------------------------- |
+| `gps live\|weak [m]\|lost\|off`            | Switch GPS mode; `off` returns ownership to real OS GPS              |
+| `accuracy <m>`, `jitter <m>`, `alt <m>`    | Configure fix accuracy, seeded Gaussian position noise, and altitude |
+| `pos <lat> <lon>`, `jump <m> [deg]`        | Move world position                                                  |
+| `heading follow\|<deg>\|spin [deg/s]\|off` | Simulate phone compass heading (`off` restores real `DeviceMotion`)  |
+| `follow auto\|off\|<board>`                | Choose which Virtual Board drives world motion                       |
+| `reset`                                    | Restore origin coordinates, healthy GPS, and compass follow          |
+
 ## Connect from the debug app
 
 1. Start the Hub and open a debug app attached to Metro. With no override, the app uses the Metro
@@ -105,8 +138,8 @@ an app link.
 - The debug scanner consumes Hub advertisements alongside BLE results. Power-off, out of range,
   removal and a worker crash withdraw the Board from the scan. If the Hub socket drops, all its
   scan results disappear and discovery retries every 2 s while the scan is active.
-- The Board Probe and Board Session route a `vb:` id to the Hub and use the Board's simulated
-  GPS fixes. A link drop enters Searching. When a powered-off or out-of-range Board becomes
+- The Board Probe and Board Session route a `vb:` id to the Hub, while `/world` supplies simulated
+  GPS and phone compass heading across connects and power-offs. A link drop enters Searching. When a powered-off or out-of-range Board becomes
   visible again, its link socket reports `found` and the app reconnects. If the socket itself
   drops, the app attempts to reopen it after 1 s, doubling the delay up to 15 s while unreachable.
 - A second app opening the same Board takes over its link. Takeover (4409), removal (4404) and

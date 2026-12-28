@@ -1,3 +1,4 @@
+import { useAsyncAction } from '@/hooks/useAsyncAction'
 import { useUserPreferences } from '@/hooks/useUserPreferences'
 import {
   speedFromKmh,
@@ -7,12 +8,14 @@ import {
   temperatureInputToC,
   temperatureSymbol,
 } from '@/helpers/units'
+import { errorMessage } from '@/helpers/error'
 import { useMemo, useState } from 'react'
 import { StyleSheet, View } from 'react-native'
 import { ChatTextIcon, PlusIcon, RadioactiveIcon, WaveformIcon } from 'phosphor-react-native'
 import { ALERT_BEEP_COUNT_DEFAULT, ALERT_BEEP_COUNT_RANGE, type AlertSpec } from 'vescape-core'
 
 import { Button } from '@/components/base/Button'
+import { InlineError } from '@/components/base/InlineError'
 import { Text } from '@/components/base/Text'
 import { SoundPicker } from '@/components/forms/SoundPicker'
 import { Stepper } from '@/components/forms/Stepper'
@@ -146,7 +149,8 @@ export function AlertFormSheet({
   const [messageTts, setMessageTts] = useState(false)
   const voiceKey = customVoiceKey(controlId, batteryConfig != null)
   const [prevVisible, setPrevVisible] = useState(visible)
-  const [saving, setSaving] = useState(false)
+  const saveAction = useAsyncAction()
+  const saving = saveAction.pending
 
   if (visible && !prevVisible) {
     const defaults = editRule
@@ -199,27 +203,27 @@ export function AlertFormSheet({
   })()
 
   const save = async () => {
-    if (saving || validationError) return false
+    if (validationError) return false
     const isRange = tab === 'geiger'
-    setSaving(true)
-    try {
-      await onSave({
-        threshold,
-        thresholdMax: isRange ? thresholdMax : null,
-        spec:
-          tab === 'message'
-            ? messageSpec(messageTts, voiceKey, severity, messageTemplate)
-            : tab === 'single'
-              ? formatSlotAlertSound(beepCount, slotSoundPart(spec))
-              : spec,
-        repeatEverySeconds: isRange ? null : repeatEverySeconds,
-      })
-      return true
-    } catch {
-      return false
-    } finally {
-      setSaving(false)
-    }
+    return saveAction.run(
+      () =>
+        onSave({
+          threshold,
+          thresholdMax: isRange ? thresholdMax : null,
+          spec:
+            tab === 'message'
+              ? messageSpec(messageTts, voiceKey, severity, messageTemplate)
+              : tab === 'single'
+                ? formatSlotAlertSound(beepCount, slotSoundPart(spec))
+                : spec,
+          repeatEverySeconds: isRange ? null : repeatEverySeconds,
+        }),
+      (cause) => errorMessage(cause, 'Could not save the alert. Try again.'),
+    )
+  }
+  const close = () => {
+    saveAction.clearError()
+    onClose()
   }
   const finishEditing = async () => {
     if (!editRule) return !saving
@@ -247,7 +251,7 @@ export function AlertFormSheet({
       triggerRef={triggerRef}
       title={isEditing ? 'Edit Alert' : 'Add Alert'}
       icon={tab === 'geiger' ? RadioactiveIcon : tab === 'message' ? ChatTextIcon : WaveformIcon}
-      onClose={onClose}
+      onClose={close}
       beforeClose={finishEditing}
     >
       <View pointerEvents={saving ? 'none' : 'auto'} style={styles.fields}>
@@ -340,15 +344,13 @@ export function AlertFormSheet({
           )}
         </SettingsCard>
 
-        {validationError || error ? (
-          <Text style={styles.error}>{validationError ?? error}</Text>
-        ) : null}
+        <InlineError message={validationError ?? error ?? saveAction.error} />
 
         <View style={styles.actions}>
           <Button
             label={isEditing ? 'Discard changes' : 'Cancel'}
             variant="secondary"
-            onPress={onClose}
+            onPress={close}
             style={styles.actionButton}
           />
           {!isEditing && (
@@ -358,7 +360,7 @@ export function AlertFormSheet({
               icon={PlusIcon}
               variant="accent"
               onPress={async () => {
-                if (await save()) onClose()
+                if (await save()) close()
               }}
               loading={saving}
               style={styles.actionButton}
@@ -394,9 +396,5 @@ const styles = StyleSheet.create({
   },
   actionButton: {
     minWidth: 128,
-  },
-  error: {
-    color: theme.status.error.text,
-    fontSize: 12,
   },
 })

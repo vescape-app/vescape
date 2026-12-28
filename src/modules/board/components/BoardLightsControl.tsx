@@ -4,6 +4,7 @@ import { HeadlightsIcon, LightbulbIcon, type Icon } from 'phosphor-react-native'
 import type { BoardQuickControl } from 'vescape-core'
 
 import { Switch } from '@/components/controls/Switch'
+import { InlineError } from '@/components/base/InlineError'
 import { Text } from '@/components/base/Text'
 import { useInsetControlHighlight } from '@/components/controls/useInsetControlHighlight'
 import { useResolvedSecondaryWidgetSurface } from '@/components/widgets/widgetSurface'
@@ -149,7 +150,7 @@ export function BoardLightsSwitches({
           )
         })}
       </View>
-      {!compact && lights.error ? <Text style={styles.error}>{lights.error}</Text> : null}
+      {!compact ? <InlineError message={lights.error} /> : null}
     </View>
   )
 }
@@ -199,9 +200,5 @@ const styles = StyleSheet.create({
     color: theme.neutral.textPrimary,
     fontSize: 15,
     fontWeight: '700',
-  },
-  error: {
-    color: theme.status.error.text,
-    fontSize: 12,
   },
 })

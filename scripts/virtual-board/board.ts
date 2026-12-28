@@ -11,6 +11,7 @@ import {
   COMM_PING_CAN,
   COMM_SET_CHUCK_DATA,
   COMM_SET_CUSTOM_CONFIG,
+  COMM_SHUTDOWN,
   COMM_TERMINAL_CMD,
   FrameReassembler,
   REFLOAT_GET_ALLDATA,
@@ -61,7 +62,6 @@ export type ServerMessage =
   | { type: 'ready' }
   | { type: 'lost'; status: number; message: string }
   | { type: 'found'; rssi: number }
-  | { type: 'fix'; fix: RecordedFix }
 
 export interface AppPort {
   text(message: ServerMessage): void
@@ -114,6 +114,7 @@ const COMMAND_NAMES: Record<number, string> = {
   [COMM_GET_CUSTOM_CONFIG]: 'GET_CONFIG',
   [COMM_SET_CUSTOM_CONFIG]: 'SET_CONFIG',
   [COMM_BMS_GET_VALUES]: 'BMS_VALUES',
+  [COMM_SHUTDOWN]: 'SHUTDOWN',
   [COMM_FORWARD_CAN]: 'FORWARD_CAN',
 }
 
@@ -488,11 +489,12 @@ export class VirtualBoard {
     if (this.link === 'linked') this.loseLink('link dropped')
   }
 
-  tick(dtMs: number): void {
+  tick(dtMs: number): ReturnType<RideModel['takeMotion']> {
     this.ride.step(dtMs)
-    for (const fix of this.ride.takeFixes()) this.port?.text({ type: 'fix', fix })
+    const motion = this.ride.takeMotion()
     const answer = this.backend.tick(dtMs)
     if (answer) this.deliver(answer, true)
+    return motion
   }
 
   async close(): Promise<void> {
@@ -577,6 +579,8 @@ export class VirtualBoard {
         return this.reply(this.faults.bmsEnabled ? this.ride.bms() : null)
       case COMM_SET_CUSTOM_CONFIG:
         return this.writeConfig(request)
+      case COMM_SHUTDOWN:
+        return this.handleShutdown(request)
       default:
         return this.forward(request, true)
     }
@@ -597,6 +601,18 @@ export class VirtualBoard {
       },
       (error: unknown) => this.note(error instanceof Error ? error.message : String(error)),
     )
+  }
+
+  private handleShutdown(request: Uint8Array): void {
+    if (request.length < 3) return
+    const force = request[1]
+    const restart = request[2]
+    if (restart !== 0) return
+    if (force === 0 && Math.abs(this.ride.snapshot().speedKmh) > 0.5) {
+      this.note('shutdown ignored while moving')
+      return
+    }
+    void this.setPowered(false)
   }
 
   private writeConfig(request: Uint8Array): void {

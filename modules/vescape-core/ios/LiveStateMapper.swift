@@ -38,11 +38,13 @@ enum LiveStateMapper {
           "error": coordinator.boardError,
           "autoConnect": settings["autoConnect"] as? Bool ?? true,
           "linkIntegrity": coordinator.linkIntegrity.rawValue,
+          "powerOffSupported": coordinator.powerOffSupported,
           "remoteTilt": coordinator.remoteTiltState(),
         ] as [String: Any?],
         "gps": [
           "phase": coordinator.gpsPhase(),
           "mode": coordinator.gpsMode(),
+          "trailGeneration": coordinator.gpsTrailGeneration(),
           "latestFix": coordinator.gpsLatestPreciseLocation(),
           "latestApproximateFix": coordinator.gpsLatestLocation(),
           "latestPreciseFix": coordinator.gpsLatestPreciseLocation(),

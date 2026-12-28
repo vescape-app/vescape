@@ -46,6 +46,7 @@ import {
   type SendFailure,
   type SendProgress,
 } from '@/screens/report-problem/sendProblemReport'
+import { useAsyncRead } from '@/hooks/useAsyncRead'
 
 export const MAX_RIDES = 3
 const PICKER_LIST_LIMIT = 6
@@ -97,6 +98,18 @@ const clampFilename = (name: string) => {
   return trimmed.slice(0, MAX_FILENAME_LENGTH - extension.length) + extension
 }
 
+const NO_RIDES: RideHistorySession[] = []
+const NO_RECORDINGS: DebugRecording[] = []
+
+async function readRides() {
+  return (await getRideHistoryPage({ limit: PICKER_LIST_LIMIT })).sessions
+}
+
+async function readRecordings() {
+  const recordings = await listDebugRecordings()
+  return [...recordings].sort((a, b) => b.createdAt - a.createdAt).slice(0, PICKER_LIST_LIMIT)
+}
+
 export function useProblemReport() {
   const { getToken, isSignedIn } = useAuth()
   const { user } = useUser()
@@ -114,8 +127,8 @@ export function useProblemReport() {
     appSettings: true,
     boards: true,
   })
-  const [rides, setRides] = useState<RideHistorySession[]>([])
-  const [recordings, setRecordings] = useState<DebugRecording[]>([])
+  const { value: rides } = useAsyncRead(readRides, NO_RIDES, 'rides')
+  const { value: recordings } = useAsyncRead(readRecordings, NO_RECORDINGS, 'recordings')
   const [ridesOn, setRidesOn] = useState(false)
   const [recordingsOn, setRecordingsOn] = useState(false)
   const [rideIds, setRideIds] = useState<string[]>([])
@@ -127,25 +140,7 @@ export function useProblemReport() {
     if (accountEmail && !contactEdited.current) setContact(accountEmail)
   }, [accountEmail])
 
-  useEffect(() => {
-    let active = true
-    void getRideHistoryPage({ limit: PICKER_LIST_LIMIT }).then(
-      (page) => active && setRides(page.sessions),
-      () => active && setRides([]),
-    )
-    void listDebugRecordings().then(
-      (list) =>
-        active &&
-        setRecordings(
-          [...list].sort((a, b) => b.createdAt - a.createdAt).slice(0, PICKER_LIST_LIMIT),
-        ),
-      () => active && setRecordings([]),
-    )
-    return () => {
-      active = false
-      abort.current?.abort()
-    }
-  }, [])
+  useEffect(() => () => abort.current?.abort(), [])
 
   const selectedRideIds = useMemo(() => (ridesOn ? rideIds : []), [rideIds, ridesOn])
   const selectedRecordingNames = useMemo(

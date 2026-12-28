@@ -111,6 +111,7 @@ data class AppStatusVersion(
 data class AppStatus(
   val version: AppStatusVersion,
   val messages: List<CommunityMessage>,
+  val legalPoliciesVersion: String?,
 ) {
   fun toMap(): Map<String, Any?> = mapOf(
     "version" to version.toMap(),
@@ -128,7 +129,11 @@ fun parseAppStatus(body: String): AppStatus? {
     return null
   }
   val version = parseVersion(root.optJSONObject("version") ?: return null) ?: return null
-  return AppStatus(version = version, messages = parseMessages(root.opt("messages")))
+  return AppStatus(
+    version = version,
+    messages = parseMessages(root.opt("messages")),
+    legalPoliciesVersion = root.nonEmptyString("legalPoliciesVersion"),
+  )
 }
 
 private fun parseVersion(json: JSONObject): AppStatusVersion? {

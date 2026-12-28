@@ -7,6 +7,7 @@ import {
 } from 'vescape-core'
 
 import { Button } from '@/components/base/Button'
+import { InlineError } from '@/components/base/InlineError'
 import { Text } from '@/components/base/Text'
 import { Input } from '@/components/forms/Input'
 import { SettingsSectionTitle } from '@/components/settings/SettingsSectionTitle'
@@ -16,6 +17,7 @@ import { ExternalBatteryReadings } from '@/modules/battery/components/ExternalBa
 import { externalBatteryErrorCopy } from '@/modules/battery/lib/externalBattery'
 import { useExternalBatteryStore } from '@/modules/battery/store/externalBatteryStore'
 import { BoardChoice } from '@/screens/externalBatteries/BoardChoice'
+import { useAsyncAction } from '@/hooks/useAsyncAction'
 
 const CHECKING = { phase: 'connecting', error: null, reading: null, rssi: null } as const
 
@@ -37,21 +39,17 @@ export function ExternalBatterySetup({
   const [isNew, setIsNew] = useState(false)
   const [name, setName] = useState(device.name ?? device.typeLabel)
   const [boardId, setBoardId] = useState(initialBoardId)
-  const [busy, setBusy] = useState(false)
-  const [failed, setFailed] = useState(false)
+  const { run, pending: busy, error } = useAsyncAction()
 
   const unlinked = batteries.filter((battery) => !battery.linked && battery.type === device.type)
   const confirmed = candidate.reading !== null
 
-  const keep = async (write: () => Promise<string | null>) => {
-    setBusy(true)
-    setFailed(false)
-    // intentional-suppression: a rejected save is shown as the save error below.
-    const batteryId = await write().catch(() => null)
-    if (batteryId) return onSaved(batteryId)
-    setBusy(false)
-    setFailed(true)
-  }
+  const keep = (write: () => Promise<string | null>) =>
+    void run(async () => {
+      const batteryId = await write()
+      if (batteryId) onSaved(batteryId)
+      return batteryId != null
+    }, 'The battery could not be saved. Try again.')
 
   return (
     <View style={styles.container}>
@@ -68,9 +66,7 @@ export function ExternalBatterySetup({
           batteries={unlinked}
           busy={busy}
           onLink={(batteryId) =>
-            void keep(async () =>
-              (await linkExternalBatteryCandidate(batteryId)) ? batteryId : null,
-            )
+            keep(async () => ((await linkExternalBatteryCandidate(batteryId)) ? batteryId : null))
           }
           onNew={() => setIsNew(true)}
         />
@@ -98,7 +94,7 @@ export function ExternalBatterySetup({
           />
         </>
       ) : null}
-      {failed ? <Text style={styles.error}>The battery could not be saved. Try again.</Text> : null}
+      <InlineError message={error} align="center" />
       <Button label="Choose another" variant="secondary" disabled={busy} onPress={onCancel} />
     </View>
   )
@@ -107,5 +103,4 @@ export function ExternalBatterySetup({
 const styles = StyleSheet.create({
   container: { gap: 12 },
   hint: { color: theme.neutral.textMuted, fontSize: 12, lineHeight: 17 },
-  error: { color: theme.status.error.text, fontSize: 13, textAlign: 'center' },
 })

@@ -92,3 +92,15 @@ test('accepted navigation follows automatic replacements but not rider intents',
   useMapStore.getState().replaceNavigation({ ...navigation, revision: 3 }, false)
   expect(accepted()).toBeNull()
 })
+
+test('near-target proximity updates from navigation events and resets when target moves or clears', async () => {
+  useMapStore.getState().replaceNavigation(null, false, true)
+  expect(useMapStore.getState().navigationNearTarget).toBe(true)
+
+  await useMapStore.getState().setDirectionPoint(52.5, 21.5)
+  expect(useMapStore.getState().navigationNearTarget).toBe(false)
+
+  useMapStore.getState().replaceNavigation(null, false, true)
+  await useMapStore.getState().clearDirectionPoint()
+  expect(useMapStore.getState().navigationNearTarget).toBe(false)
+})

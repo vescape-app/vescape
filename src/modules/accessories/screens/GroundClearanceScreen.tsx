@@ -1,4 +1,5 @@
 import type { TrioIcons } from '@/components/base/IconTrio'
+import { InlineError } from '@/components/base/InlineError'
 import { PageScrollView } from '@/components/base/PageScrollView'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { StyleSheet } from 'react-native'
@@ -33,6 +34,7 @@ import {
 import { useSavedAccessory } from '@/modules/accessories/store/accessoryStore'
 import { theme } from '@/constants/theme'
 import { EmptyState } from '@/components/base/EmptyState'
+import { useAsyncAction } from '@/hooks/useAsyncAction'
 
 const DEFAULT_NEAR_CM = 5
 const DEFAULT_FAR_CM = 20
@@ -66,8 +68,7 @@ export function GroundClearanceScreen({
 
   const [draft, setDraft] = useState<Draft | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
-  const [savingRate, setSavingRate] = useState(false)
-  const [rateFailed, setRateFailed] = useState(false)
+  const rate = useAsyncAction()
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const pending = useRef<Draft | null>(null)
 
@@ -125,17 +126,11 @@ export function GroundClearanceScreen({
     [accessoryId, capabilityId],
   )
 
-  const changeRate = async (rateHz: number) => {
-    setSavingRate(true)
-    setRateFailed(false)
-    try {
-      setRateFailed(!(await setAccessorySamplingRate(accessoryId, capabilityId, rateHz)))
-    } catch {
-      setRateFailed(true)
-    } finally {
-      setSavingRate(false)
-    }
-  }
+  const changeRate = (rateHz: number) =>
+    void rate.run(
+      () => setAccessorySamplingRate(accessoryId, capabilityId, rateHz),
+      'Could not save sampling rate. Try again.',
+    )
 
   if (!accessory || !capability) {
     return (
@@ -180,18 +175,14 @@ export function GroundClearanceScreen({
                   label: `${rateHz} Hz`,
                 }))}
                 value={String(capability.selectedRateHz ?? capability.ratesHz[0] ?? '')}
-                onChange={(rate) => {
-                  void changeRate(Number(rate))
-                }}
-                disabled={savingRate || !capability.supported}
+                onChange={(rateHz) => changeRate(Number(rateHz))}
+                disabled={rate.pending || !capability.supported}
                 testID="ground-clearance-rate"
               />
             }
           />
         </SettingsCard>
-        {rateFailed ? (
-          <Text style={styles.warning}>Could not save sampling rate. Try again.</Text>
-        ) : null}
+        <InlineError message={rate.error} />
         {capability.enabled !== false ? (
           <GroundClearanceTelemetry
             accessoryId={accessoryId}

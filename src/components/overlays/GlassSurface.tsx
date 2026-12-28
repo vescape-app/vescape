@@ -10,6 +10,7 @@ import {
 } from 'react-native'
 import Animated, { type AnimatedProps } from 'react-native-reanimated'
 
+import { SurfaceProvider } from '@/components/controls/surface'
 import { ANDROID_BLUR_METHOD, BLUR_SUPPORTED } from '@/components/overlays/blurSupport'
 import { theme } from '@/constants/theme'
 import { useResolvedNeutralColors, useThemeStore } from '@/hooks/useTheme'
@@ -82,7 +83,7 @@ export function GlassSurface({ style, children, ...rest }: GlassSurfaceProps) {
           />
         </>
       ) : null}
-      {children}
+      <SurfaceProvider surface="neutral">{children}</SurfaceProvider>
     </Animated.View>
   )
 }

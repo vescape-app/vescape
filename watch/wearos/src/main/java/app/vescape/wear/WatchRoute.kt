@@ -1,6 +1,7 @@
 package app.vescape.wear
 
 import androidx.compose.runtime.mutableStateOf
+import expo.modules.vescapecore.watch.WatchDirectionPoint
 import expo.modules.vescapecore.watch.WatchRouteStatus
 import expo.modules.vescapecore.watch.WatchRouteStatusCodec
 import java.nio.ByteBuffer
@@ -31,6 +32,7 @@ data class RoutePoint(val eastM: Float, val northM: Float)
 object RouteState {
     val route = mutableStateOf<WatchRoute?>(null)
     val status = mutableStateOf<WatchRouteStatus?>(null)
+    val directionPoint = mutableStateOf<WatchDirectionPoint?>(null)
 
     fun accept(route: WatchRoute?) {
         this.route.value = route

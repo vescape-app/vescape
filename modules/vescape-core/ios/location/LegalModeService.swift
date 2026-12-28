@@ -20,18 +20,15 @@ final class LegalModeService {
   private let appData: AppDataRepository
   private let coordinator: BoardSessionController
   private let resolver: LegalPolicyResolver
-  private let catalog: LegalPolicyCatalog
 
   init(
     appData: AppDataRepository = .shared,
     coordinator: BoardSessionController = .shared,
-    resolver: LegalPolicyResolver = LegalPolicyResolver(),
-    catalog: LegalPolicyCatalog = LegalPolicyCatalog()
+    resolver: LegalPolicyResolver = LegalPolicyResolver()
   ) {
     self.appData = appData
     self.coordinator = coordinator
     self.resolver = resolver
-    self.catalog = catalog
   }
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/location/LegalModeService.kt `refreshLegalPolicy`
@@ -90,7 +87,9 @@ final class LegalModeService {
       }
       let jurisdictionCode =
         ((settings["legalPolicy"] ?? nil) as? [String: Any])?["jurisdictionCode"] as? String
-      guard let jurisdictionCode, catalog.speeds(countryCode: jurisdictionCode) != nil else {
+      guard let jurisdictionCode,
+            LegalPolicyCoordinator.shared.current.speeds(countryCode: jurisdictionCode) != nil
+      else {
         throw LegalModeFailure(code: "LEGAL_POLICY_UNRESOLVED", message: "Resolved Legal Policy required")
       }
     }

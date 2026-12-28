@@ -134,6 +134,12 @@ Any component calling `useDerivedValue` needs `'use no memo'`. The compiler memo
 by its own rules, which do not know a derived value must be rebuilt when its declared dependencies
 change.
 
+### Worklet defaults cannot use outer constants
+
+Captured variables are unpacked inside the worklet body, after parameter defaults have run. A default
+such as `empty = DASH` therefore throws a `ReferenceError` on the UI thread, while types, lint and
+`bun test` all pass. Use an optional parameter and apply the constant in the body: `empty ?? DASH`.
+
 ### Worklets capture callees where they are written
 
 A worklet captures the functions it calls at the point it is _written_, so a helper declared

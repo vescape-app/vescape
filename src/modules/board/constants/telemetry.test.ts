@@ -1,6 +1,10 @@
 import { expect, test } from 'bun:test'
 
-import { telemetry, telemetryByControlId } from '@/modules/board/constants/telemetry'
+import {
+  telemetry,
+  telemetryByControlId,
+  telemetryByHistoryKey,
+} from '@/modules/board/constants/telemetry'
 
 test('telemetry values use a space before their unit', () => {
   expect(telemetry.footpadAdc1.formatWithUnit(1.23456)).toBe('1.235 V')
@@ -23,4 +27,28 @@ test('control id lookup resolves alert-enabled metrics', () => {
 test('current metrics cover the full alert threshold range', () => {
   expect(telemetry.motorCurrent.chartRange).toEqual({ min: -300, max: 300 })
   expect(telemetry.battCurrent.chartRange).toEqual({ min: -300, max: 300 })
+})
+
+test('persisted and bridge keys map to one metric each', () => {
+  expect(Object.keys(telemetryByHistoryKey).sort()).toEqual([
+    'battery',
+    'batteryCurrent',
+    'duty',
+    'motorCurrent',
+    'speed',
+    'tempController',
+    'tempMotor',
+  ])
+  expect(Object.keys(telemetryByControlId).sort()).toEqual([
+    'batt-current',
+    'battery',
+    'controller-temp',
+    'duty',
+    'motor-current',
+    'motor-temp',
+    'speed',
+  ])
+  expect(telemetryByHistoryKey.tempMotor).toBe(telemetry.motorTemp)
+  expect(telemetry.battCurrent.liveKey).toBe('batteryCurrent')
+  expect(telemetry.battVoltage.liveKey).toBe('batteryVoltage')
 })

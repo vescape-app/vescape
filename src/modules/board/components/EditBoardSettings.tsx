@@ -15,6 +15,7 @@ import {
 import type { BoardLink } from 'vescape-core'
 
 import { Button } from '@/components/base/Button'
+import { InlineError } from '@/components/base/InlineError'
 import { Text } from '@/components/base/Text'
 import { IconHero } from '@/components/settings/IconHero'
 import { SettingsCard } from '@/components/settings/SettingsCard'
@@ -40,12 +41,14 @@ interface EditBoardSettingsProps {
   railId?: string
   railColorId?: string
   nameSaving?: boolean
+  nameError?: string | null
   onSaveName: (name: string) => Promise<void> | void
   odometerMeters?: number | null
   odometerLive?: boolean
   bleStatus?: string
   link: BoardLink | null
   linkSaving?: boolean
+  linkError?: string | null
   batterySummary: BatterySummary
   topSpeedRow?: ReactNode
   alertSummaries: BoardAlertRowSummary[]
@@ -64,7 +67,7 @@ interface EditBoardSettingsProps {
   onOpenAppearance: () => void
   onLink: () => void
   onRelink: () => void
-  onUnlink: () => Promise<void> | void
+  onUnlink: () => void
   onRemove: () => void
 }
 
@@ -73,12 +76,14 @@ export function EditBoardSettings({
   railId,
   railColorId,
   nameSaving = false,
+  nameError,
   onSaveName,
   odometerMeters = null,
   odometerLive = false,
   bleStatus = 'idle',
   link,
   linkSaving = false,
+  linkError,
   batterySummary,
   topSpeedRow,
   alertSummaries,
@@ -137,6 +142,7 @@ export function EditBoardSettings({
           statusColor={boardStatusDotColor(bleStatus)}
           onSave={onSaveName}
         />
+        <InlineError message={nameError} align="center" />
         {odometerLive ? (
           <OdometerCounter meters={liveTelemetryRuntime.values.odometerM} />
         ) : odometerMeters != null ? (
@@ -263,6 +269,7 @@ export function EditBoardSettings({
               />
             )}
           </View>
+          <InlineError message={linkError} style={styles.linkError} />
         </SettingsRow>
 
         <View ref={batteryAnchorRef} collapsable={false}>
@@ -362,6 +369,7 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '500',
   },
+  linkError: { paddingHorizontal: 14, paddingBottom: 12 },
   linkActions: {
     flexDirection: 'row',
     gap: 10,

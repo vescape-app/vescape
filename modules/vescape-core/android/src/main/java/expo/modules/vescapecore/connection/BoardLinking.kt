@@ -89,7 +89,7 @@ internal fun createBoardLinkFlow(
       scheduler,
       { bleId, listener ->
         if (isVirtualBoardId(bleId)) {
-          checkNotNull(VirtualBoards.create(appCtx, bleId, handler, listener, { it() }, {})) {
+          checkNotNull(VirtualBoards.create(appCtx, bleId, handler, listener) { it() }) {
             "Virtual Boards are unavailable"
           }
         } else {

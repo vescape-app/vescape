@@ -7,6 +7,7 @@ import android.os.Looper
 import android.util.Log
 import app.vescape.core.connection.BoardLinkConfigKind
 import app.vescape.core.location.LocationSnapshot
+import app.vescape.core.power.BoardPowerOffOutcome
 import app.vescape.core.runtime.LinkIntegrity
 import expo.modules.vescapecore.alerts.AlertFeedback
 import expo.modules.vescapecore.alerts.alertSoundMaps
@@ -304,6 +305,17 @@ object BoardSessionHost {
     fun startBoardMove(input: Int): Boolean = onMainSync { activeService?.controller?.startBoardMove(input) ?: false }
 
     fun stopBoardMove(): Boolean = onMainSync { activeService?.controller?.stopBoardMove() ?: false }
+
+    fun powerOffBoard(onComplete: (BoardPowerOffOutcome) -> Unit) {
+        onMain {
+            val controller = activeService?.controller
+            if (controller == null) {
+                onComplete(BoardPowerOffOutcome.NotConnected)
+            } else {
+                controller.powerOffBoard(onComplete)
+            }
+        }
+    }
 
     fun watchMove(direction: Int) {
         onMain { activeService?.controller?.watchMove(direction) }
@@ -625,6 +637,18 @@ object BoardSessionHost {
 
     fun currentRiderPosition(): LocationSnapshot? = onMainSync { activeService?.controller?.riderPosition() }
 
+    /**
+     * @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `virtualHeadingDeg`
+     */
+    fun currentVirtualHeadingDeg(): Double? = onMainSync { activeService?.controller?.currentVirtualHeadingDeg() }
+
+    /**
+     * @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `refreshVirtualWorld`
+     */
+    fun refreshVirtualWorld() {
+        onMain { activeService?.controller?.refreshVirtualWorld() }
+    }
+
     private fun idleState(settings: AppSettings?): Map<String, Any?> = mapOf(
         "board" to mapOf(
             "phase" to "idle",
@@ -645,6 +669,7 @@ object BoardSessionHost {
             // no serviceless window, its monitor reports `starting` itself.
             "phase" to if (pending.isPendingGpsStart()) "starting" else "idle",
             "mode" to GpsPowerMode.Off.slug,
+            "trailGeneration" to 0L,
             "latestFix" to null,
             "latestApproximateFix" to null,
             "latestPreciseFix" to null,

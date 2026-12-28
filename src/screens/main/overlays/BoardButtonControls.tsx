@@ -18,6 +18,7 @@ import { useBoardStore } from '@/modules/board/store/boardStore'
 import { useLegalModeToggle } from '@/modules/legal/hooks/useLegalModeToggle'
 import { legalReferenceSpeedValue } from '@/modules/legal/lib/legalLimits'
 import { legalPolicyFromReference } from '@/modules/legal/lib/legalMode'
+import { useLegalPolicyStore } from '@/modules/legal/store/legalPolicyStore'
 import { useSettingsStore } from '@/modules/settings/store/settingsStore'
 import { DASHBOARD_CONTROL_WIDTH, DASHBOARD_EXTENSION_HEIGHT } from './dashboardControlLayout'
 
@@ -152,11 +153,12 @@ export function PinnedLegalControl() {
       state.boards.find((board) => board.id === state.activeBoardId)?.legalMode?.enabled ?? false,
   )
   const legalPolicyReference = useSettingsStore((state) => state.legalPolicy)
+  const legalPolicies = useLegalPolicyStore((state) => state.policies)
   const { setLegalMode, errorModal } = useLegalModeToggle(activeBoardId)
   const { distanceUnit } = useUserPreferences()
   const legalPolicy = useMemo(
-    () => legalPolicyFromReference(legalPolicyReference),
-    [legalPolicyReference],
+    () => legalPolicyFromReference(legalPolicies, legalPolicyReference),
+    [legalPolicies, legalPolicyReference],
   )
 
   const speedValue = legalReferenceSpeedValue(legalPolicy?.referenceSpeedKmh ?? null, distanceUnit)

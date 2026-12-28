@@ -17,7 +17,9 @@ import {
 } from '@/components/charts/SparklineLayer'
 import { theme } from '@/constants/theme'
 import { DASH } from '@/helpers/format'
-import type { presentTelemetryMetric } from '@/modules/board/constants/telemetry'
+import { presentQuantity, toDisplayValue, type UnitPreferences } from '@/helpers/units'
+import { useUserPreferences } from '@/hooks/useUserPreferences'
+import type { TelemetryMetricConfig } from '@/modules/board/constants/telemetry'
 
 const SPARKLINE_GAP = 8
 const PAIR_GAP = 16
@@ -27,8 +29,8 @@ const LINE_HEIGHT = 38
 const READOUT_COLUMN = { single: 108, pair: 96 } as const
 
 export interface LiveMetricLine {
-  title: string
-  metric: ReturnType<typeof presentTelemetryMetric>
+  title?: string
+  metric: TelemetryMetricConfig
   value: SharedValue<number | null>
   points: SparklinePoint[]
   onPress?: () => void
@@ -43,6 +45,7 @@ interface LiveMetricCardProps {
 }
 
 export function LiveMetricCard({ lines, windowMs, peaks, onPress, testID }: LiveMetricCardProps) {
+  const preferences = useUserPreferences()
   const surface = useResolvedSecondaryWidgetSurface()
   const pressedSurface = useResolvedSecondaryWidgetPressed()
   const [width, setWidth] = useState(0)
@@ -50,8 +53,8 @@ export function LiveMetricCard({ lines, windowMs, peaks, onPress, testID }: Live
   const segmentW = (width - PAIR_GAP * (lines.length - 1)) / lines.length
   const sparklineW = Math.max(0, segmentW - column - SPARKLINE_GAP)
   const extremes = useMemo(
-    () => lines.map((line) => (peaks ? lineExtremes(line) : null)),
-    [lines, peaks],
+    () => lines.map((line) => (peaks ? lineExtremes(line, preferences) : null)),
+    [lines, peaks, preferences],
   )
   const paths = useMemo(
     () =>
@@ -74,13 +77,13 @@ export function LiveMetricCard({ lines, windowMs, peaks, onPress, testID }: Live
   }
   const targets = lines.every((line) => line.onPress)
     ? lines.map((line, index) => ({
-        label: line.title,
+        label: lineTitle(line),
         hint: describe(index),
         onPress: line.onPress,
       }))
     : [
         {
-          label: lines.map((line) => line.title).join(', '),
+          label: lines.map(lineTitle).join(', '),
           hint:
             lines
               .map((_, index) => describe(index))
@@ -116,7 +119,7 @@ export function LiveMetricCard({ lines, windowMs, peaks, onPress, testID }: Live
             {lines.map((line, index) => (
               <View key={line.metric.label} style={styles.titleSegment}>
                 <Text style={styles.title} numberOfLines={1}>
-                  {line.title}
+                  {lineTitle(line)}
                 </Text>
                 {extremes[index] == null ? null : (
                   <Text style={styles.peakLabel} numberOfLines={1}>
@@ -168,7 +171,12 @@ export function LiveMetricCard({ lines, windowMs, peaks, onPress, testID }: Live
   )
 }
 
-function lineExtremes({ points, metric }: LiveMetricLine): { min: string; max: string } | null {
+const lineTitle = ({ title, metric }: LiveMetricLine) => title ?? metric.label
+
+function lineExtremes(
+  { points, metric }: LiveMetricLine,
+  preferences: UnitPreferences,
+): { min: string; max: string } | null {
   if (points.length === 0) return null
   let min = Infinity
   let max = -Infinity
@@ -176,8 +184,9 @@ function lineExtremes({ points, metric }: LiveMetricLine): { min: string; max: s
     min = Math.min(min, point.value)
     max = Math.max(max, point.value)
   }
+  const presentation = presentQuantity(metric, preferences)
   const format = (value: number) =>
-    `${(value * metric.displayScale + metric.displayOffset).toFixed(metric.decimals)}${metric.unit}`
+    `${toDisplayValue(value, presentation).toFixed(presentation.decimals)}${presentation.unit}`
   return { min: format(min), max: format(max) }
 }
 
@@ -189,12 +198,12 @@ interface LineReadoutProps {
 
 function LineReadout({ line, x, width }: LineReadoutProps) {
   const { value, metric } = line
-  const { decimals, displayScale, displayOffset, unit } = metric
+  const presentation = presentQuantity(metric, useUserPreferences())
   const text = useDerivedValue(() => {
     const v = value.value
-    return v == null ? DASH : (v * displayScale + displayOffset).toFixed(decimals)
+    return v == null ? DASH : toDisplayValue(v, presentation).toFixed(presentation.decimals)
   })
-  const unitText = useDerivedValue(() => (text.value === DASH ? '' : unit))
+  const unitText = useDerivedValue(() => (text.value === DASH ? '' : presentation.unit))
   return (
     <MonoReadout
       text={text}

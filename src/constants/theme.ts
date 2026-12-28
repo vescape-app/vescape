@@ -150,7 +150,7 @@ export const accentColors = {
     fuchsia: hue('#c084fc', '#e879f9', '#f0abfc', '#4a0444', '#a21caf', '#a21caf', '#ffffff'),
     // @parity /watch/wearos/src/main/java/app/vescape/wear/Palette.kt `TrailColor`
     // @parity /watch/watchos/Palette.swift `trail`
-    violet: hue('#7c6fef', '#8b5cf6', '#a78bfa', '#2e1065', '#5b21b6', '#5b21b6', '#ffffff'),
+    violet: hue('#7c6fef', '#8b5cf6', '#c4b5fd', '#2e1065', '#5b21b6', '#5b21b6', '#ffffff'),
     teal: hue('#14b8a6', '#2dd4bf', '#99f6e4', '#042f2e', '#0f766e', '#0f766e', '#ffffff'),
     mint: hue('#10c69a', '#5eead4', '#7af0d6', '#04302a', '#0c8f74', '#0f766e', '#ffffff'),
     pink: hue('#ec4899', '#f472b6', '#fbcfe8', '#500724', '#be185d', '#be185d', '#ffffff'),
@@ -161,10 +161,10 @@ export const accentColors = {
     cyan: hue('#0891b2', '#06b6d4', '#155e75', '#cffafe', '#67e8f9', '#22d3ee', '#083344'),
     blue: hue('#2563eb', '#3b82f6', '#1e40af', '#dbeafe', '#93c5fd', '#2563eb', '#ffffff'),
     green: hue('#16a34a', '#22c55e', '#166534', '#dcfce7', '#86efac', '#22c55e', '#052e16'),
-    amber: hue('#d97706', '#f59e0b', '#92400e', '#fef3c7', '#fcd34d', '#f59e0b', '#451a03'),
+    amber: hue('#d57206', '#f59e0b', '#92400e', '#fef3c7', '#fcd34d', '#f59e0b', '#451a03'),
     orange: hue('#ea580c', '#f97316', '#9a3412', '#ffedd5', '#fdba74', '#f97316', '#431407'),
     red: hue('#dc2626', '#ef4444', '#991b1b', '#fee2e2', '#fca5a5', '#dc2626', '#ffffff'),
-    yellow: hue('#ca8a04', '#eab308', '#854d0e', '#fef9c3', '#fde047', '#facc15', '#422006'),
+    yellow: hue('#b87c04', '#eab308', '#854d0e', '#fef9c3', '#fde047', '#facc15', '#422006'),
     purple: hue('#9333ea', '#a855f7', '#6b21a8', '#f3e8ff', '#d8b4fe', '#7c3aed', '#ffffff'),
     fuchsia: hue('#c026d3', '#d946ef', '#86198f', '#fae8ff', '#f0abfc', '#d946ef', '#2e064d'),
     violet: hue('#7c3aed', '#8b5cf6', '#5b21b6', '#ede9fe', '#c4b5fd', '#7c3aed', '#ffffff'),
@@ -254,7 +254,7 @@ export const neutralColors = {
     surfaceDeep: '#0f172a',
     border: '#334155',
     textPrimary: '#f1f5f9',
-    textSecondary: '#94a3b8',
+    textSecondary: '#98a7bb',
     textMuted: '#64748b',
     textDim: '#475569',
   },
@@ -571,6 +571,13 @@ export const font = (weight: FontWeight = '500') => `Raleway-${weight}`
 export type MonoWeight = '500' | '600' | '700' | '800'
 
 export const mono = (weight: MonoWeight = '700') => `JetBrainsMono-${weight}`
+
+export function getAdaptiveColorMetadata(
+  color: ThemeColor,
+): { resource: string; dark: string; light: string } | undefined {
+  if (typeof color === 'string') return undefined
+  return adaptiveColorMetadata.get(color)
+}
 
 export const theme = {
   palette,

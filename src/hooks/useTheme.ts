@@ -71,10 +71,6 @@ export function useColoredAction(accent: ThemeColor): string {
   return resolveColoredAction(accent, resolvedTheme)
 }
 
-export function useColoredActionForeground(accent: ThemeColor): string {
-  return resolveAdaptiveColor(accent, 'dark')
-}
-
 function hexToRgb(hex: string): string {
   const value = hex.replace('#', '')
   const [r, g, b] =

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { type LayoutChangeEvent, StyleSheet, View } from 'react-native'
+import { InlineError } from '@/components/base/InlineError'
 import { Gesture, GestureDetector } from 'react-native-gesture-handler'
 import Animated, {
   Easing,
@@ -433,7 +434,7 @@ export function RemoteTiltPad({
           />
         </View>
       </GestureDetector>
-      {error ? <Text accessibilityRole="alert">{error}</Text> : null}
+      <InlineError message={error} />
       <TiltPanelFooter
         mode={returnScale.kind}
         readOnlyLabel={readOnly ? (readOnlyLabel ?? 'Sensor controlled') : null}

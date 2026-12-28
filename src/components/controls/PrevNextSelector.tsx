@@ -2,6 +2,7 @@ import { CaretLeftIcon, CaretRightIcon } from 'phosphor-react-native'
 import type { ReactNode } from 'react'
 import { Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native'
 import { Text } from '@/components/base/Text'
+import { SurfaceProvider, useSurfaceColors } from '@/components/controls/surface'
 
 import { interaction, theme } from '@/constants/theme'
 
@@ -32,40 +33,44 @@ export function PrevNextSelector({
   previousTestID,
   nextTestID,
 }: PrevNextSelectorProps) {
+  const controlSurface = useSurfaceColors('control')
+
   return (
     <View style={[styles.container, style]}>
-      <NavButton
-        label="Previous"
-        disabled={previousDisabled}
-        onPress={onPrevious}
-        testID={previousTestID}
-        icon={<CaretLeftIcon size={22} color={theme.control.icon} weight="bold" />}
-      />
-      <View style={styles.divider} />
-      {selectControl ? (
-        <View style={styles.select}>{selectControl}</View>
-      ) : (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={accessibilityLabel}
-          disabled={!onSelect}
-          onPress={onSelect}
-          android_ripple={interaction.ripple}
-          style={({ pressed }) => [styles.select, pressed && onSelect && styles.pressed]}
-        >
-          <Text style={styles.selectText} numberOfLines={1}>
-            {label}
-          </Text>
-        </Pressable>
-      )}
-      <View style={styles.divider} />
-      <NavButton
-        label="Next"
-        disabled={nextDisabled}
-        onPress={onNext}
-        testID={nextTestID}
-        icon={<CaretRightIcon size={22} color={theme.control.icon} weight="bold" />}
-      />
+      <SurfaceProvider surface="control">
+        <NavButton
+          label="Previous"
+          disabled={previousDisabled}
+          onPress={onPrevious}
+          testID={previousTestID}
+          icon={<CaretLeftIcon size={22} color={controlSurface.icon} weight="bold" />}
+        />
+        <View style={styles.divider} />
+        {selectControl ? (
+          <View style={styles.select}>{selectControl}</View>
+        ) : (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={accessibilityLabel}
+            disabled={!onSelect}
+            onPress={onSelect}
+            android_ripple={interaction.ripple}
+            style={({ pressed }) => [styles.select, pressed && onSelect && styles.pressed]}
+          >
+            <Text style={[styles.selectText, { color: controlSurface.text }]} numberOfLines={1}>
+              {label}
+            </Text>
+          </Pressable>
+        )}
+        <View style={styles.divider} />
+        <NavButton
+          label="Next"
+          disabled={nextDisabled}
+          onPress={onNext}
+          testID={nextTestID}
+          icon={<CaretRightIcon size={22} color={controlSurface.icon} weight="bold" />}
+        />
+      </SurfaceProvider>
     </View>
   )
 }
@@ -134,7 +139,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
   },
   selectText: {
-    color: theme.control.text,
     fontSize: 13,
     fontWeight: '800',
   },

@@ -35,9 +35,10 @@ internal fun WatchMapScene(
 ) {
     val group = RideTogetherState.group.value
     val route = RouteState.route.value
+    val directionPoint = RouteState.directionPoint.value
     val settings = SettingsState.settings.value
     val scene = WatchMapSceneState(frame, route?.routeId, RouteState.status.value, group, ambient.active,
-        settings.telemetryTrailEnabled, settings.telemetryGroupEnabled, settings.telemetryRouteEnabled, settings.streetMapEnabled, settings.mapGaugesPercent)
+        settings.telemetryTrailEnabled, settings.telemetryGroupEnabled, settings.telemetryRouteEnabled, settings.streetMapEnabled, settings.mapGaugesPercent, directionPoint)
     val navStackAlpha = { fadeOut(awayFocus()) }
     val groupAlpha = { navStackAlpha() * scene.groupAlpha(focus()) }
     val loading by remember(scene.notice, awayFocus) {
@@ -60,13 +61,23 @@ internal fun WatchMapScene(
                 }
             }
             Box(Modifier.fillMaxSize().graphicsLayer { alpha = navStackAlpha() }) {
-                if (scene.hasNavigation) {
+                if (scene.drawRoute) {
                     Box(Modifier.fillMaxSize().graphicsLayer { alpha = scene.routeAlpha(focus()) }) {
                         NavRoute(frame, route, mapView, muted, focus)
                     }
                 }
                 Box(Modifier.fillMaxSize().graphicsLayer { alpha = scene.trailAlpha(focus()) }) {
                     RiderTrail(frame.trail, mapView, if (muted) DimText else TrailColor)
+                }
+                scene.destinationPin?.let { pin ->
+                    val pinColor = when {
+                        muted -> DimText
+                        scene.destinationPinFailed -> WarningColor
+                        else -> NavColor
+                    }
+                    Box(Modifier.fillMaxSize().graphicsLayer { alpha = scene.routeAlpha(focus()) }) {
+                        DestinationPin(pin, mapView, pinColor)
+                    }
                 }
             }
             if (group != null) RideTogetherLayer(group = group, mapView = mapView, navFocus = focus, alpha = groupAlpha)

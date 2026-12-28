@@ -3,6 +3,7 @@ import type { View } from 'react-native'
 import { Animated, Dimensions, Modal, Pressable, StyleSheet } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
+import { SurfaceProvider } from '@/components/controls/surface'
 import {
   getModalCoordinateOffset,
   measureTrigger,
@@ -174,7 +175,7 @@ export function Dropdown({
         <Animated.View
           style={[styles.panel, dropdownPosition, { opacity, transform: [{ translateY }] }]}
         >
-          {children}
+          <SurfaceProvider surface="control">{children}</SurfaceProvider>
         </Animated.View>
       ) : null}
     </Modal>

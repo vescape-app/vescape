@@ -48,6 +48,19 @@ internal protocol VirtualHubScan: AnyObject {
   func stop()
 }
 
+/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/virtualboard/VirtualBoardLink.kt `VirtualWorldState`
+internal struct VirtualWorldState {
+  let gpsActive: Bool
+  let headingDeg: Double?
+}
+
+/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/virtualboard/VirtualBoardLink.kt `VirtualWorldHandle`
+internal protocol VirtualWorldHandle: AnyObject {
+  var isReachable: Bool { get }
+  func reconnect()
+  func stop(notify: Bool)
+}
+
 /// @parity /modules/vescape-core/android/src/debug/java/expo/modules/vescapecore/virtualboard/VirtualBoards.kt
 internal enum VirtualBoards {
   static func settings() -> VirtualHubSettings {
@@ -77,11 +90,10 @@ internal enum VirtualBoards {
   static func create(
     deviceId: String,
     listener: SessionTransportListener,
-    scheduler: Scheduler,
-    onLocation: @escaping (ReplayLocation) -> Void
+    scheduler: Scheduler
   ) -> VirtualBoardLink? {
     #if DEBUG
-    return RemoteVirtualBoard(deviceId: deviceId, listener: listener, scheduler: scheduler, onLocation: onLocation)
+    return RemoteVirtualBoard(deviceId: deviceId, listener: listener, scheduler: scheduler)
     #else
     return nil
     #endif
@@ -94,6 +106,19 @@ internal enum VirtualBoards {
   ) -> VirtualHubScan? {
     #if DEBUG
     return VirtualHubClient(scheduler: scheduler, kind: .board, onDevice: onDevice, onDeviceLost: onDeviceLost)
+    #else
+    return nil
+    #endif
+  }
+
+  static func world(
+    scheduler: Scheduler,
+    onState: @escaping (VirtualWorldState) -> Void,
+    onLocation: @escaping (ReplayLocation) -> Void,
+    onHeading: @escaping (Double?) -> Void
+  ) -> VirtualWorldHandle? {
+    #if DEBUG
+    return VirtualWorldClient(scheduler: scheduler, onState: onState, onLocation: onLocation, onHeading: onHeading)
     #else
     return nil
     #endif

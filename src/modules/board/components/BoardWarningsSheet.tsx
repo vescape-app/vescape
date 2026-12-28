@@ -1,15 +1,14 @@
-import { useState } from 'react'
 import { StyleSheet, View } from 'react-native'
 import { EngineIcon } from 'phosphor-react-native'
 import type { BoardWarning } from 'vescape-core'
 
 import { Button } from '@/components/base/Button'
+import { InlineError } from '@/components/base/InlineError'
 import { Placeholder } from '@/components/base/Placeholder'
-import { Text } from '@/components/base/Text'
 import { BoardWarningRow } from '@/modules/board/components/BoardWarningRow'
 import { useBoardStore } from '@/modules/board/store/boardStore'
 import { useBoardWarningsStore } from '@/modules/board/store/boardWarningsStore'
-import { theme } from '@/constants/theme'
+import { useAsyncAction } from '@/hooks/useAsyncAction'
 
 interface BoardWarningsSheetProps {
   boardId: string
@@ -17,7 +16,7 @@ interface BoardWarningsSheetProps {
 }
 
 export function BoardWarningsSheet({ boardId, warnings }: BoardWarningsSheetProps) {
-  const [mutationError, setMutationError] = useState<string | null>(null)
+  const { run, error } = useAsyncAction<string>()
   const readError = useBoardWarningsStore((state) => state.error)
   const dismissedKinds = useBoardStore(
     (s) => s.boards.find((b) => b.id === boardId)?.dismissedWarnings ?? EMPTY_KINDS,
@@ -46,30 +45,33 @@ export function BoardWarningsSheet({ boardId, warnings }: BoardWarningsSheetProp
           key={warning.kind}
           warning={warning}
           dismissed={dismissedKinds.includes(warning.kind)}
-          onSetDismissed={(kind, value) => {
-            setMutationError(null)
-            void setWarningDismissed(boardId, kind, value).catch(() => {
-              setMutationError('Warning dismissal could not be saved.')
-            })
-          }}
+          onSetDismissed={(kind, value) =>
+            void run(
+              () => setWarningDismissed(boardId, kind, value),
+              'Warning dismissal could not be saved.',
+              kind,
+            )
+          }
         />
       ))}
       {active.length > 1 && (
         <Button
           label="Dismiss all"
           variant="secondary"
-          onPress={() => {
-            setMutationError(null)
-            void dismissAllWarnings(
-              boardId,
-              active.map((w) => w.kind),
-            ).catch(() => setMutationError('Warning dismissals could not be saved.'))
-          }}
+          onPress={() =>
+            void run(
+              () =>
+                dismissAllWarnings(
+                  boardId,
+                  active.map((w) => w.kind),
+                ),
+              'Warning dismissals could not be saved.',
+              'all',
+            )
+          }
         />
       )}
-      {mutationError || readError ? (
-        <Text style={styles.error}>{mutationError ?? readError}</Text>
-      ) : null}
+      <InlineError message={error ?? readError} />
     </View>
   )
 }
@@ -82,9 +84,5 @@ const styles = StyleSheet.create({
   },
   empty: {
     paddingVertical: 12,
-  },
-  error: {
-    color: theme.status.error.text,
-    fontSize: 12,
   },
 })

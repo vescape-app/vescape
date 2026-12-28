@@ -147,7 +147,7 @@ let maintenanceJobs: [MaintenanceJob] = [TelemetryStorageJob(), RideSummariesJob
 struct RideSummariesJob: MaintenanceJob {
   static let jobId = "rideSummaries"
   let id = RideSummariesJob.jobId
-  let version = 2
+  let version = 3
   let requiresNetwork = false
   let inputKeys: Set<String> = [
     "movingSpeedThresholdKmh",

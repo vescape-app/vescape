@@ -17,6 +17,7 @@ public class VescapeCoreModule: VescapeModuleBase, AnyModule {
     "onBms",
     "onBmsSeries",
     "onLocation",
+    "onVirtualHeading",
     "onAppDataChanged",
   ]
 
@@ -47,6 +48,7 @@ public class VescapeCoreModule: VescapeModuleBase, AnyModule {
       "onBms",
       "onBmsSeries",
       "onLocation",
+      "onVirtualHeading",
       "onBoardProbeProgress",
       "onAppDataChanged"
     )
@@ -56,6 +58,7 @@ public class VescapeCoreModule: VescapeModuleBase, AnyModule {
       DispatchQueue.main.async {
         self.coordinator.appVisible = UIApplication.shared.applicationState != .background
       }
+      _ = LegalPolicyCoordinator.shared
       AppStatusCoordinator.shared.refresh()
       ServiceConfigCoordinator.shared.refresh()
       Task { await RiderStatsSender.shared.foreground() }
@@ -91,6 +94,7 @@ public class VescapeCoreModule: VescapeModuleBase, AnyModule {
       }
       self.clearObservedEvents()
       DispatchQueue.main.async { self.boardLinkFlow.cancel(probeId: nil, reason: "module_destroyed") }
+      onMain { AlertTestSession.shared.releasePreview() }
       AlertTestSession.shared.stop()
     }
 
@@ -196,11 +200,11 @@ public class VescapeCoreModule: VescapeModuleBase, AnyModule {
     Function("getAlertSounds") { self.alertPresets }
 
     Function("startGeigerSimulation") { (spec: String, rangeDepth: Double) in
-      onMain { self.coordinator.startGeigerSimulation(spec: spec, rangeDepth: rangeDepth) }
+      onMain { AlertTestSession.shared.startGeigerSimulation(spec: spec, rangeDepth: rangeDepth) }
     }
 
     Function("stopGeigerSimulation") {
-      onMain { self.coordinator.stopGeigerSimulation() }
+      onMain { AlertTestSession.shared.stopGeigerSimulation() }
     }
 
     // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `startAlertTest`
@@ -272,6 +276,14 @@ public class VescapeCoreModule: VescapeModuleBase, AnyModule {
 
     AsyncFunction("stopBoard") { () async in
       await BoardSessionCommands.stopRide()
+    }
+
+    AsyncFunction("powerOffBoard") { (promise: Promise) in
+      DispatchQueue.main.async {
+        self.coordinator.powerOffBoard { outcome in
+          promise.resolve(outcome.rawValue)
+        }
+      }
     }
 
     AsyncFunction("probeBoardLink") { (bleId: String, probeId: String, promise: Promise) in
@@ -346,16 +358,30 @@ public class VescapeCoreModule: VescapeModuleBase, AnyModule {
     // @parity /modules/vescape-core/src/index.ts `VirtualHubSettings`
     Function("getVirtualHubSettings") { () -> [String: Any?] in VirtualBoards.settings().bridgeValue }
     Function("setVirtualHubMetroHost") { (host: String?) -> [String: Any?] in
-      VirtualBoards.setMetroHost(host).bridgeValue
+      let previousUrl = VirtualBoards.settings().url
+      let updated = VirtualBoards.setMetroHost(host)
+      if updated.url != previousUrl {
+        DispatchQueue.main.async { self.coordinator.refreshVirtualWorld() }
+      }
+      return updated.bridgeValue
     }
     Function("setVirtualHubOverrideUrl") { (url: String?) throws -> [String: Any?] in
+      let previousUrl = VirtualBoards.settings().url
       guard let settings = VirtualBoards.setOverrideUrl(url) else {
         throw codedException(
           "INVALID_VIRTUAL_HUB_URL",
           "Virtual Hub address must be an http(s) URL with no query"
         )
       }
+      if settings.url != previousUrl {
+        DispatchQueue.main.async { self.coordinator.refreshVirtualWorld() }
+      }
       return settings.bridgeValue
+    }
+    // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `getVirtualHeading`
+    // @parity /modules/vescape-core/src/index.ts `getVirtualHeading`
+    Function("getVirtualHeading") { () -> Double? in
+      onMainSync { self.coordinator.virtualHeadingDeg() }
     }
 
     AsyncFunction("stopDebugReplay") { () -> Void in

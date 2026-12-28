@@ -15,7 +15,6 @@ import type {
   HistoryMarker,
   TelemetrySample,
 } from '@/modules/history/store/historyStore'
-import type { LegalLimitCountry } from '@/modules/legal/lib/legalLimits'
 import type { MapSelection } from '@/modules/map/lib/mapSelection'
 import type { DirectionPoint } from '@/modules/map/store/mapStore'
 import type { Place } from '@/modules/map/store/placeStore'
@@ -60,6 +59,6 @@ export interface MainMapLayersProps {
   onSuppressNextMapPress: () => void
   onSelectMarker: (selection: SelectedHistoryMarker) => void
   onOpenMedia: (asset: MediaHistoryAsset) => void
-  onSelectLegalCountry: (country: LegalLimitCountry) => void
+  onSelectLegalCountry: (countryCode: string) => void
   onFocusDirectionPoint: () => void
 }
