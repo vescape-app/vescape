@@ -19,6 +19,7 @@ import expo.modules.vescapecore.connection.readPhoneBattery
 import expo.modules.vescapecore.database.DatabaseRestoreCoordinator
 import expo.modules.vescapecore.diagnostics.UnexpectedNativeError
 import expo.modules.vescapecore.externalbattery.ExternalBatterySessionManager
+import expo.modules.vescapecore.location.LegalPolicyCoordinator
 import expo.modules.vescapecore.notices.RideNotices
 import expo.modules.vescapecore.recording.DebugRecordingStore
 import expo.modules.vescapecore.recording.RecordingStorageFailure
@@ -82,6 +83,7 @@ class VescapeCoreModule : VescapeModuleBase() {
 
     OnCreate {
       FrontendOwner.shared.attach(this@VescapeCoreModule, ::attachSharedCallbacks)
+      LegalPolicyCoordinator.get(context)
       AppStatusCoordinator.get(context).refresh()
       ServiceConfigCoordinator.get(context).refresh()
       RiderStatsSender.get(context).foreground()

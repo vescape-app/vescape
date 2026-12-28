@@ -8,13 +8,12 @@ import { Text } from '@/components/base/Text'
 import { theme } from '@/constants/theme'
 import { LegalLimitCountrySheet } from '@/modules/legal/components/LegalLimitCountrySheet'
 import {
-  LEGAL_LIMIT_COUNTRIES,
   LEGAL_ROAD_STATUS_COLORS,
   LEGAL_ROAD_STATUS_LABELS,
   LEGAL_ROAD_STATUS_LEGEND,
-  type LegalLimitCountry,
 } from '@/modules/legal/lib/legalLimits'
 import { useLegalReferenceSpeedFormat } from '@/modules/legal/hooks/useLegalLimitsFormat'
+import { useLegalPolicyStore } from '@/modules/legal/store/legalPolicyStore'
 
 const LIST_PANEL_HEIGHT = 280
 const OVERLAY_GAP = 8
@@ -29,15 +28,16 @@ interface LegalLimitsMapOverlayProps {
 
 export function LegalLimitsMapOverlay({ visible, top, onExit }: LegalLimitsMapOverlayProps) {
   const formatReferenceSpeed = useLegalReferenceSpeedFormat()
+  const policies = useLegalPolicyStore((state) => state.policies)
   const insets = useSafeAreaInsets()
   const [listOpen, setListOpen] = useState(false)
-  const [selectedCountry, setSelectedCountry] = useState<LegalLimitCountry | null>(null)
+  const [selectedCountryCode, setSelectedCountryCode] = useState<string | null>(null)
 
   useEffect(() => {
     if (visible) return
     const frame = requestAnimationFrame(() => {
       setListOpen(false)
-      setSelectedCountry(null)
+      setSelectedCountryCode(null)
     })
     return () => cancelAnimationFrame(frame)
   }, [visible])
@@ -94,7 +94,7 @@ export function LegalLimitsMapOverlay({ visible, top, onExit }: LegalLimitsMapOv
             showsVerticalScrollIndicator={false}
             contentContainerStyle={styles.legalListContent}
           >
-            {LEGAL_LIMIT_COUNTRIES.map((country) => (
+            {policies.map((country) => (
               <Pressable
                 key={country.code}
                 accessibilityRole="button"
@@ -103,7 +103,7 @@ export function LegalLimitsMapOverlay({ visible, top, onExit }: LegalLimitsMapOv
                   styles.legalCountryRow,
                   pressed && styles.legalCountryRowPressed,
                 ]}
-                onPress={() => setSelectedCountry(country)}
+                onPress={() => setSelectedCountryCode(country.code)}
               >
                 <View
                   style={[
@@ -126,8 +126,8 @@ export function LegalLimitsMapOverlay({ visible, top, onExit }: LegalLimitsMapOv
         </View>
       ) : null}
       <LegalLimitCountrySheet
-        country={visible ? selectedCountry : null}
-        onClose={() => setSelectedCountry(null)}
+        countryCode={visible ? selectedCountryCode : null}
+        onClose={() => setSelectedCountryCode(null)}
       />
     </View>
   )

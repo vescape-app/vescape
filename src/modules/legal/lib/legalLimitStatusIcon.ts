@@ -6,7 +6,7 @@ import {
   type Icon,
 } from 'phosphor-react-native'
 
-import type { LegalRoadStatus } from '@/modules/legal/lib/types'
+import type { LegalRoadStatus } from 'vescape-core'
 
 export const LEGAL_LIMIT_STATUS_ICONS: Record<LegalRoadStatus, Icon> = {
   likelyLegal: ShieldCheckIcon,

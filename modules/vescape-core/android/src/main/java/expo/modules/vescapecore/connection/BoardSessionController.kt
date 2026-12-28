@@ -103,7 +103,7 @@ import expo.modules.vescapecore.location.GpsDemand
 import expo.modules.vescapecore.location.GpsMonitor
 import expo.modules.vescapecore.location.GpsPhase
 import expo.modules.vescapecore.location.GpsPowerMode
-import expo.modules.vescapecore.location.LegalPolicyCatalog
+import expo.modules.vescapecore.location.LegalPolicyCoordinator
 import expo.modules.vescapecore.location.LocationTracker
 import expo.modules.vescapecore.location.SimulatedGpsSource
 import expo.modules.vescapecore.location.isPreciseGpsFix
@@ -401,7 +401,6 @@ internal class BoardSessionController(
         }
     }
     private val alertCoordinator by lazy { AlertCoordinator(feedback = { alertFeedback }) }
-    private val legalPolicyCatalog by lazy { LegalPolicyCatalog(service.applicationContext) }
     private val diagnosticsRecorder: DiagnosticsRecorder by lazy {
         DiagnosticsRecorder(
             local = { name, props ->
@@ -2939,7 +2938,7 @@ internal class BoardSessionController(
             val board = repo.getBoard(boardId)
             val enabled = ((board?.get("legalMode") as? Map<*, *>)?.get("enabled") as? Boolean) == true
             val jurisdictionCode = repo.getTypedSettings().legalPolicy?.get("jurisdictionCode")
-            val speeds = jurisdictionCode?.let(legalPolicyCatalog::speeds)
+            val speeds = jurisdictionCode?.let(LegalPolicyCoordinator.get(context).current::speeds)
             val rules = withLegalModeOverlay(
                 repo.getEnabledAlertRules(boardId),
                 boardId,
