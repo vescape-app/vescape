@@ -27,6 +27,7 @@ final class BreakerCoordinator {
     let allowOverrides = false
     #endif
     let coordinator = BreakerCoordinator(
+      installedVersion: AppStatusCoordinator.shared.appVersion,
       stored: UserDefaults.standard.string(forKey: keysKey),
       store: { UserDefaults.standard.set($0, forKey: keysKey) },
       allowOverrides: allowOverrides
@@ -41,6 +42,8 @@ final class BreakerCoordinator {
   }()
 
   private let lock = NSLock()
+  private let storeLock = NSLock()
+  private let installedVersion: String
   private var remoteKeys: Set<String>
   private var overrideMap: [String: Bool] = [:]
   private var listeners: [UUID: (BreakersSnapshot) -> Void] = [:]
@@ -48,11 +51,13 @@ final class BreakerCoordinator {
   private let allowOverrides: Bool
 
   init(
+    installedVersion: String,
     stored: String?,
     store: @escaping (String) -> Void,
     allowOverrides: Bool
   ) {
-    self.remoteKeys = Self.parseStoredKeys(stored)
+    self.installedVersion = installedVersion
+    self.remoteKeys = Self.parseStoredKeys(stored, installedVersion: installedVersion)
     self.store = store
     self.allowOverrides = allowOverrides
   }
@@ -80,10 +85,14 @@ final class BreakerCoordinator {
     let result: (String, BreakersSnapshot, [(BreakersSnapshot) -> Void])? = lock.withLock {
       guard normalized != remoteKeys else { return nil }
       remoteKeys = normalized
-      return (Self.encodeKeys(normalized), buildSnapshotLocked(), Array(listeners.values))
+      return (
+        Self.encodeStoredKeys(installedVersion: installedVersion, keys: normalized),
+        buildSnapshotLocked(),
+        Array(listeners.values)
+      )
     }
     guard let (encoded, next, targets) = result else { return }
-    store(encoded)
+    storeLock.withLock { store(encoded) }
     targets.forEach { $0(next) }
   }
 
@@ -117,10 +126,12 @@ final class BreakerCoordinator {
     )
   }
 
-  static func parseStoredKeys(_ raw: String?) -> Set<String> {
-    guard let raw, !raw.isEmpty,
+  static func parseStoredKeys(_ raw: String?, installedVersion: String) -> Set<String> {
+    guard let raw, !raw.isEmpty, !installedVersion.isEmpty,
           // intentional-suppression: corrupted local cache starts empty until next refresh
-          let array = try? JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [Any]
+          let root = try? JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [String: Any],
+          root["version"] as? String == installedVersion,
+          let array = root["keys"] as? [Any]
     else { return [] }
     var keys = Set<String>()
     for item in array {
@@ -131,11 +142,12 @@ final class BreakerCoordinator {
     return keys
   }
 
-  static func encodeKeys(_ keys: Set<String>) -> String {
-    // intentional-suppression: array of strings always encodes to UTF-8 JSON
-    guard let data = try? JSONSerialization.data(withJSONObject: keys.sorted()),
+  static func encodeStoredKeys(installedVersion: String, keys: Set<String>) -> String {
+    let payload: [String: Any] = ["version": installedVersion, "keys": keys.sorted()]
+    // intentional-suppression: version string and string array always encode to UTF-8 JSON
+    guard let data = try? JSONSerialization.data(withJSONObject: payload),
           let text = String(data: data, encoding: .utf8)
-    else { return "[]" }
+    else { return "{}" }
     return text
   }
 }

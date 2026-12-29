@@ -161,15 +161,14 @@ final class AppStatusCoordinator: OnlineCapability {
           let token = root["deviceToken"] as? [String: Any],
           let state = token["state"] as? String
     else { return }
-    guard deviceTokenProvider() == sentToken else { return }
     switch state {
     case "valid":
       if let expiresAt = token["expiresAt"] as? String {
-        do { try store.updateExpiry(expiresAt) }
+        do { try store.updateExpiry(expiresAt, ifToken: sentToken) }
         catch { UnexpectedNativeError.report(operation: "device_credential_expiry_write", category: "secure_store_write", error: error) }
       }
     case "expired", "revoked":
-      do { try store.reject() }
+      do { try store.reject(ifToken: sentToken) }
       catch { UnexpectedNativeError.report(operation: "device_credential_reject", category: "secure_store_delete", error: error) }
     default:
       break
@@ -181,18 +180,23 @@ final class AppStatusCoordinator: OnlineCapability {
     Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
   }
 
+  static func buildRequest(url: String, appVersion: String, deviceToken: String?) -> URLRequest? {
+    guard let target = URL(string: url) else { return nil }
+    var request = URLRequest(url: target)
+    request.timeoutInterval = callTimeoutSeconds
+    request.setValue(appVersion, forHTTPHeaderField: appVersionHeader)
+    request.setValue(appPlatform, forHTTPHeaderField: appPlatformHeader)
+    if let deviceToken {
+      request.setValue("Bearer \(deviceToken)", forHTTPHeaderField: "Authorization")
+    }
+    return request
+  }
+
   static func urlSessionTransport() -> AppStatusTransport {
     { url, appVersion, deviceToken, onResult in
-      guard let target = URL(string: url) else {
+      guard let request = buildRequest(url: url, appVersion: appVersion, deviceToken: deviceToken) else {
         DispatchQueue.main.async { onResult(nil) }
         return
-      }
-      var request = URLRequest(url: target)
-      request.timeoutInterval = callTimeoutSeconds
-      request.setValue(appVersion, forHTTPHeaderField: appVersionHeader)
-      request.setValue(appPlatform, forHTTPHeaderField: appPlatformHeader)
-      if let deviceToken {
-        request.setValue("Bearer \(deviceToken)", forHTTPHeaderField: "Authorization")
       }
       URLSession.shared.dataTask(with: request) { data, response, _ in
         let ok = (response as? HTTPURLResponse).map { (200..<300).contains($0.statusCode) } ?? false

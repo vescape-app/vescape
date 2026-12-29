@@ -5,6 +5,7 @@ import androidx.annotation.AnyThread
 import expo.modules.vescapecore.BuildConfig
 import expo.modules.vescapecore.appstatus.AppStatusCoordinator
 import org.json.JSONArray
+import org.json.JSONObject
 import java.util.UUID
 
 /**
@@ -28,12 +29,14 @@ data class BreakersSnapshot(
  */
 @AnyThread
 class BreakerCoordinator internal constructor(
+  private val installedVersion: String,
   stored: String?,
   private val store: (String) -> Unit,
   private val allowOverrides: Boolean,
 ) {
   private val lock = Any()
-  private var remoteKeys: Set<String> = parseStoredKeys(stored)
+  private val storeLock = Any()
+  private var remoteKeys: Set<String> = parseStoredKeys(stored, installedVersion)
   private val overrideMap = LinkedHashMap<String, Boolean>()
   private val listeners = LinkedHashMap<UUID, (BreakersSnapshot) -> Unit>()
 
@@ -56,9 +59,9 @@ class BreakerCoordinator internal constructor(
     val (encoded, next, targets) = synchronized(lock) {
       if (normalized == remoteKeys) return
       remoteKeys = normalized
-      Triple(encodeKeys(normalized), buildSnapshotLocked(), listeners.values.toList())
+      Triple(encodeStoredKeys(installedVersion, normalized), buildSnapshotLocked(), listeners.values.toList())
     }
-    store(encoded)
+    synchronized(storeLock) { store(encoded) }
     targets.forEach { it(next) }
   }
 
@@ -107,6 +110,7 @@ class BreakerCoordinator internal constructor(
       val preferences = app.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
       val appStatus = AppStatusCoordinator.get(app)
       val coordinator = BreakerCoordinator(
+        installedVersion = appStatus.appVersion,
         stored = preferences.getString(KEYS_KEY, null),
         store = { preferences.edit().putString(KEYS_KEY, it).apply() },
         allowOverrides = BuildConfig.DEBUG,
@@ -116,13 +120,15 @@ class BreakerCoordinator internal constructor(
       return coordinator
     }
 
-    internal fun parseStoredKeys(raw: String?): Set<String> {
-      if (raw.isNullOrEmpty()) return emptySet()
-      val array = try {
-        JSONArray(raw)
+    internal fun parseStoredKeys(raw: String?, installedVersion: String): Set<String> {
+      if (raw.isNullOrEmpty() || installedVersion.isEmpty()) return emptySet()
+      val root = try {
+        JSONObject(raw)
       } catch (_: Exception) {
         return emptySet()
       }
+      if (root.optString("version") != installedVersion) return emptySet()
+      val array = root.optJSONArray("keys") ?: return emptySet()
       val keys = LinkedHashSet<String>()
       for (i in 0 until array.length()) {
         val item = (array.opt(i) as? String)?.trim()
@@ -131,6 +137,10 @@ class BreakerCoordinator internal constructor(
       return keys
     }
 
-    internal fun encodeKeys(keys: Set<String>): String = JSONArray(keys.sorted()).toString()
+    internal fun encodeStoredKeys(installedVersion: String, keys: Set<String>): String =
+      JSONObject()
+        .put("version", installedVersion)
+        .put("keys", JSONArray(keys.sorted()))
+        .toString()
   }
 }

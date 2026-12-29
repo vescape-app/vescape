@@ -78,9 +78,9 @@ class AppStatusTest {
   }
 
   @Test
-  fun `decodes breakers when present and leaves null when absent or non-array`() {
+  fun `decodes breakers when present and leaves null when absent or malformed`() {
     val present = parseAppStatus(
-      """{"version":$currentVersion,"messages":[],"breakers":["crew-map","  ","crew-map","beta"]}""",
+      """{"version":$currentVersion,"messages":[],"breakers":["crew-map","crew-map","beta"]}""",
     )
     assertEquals(setOf("crew-map", "beta"), present?.breakers)
 
@@ -92,10 +92,20 @@ class AppStatusTest {
     val absent = parseAppStatus(body(currentVersion))
     assertNull(absent?.breakers)
 
-    val invalid = parseAppStatus(
+    val nonArray = parseAppStatus(
       """{"version":$currentVersion,"messages":[],"breakers":{"crew-map":true}}""",
     )
-    assertNull(invalid?.breakers)
+    assertNull(nonArray?.breakers)
+
+    val malformedElements = parseAppStatus(
+      """{"version":$currentVersion,"messages":[],"breakers":[123,true]}""",
+    )
+    assertNull(malformedElements?.breakers)
+
+    val blankElement = parseAppStatus(
+      """{"version":$currentVersion,"messages":[],"breakers":["crew-map","  "]}""",
+    )
+    assertNull(blankElement?.breakers)
   }
 
   @Test

@@ -205,4 +205,34 @@ final class AppStatusCoordinatorTests: XCTestCase {
     XCTAssertEqual(try store.read()?.token, "token-b")
     XCTAssertEqual(transport.deviceTokens, ["token-a", "token-b"])
   }
+
+  func testQueuesAFollowUpRefreshEvenAfterAFailedFetchWhenTokenChangedMidFlight() {
+    let transport = RecordingTransport()
+    var currentToken: String? = "token-a"
+    let subject = AppStatusCoordinator(
+      installedVersion: "0.112.0",
+      baseUrl: "https://api.vescape.app",
+      transport: transport.transport,
+      deviceTokenProvider: { currentToken }
+    )
+
+    subject.refresh()
+    currentToken = "token-b"
+    subject.refresh()
+    transport.resolveAll(nil)
+
+    XCTAssertEqual(transport.deviceTokens, ["token-a", "token-b"])
+  }
+
+  func testTransportRequestCarriesVersionPlatformAndOptionalBearerHeaders() {
+    let request = AppStatusCoordinator.buildRequest(
+      url: "https://api.vescape.app/api/app-status",
+      appVersion: "0.112.0",
+      deviceToken: "token-1"
+    )
+
+    XCTAssertEqual(request?.value(forHTTPHeaderField: AppStatusCoordinator.appVersionHeader), "0.112.0")
+    XCTAssertEqual(request?.value(forHTTPHeaderField: AppStatusCoordinator.appPlatformHeader), "ios")
+    XCTAssertEqual(request?.value(forHTTPHeaderField: "Authorization"), "Bearer token-1")
+  }
 }

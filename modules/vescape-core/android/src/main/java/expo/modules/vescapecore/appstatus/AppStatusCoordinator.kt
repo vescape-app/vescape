@@ -119,13 +119,12 @@ class AppStatusCoordinator internal constructor(
     // intentional-suppression: owning store exposes the failure to the active UI
     val token = runCatching { org.json.JSONObject(body).optJSONObject("deviceToken") }.getOrNull()
       ?: return
-    if (deviceTokenProvider() != sentToken) return
     when (token.optString("state")) {
       "valid" -> token.optString("expiresAt").takeIf { it.isNotEmpty() }?.let {
-        try { store.updateExpiry(it) }
+        try { store.updateExpiryIfToken(sentToken, it) }
         catch (error: Exception) { UnexpectedNativeError.report("device_credential_expiry_write", "secure_store_write", error) }
       }
-      "expired", "revoked" -> try { store.reject() }
+      "expired", "revoked" -> try { store.rejectIfToken(sentToken) }
       catch (error: Exception) { UnexpectedNativeError.report("device_credential_reject", "secure_store_delete", error) }
     }
   }
@@ -226,16 +225,7 @@ internal class OkHttpAppStatusTransport(private val handler: Handler) : AppStatu
     deviceToken: String?,
     onResult: (String?) -> Unit,
   ) {
-    val request = try {
-      Request.Builder()
-        .url(url)
-        .header(AppStatusCoordinator.APP_VERSION_HEADER, appVersion)
-        .header(AppStatusCoordinator.APP_PLATFORM_HEADER, AppStatusCoordinator.APP_PLATFORM)
-        .apply {
-          if (deviceToken != null) header("Authorization", "Bearer $deviceToken")
-        }
-        .build()
-    } catch (_: IllegalArgumentException) {
+    val request = buildRequest(url, appVersion, deviceToken) ?: run {
       handler.post { onResult(null) }
       return
     }
@@ -257,7 +247,20 @@ internal class OkHttpAppStatusTransport(private val handler: Handler) : AppStatu
     })
   }
 
-  private companion object {
-    const val CALL_TIMEOUT_SECONDS = 10L
+  companion object {
+    private const val CALL_TIMEOUT_SECONDS = 10L
+
+    internal fun buildRequest(url: String, appVersion: String, deviceToken: String?): Request? = try {
+      Request.Builder()
+        .url(url)
+        .header(AppStatusCoordinator.APP_VERSION_HEADER, appVersion)
+        .header(AppStatusCoordinator.APP_PLATFORM_HEADER, AppStatusCoordinator.APP_PLATFORM)
+        .apply {
+          if (deviceToken != null) header("Authorization", "Bearer $deviceToken")
+        }
+        .build()
+    } catch (_: IllegalArgumentException) {
+      null
+    }
   }
 }

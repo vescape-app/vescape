@@ -3,9 +3,10 @@ import XCTest
 
 /// @parity /modules/vescape-core/android/src/test/java/expo/modules/vescapecore/breakers/BreakerCoordinatorTest.kt
 final class BreakerCoordinatorTests: XCTestCase {
-  func testLoadsPersistedBreakersOnStartAndTreatsUnknownKeysAsOff() {
+  func testLoadsPersistedBreakersForMatchingAppVersionAndTreatsUnknownKeysAsOff() {
     let coordinator = BreakerCoordinator(
-      stored: #"["crew-map","beta-route"]"#,
+      installedVersion: "0.112.0",
+      stored: #"{"version":"0.112.0","keys":["crew-map","beta-route"]}"#,
       store: { _ in },
       allowOverrides: false
     )
@@ -16,10 +17,23 @@ final class BreakerCoordinatorTests: XCTestCase {
     XCTAssertEqual(coordinator.current.breakers, Set(["crew-map", "beta-route"]))
   }
 
+  func testStartsEmptyWhenPersistedBreakersBelongToADifferentAppVersion() {
+    let coordinator = BreakerCoordinator(
+      installedVersion: "0.113.0",
+      stored: #"{"version":"0.112.0","keys":["crew-map"]}"#,
+      store: { _ in },
+      allowOverrides: false
+    )
+
+    XCTAssertFalse(coordinator.isEnabled("crew-map"))
+    XCTAssertEqual(coordinator.current.breakers, Set())
+  }
+
   func testAbsentRemoteBreakersKeepsPersistedStateInsteadOfTripping() {
     var writes = 0
     let coordinator = BreakerCoordinator(
-      stored: #"["crew-map"]"#,
+      installedVersion: "0.112.0",
+      stored: #"{"version":"0.112.0","keys":["crew-map"]}"#,
       store: { _ in writes += 1 },
       allowOverrides: false
     )
@@ -30,11 +44,12 @@ final class BreakerCoordinatorTests: XCTestCase {
     XCTAssertEqual(writes, 0)
   }
 
-  func testEmptyRemoteBreakersReplacesAndPersistsTheTrippedSet() {
+  func testEmptyRemoteBreakersReplacesAndPersistsTheVersionBoundTrippedSet() {
     var persisted: [String] = []
     var seen: [Set<String>] = []
     let coordinator = BreakerCoordinator(
-      stored: #"["crew-map"]"#,
+      installedVersion: "0.112.0",
+      stored: #"{"version":"0.112.0","keys":["crew-map"]}"#,
       store: { persisted.append($0) },
       allowOverrides: false
     )
@@ -43,14 +58,16 @@ final class BreakerCoordinatorTests: XCTestCase {
     coordinator.onRemoteBreakers([])
 
     XCTAssertFalse(coordinator.isEnabled("crew-map"))
-    XCTAssertEqual(persisted, ["[]"])
+    XCTAssertEqual(persisted.count, 1)
+    XCTAssertEqual(BreakerCoordinator.parseStoredKeys(persisted[0], installedVersion: "0.112.0"), Set())
     XCTAssertEqual(seen, [Set()])
   }
 
   func testOverridesWorkOnlyWhenAllowedAndNeverMutatePersistedRemoteState() {
     var persisted: [String] = []
     let debugCoordinator = BreakerCoordinator(
-      stored: #"["crew-map"]"#,
+      installedVersion: "0.112.0",
+      stored: #"{"version":"0.112.0","keys":["crew-map"]}"#,
       store: { persisted.append($0) },
       allowOverrides: true
     )
@@ -67,7 +84,8 @@ final class BreakerCoordinatorTests: XCTestCase {
     XCTAssertTrue(debugCoordinator.isEnabled("crew-map"))
 
     let releaseCoordinator = BreakerCoordinator(
-      stored: #"["crew-map"]"#,
+      installedVersion: "0.112.0",
+      stored: #"{"version":"0.112.0","keys":["crew-map"]}"#,
       store: { _ in },
       allowOverrides: false
     )

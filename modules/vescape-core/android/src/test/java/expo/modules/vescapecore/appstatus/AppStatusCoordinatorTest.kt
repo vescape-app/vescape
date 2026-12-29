@@ -210,4 +210,36 @@ class AppStatusCoordinatorTest {
     assertEquals("token-b", store.read()?.token)
     assertEquals(listOf("token-a", "token-b"), transport.deviceTokens)
   }
+
+  @Test
+  fun `queues a follow-up refresh even after a failed fetch when token changed mid-flight`() {
+    val transport = RecordingTransport()
+    var currentToken: String? = "token-a"
+    val subject = AppStatusCoordinator(
+      installedVersion = "0.112.0",
+      baseUrl = "https://api.vescape.app",
+      transport = transport,
+      deviceTokenProvider = { currentToken },
+    )
+
+    subject.refresh()
+    currentToken = "token-b"
+    subject.refresh()
+    transport.resolveAll(null)
+
+    assertEquals(listOf("token-a", "token-b"), transport.deviceTokens)
+  }
+
+  @Test
+  fun `transport request carries version, platform, and optional bearer headers`() {
+    val request = OkHttpAppStatusTransport.buildRequest(
+      url = "https://api.vescape.app/api/app-status",
+      appVersion = "0.112.0",
+      deviceToken = "token-1",
+    )
+
+    assertEquals("0.112.0", request?.header(AppStatusCoordinator.APP_VERSION_HEADER))
+    assertEquals("android", request?.header(AppStatusCoordinator.APP_PLATFORM_HEADER))
+    assertEquals("Bearer token-1", request?.header("Authorization"))
+  }
 }

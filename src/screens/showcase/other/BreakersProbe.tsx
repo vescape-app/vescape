@@ -41,16 +41,23 @@ function BreakerRow({
         </Text>
       </View>
       <View style={styles.actions}>
-        <Pressable style={styles.chip} onPress={() => setDevBreakerOverride(breakerKey, true)}>
-          <Text style={styles.chipText}>On</Text>
-        </Pressable>
-        <Pressable style={styles.chip} onPress={() => setDevBreakerOverride(breakerKey, false)}>
-          <Text style={styles.chipText}>Off</Text>
-        </Pressable>
-        {override !== undefined && (
-          <Pressable style={styles.chip} onPress={() => setDevBreakerOverride(breakerKey, null)}>
-            <Text style={styles.clearText}>Reset</Text>
-          </Pressable>
+        {__DEV__ && (
+          <>
+            <Pressable style={styles.chip} onPress={() => setDevBreakerOverride(breakerKey, true)}>
+              <Text style={styles.chipText}>On</Text>
+            </Pressable>
+            <Pressable style={styles.chip} onPress={() => setDevBreakerOverride(breakerKey, false)}>
+              <Text style={styles.chipText}>Off</Text>
+            </Pressable>
+            {override !== undefined && (
+              <Pressable
+                style={styles.chip}
+                onPress={() => setDevBreakerOverride(breakerKey, null)}
+              >
+                <Text style={styles.clearText}>Reset</Text>
+              </Pressable>
+            )}
+          </>
         )}
       </View>
     </View>
@@ -80,8 +87,9 @@ export function BreakersProbe() {
       <Text style={styles.sectionTitle}>Breakers</Text>
       <View style={styles.card}>
         <Text style={styles.hint}>
-          Debug-only local overrides for server Breakers. Overrides stay in memory and never alter
-          persisted remote state.
+          {__DEV__
+            ? 'Debug-only local overrides for server Breakers. Overrides stay in memory and never alter persisted remote state.'
+            : 'Read-only view of server Breakers. Local overrides are disabled in release builds.'}
         </Text>
         {BREAKER_KEYS.map((key) => (
           <RegisteredBreakerRow key={key} breakerKey={key} />
@@ -98,23 +106,25 @@ export function BreakersProbe() {
         {BREAKER_KEYS.length === 0 && extraKeys.length === 0 && (
           <Text style={styles.emptyText}>No active or overridden Breakers.</Text>
         )}
-        <View style={styles.inputRow}>
-          <TextInput
-            value={customKey}
-            onChangeText={setCustomKey}
-            placeholder="Override key (e.g. crew-map)"
-            placeholderTextColor={theme.neutral.textDim}
-            autoCapitalize="none"
-            autoCorrect={false}
-            style={styles.input}
-          />
-          <Pressable style={styles.chip} onPress={() => applyCustom(true)}>
-            <Text style={styles.chipText}>On</Text>
-          </Pressable>
-          <Pressable style={styles.chip} onPress={() => applyCustom(false)}>
-            <Text style={styles.chipText}>Off</Text>
-          </Pressable>
-        </View>
+        {__DEV__ && (
+          <View style={styles.inputRow}>
+            <TextInput
+              value={customKey}
+              onChangeText={setCustomKey}
+              placeholder="Override key (e.g. crew-map)"
+              placeholderTextColor={theme.neutral.textDim}
+              autoCapitalize="none"
+              autoCorrect={false}
+              style={styles.input}
+            />
+            <Pressable style={styles.chip} onPress={() => applyCustom(true)}>
+              <Text style={styles.chipText}>On</Text>
+            </Pressable>
+            <Pressable style={styles.chip} onPress={() => applyCustom(false)}>
+              <Text style={styles.chipText}>Off</Text>
+            </Pressable>
+          </View>
+        )}
       </View>
     </>
   )

@@ -72,9 +72,9 @@ final class AppStatusTests: XCTestCase {
     XCTAssertEqual(status?.messages.count, 1)
   }
 
-  func testDecodesBreakersWhenPresentAndLeavesNilWhenAbsentOrNonArray() {
+  func testDecodesBreakersWhenPresentAndLeavesNilWhenAbsentOrMalformed() {
     let present = decodeAppStatus(
-      Data(#"{"version":\#(currentVersion),"messages":[],"breakers":["crew-map","  ","crew-map","beta"]}"#.utf8)
+      Data(#"{"version":\#(currentVersion),"messages":[],"breakers":["crew-map","crew-map","beta"]}"#.utf8)
     )
     XCTAssertEqual(present?.breakers, Set(["crew-map", "beta"]))
 
@@ -86,10 +86,20 @@ final class AppStatusTests: XCTestCase {
     let absent = decodeAppStatus(body(currentVersion))
     XCTAssertNil(absent?.breakers)
 
-    let invalid = decodeAppStatus(
+    let nonArray = decodeAppStatus(
       Data(#"{"version":\#(currentVersion),"messages":[],"breakers":{"crew-map":true}}"#.utf8)
     )
-    XCTAssertNil(invalid?.breakers)
+    XCTAssertNil(nonArray?.breakers)
+
+    let malformedElements = decodeAppStatus(
+      Data(#"{"version":\#(currentVersion),"messages":[],"breakers":[123,true]}"#.utf8)
+    )
+    XCTAssertNil(malformedElements?.breakers)
+
+    let blankElement = decodeAppStatus(
+      Data(#"{"version":\#(currentVersion),"messages":[],"breakers":["crew-map","  "]}"#.utf8)
+    )
+    XCTAssertNil(blankElement?.breakers)
   }
 
   func testRejectsInvalidRequiredShapes() {

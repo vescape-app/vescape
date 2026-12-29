@@ -112,9 +112,10 @@ private func decodeBreakers(_ value: Any?) -> Set<String>? {
   guard let array = value as? [Any] else { return nil }
   var keys = Set<String>()
   for entry in array {
-    guard let raw = entry as? String else { continue }
+    guard let raw = entry as? String else { return nil }
     let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-    if !trimmed.isEmpty { keys.insert(trimmed) }
+    guard !trimmed.isEmpty else { return nil }
+    keys.insert(trimmed)
   }
   return keys
 }

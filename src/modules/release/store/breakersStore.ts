@@ -10,12 +10,6 @@ import {
 
 import type { BreakerKey } from '../constants/breakers'
 
-const EMPTY_SNAPSHOT: BreakersSnapshot = {
-  breakers: [],
-  remote: [],
-  overrides: {},
-}
-
 interface BreakersState {
   breakers: string[]
   remote: string[]
@@ -24,7 +18,7 @@ interface BreakersState {
 }
 
 export const useBreakersStore = create<BreakersState>((set) => ({
-  ...EMPTY_SNAPSHOT,
+  ...getBreakers(),
   replace: (snapshot) =>
     set({
       breakers: snapshot.breakers,

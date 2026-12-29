@@ -142,8 +142,10 @@ private fun parseBreakers(value: Any?): Set<String>? {
   val array = value as? JSONArray ?: return null
   val keys = LinkedHashSet<String>()
   for (i in 0 until array.length()) {
-    val entry = (array.opt(i) as? String)?.trim()
-    if (!entry.isNullOrEmpty()) keys.add(entry)
+    val raw = array.opt(i) as? String ?: return null
+    val entry = raw.trim()
+    if (entry.isEmpty()) return null
+    keys.add(entry)
   }
   return keys
 }
