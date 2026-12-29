@@ -41,19 +41,31 @@ class VoiceClipCacheTest {
   }
 
   @Test
-  fun negativeCacheSuppressesRetriesUntilBackoffExpires() {
+  fun failedClipsBackOffExceptForCriticalAlerts() {
     var clockMs = 1_000L
-    val cache = VoiceClipCache<String>(failureBackoffMs = 60_000L, nowMs = { clockMs })
+    val cache = VoiceClipCache<String>(failureBackoffMs = 5_000L, nowMs = { clockMs })
     cache.recordFailure("nova/broken")
 
-    assertEquals(VoiceClipCache.Lookup.NegativeCached, cache.get("nova/broken", critical = true))
+    assertEquals(VoiceClipCache.Lookup.Miss, cache.get("nova/broken", critical = true))
     assertEquals(VoiceClipCache.Lookup.NegativeCached, cache.get("nova/broken", critical = false))
 
-    clockMs += 59_999L
-    assertEquals(VoiceClipCache.Lookup.NegativeCached, cache.get("nova/broken", critical = true))
+    clockMs += 4_999L
+    assertEquals(VoiceClipCache.Lookup.NegativeCached, cache.get("nova/broken", critical = false))
 
     clockMs += 1L
-    assertEquals(VoiceClipCache.Lookup.Miss, cache.get("nova/broken", critical = true))
+    assertEquals(VoiceClipCache.Lookup.Miss, cache.get("nova/broken", critical = false))
+  }
+
+  @Test
+  fun aPackWithFailedClipsCanBePrewarmedAgain() {
+    val cache = VoiceClipCache<String>()
+    assertTrue(cache.tryBeginPrewarm("nova"))
+    cache.put("nova/speed", "s", bytes = 10, critical = true)
+    cache.finishPrewarm("nova", allDecoded = false)
+
+    assertFalse(cache.isPackWarm("nova"))
+    assertTrue(cache.tryBeginPrewarm("nova"))
+    assertEquals(1, cache.pinnedCount)
   }
 
   @Test
@@ -62,7 +74,7 @@ class VoiceClipCacheTest {
     assertTrue(cache.tryBeginPrewarm("nova"))
     assertFalse(cache.tryBeginPrewarm("nova"))
     cache.put("nova/speed", "s", bytes = 10, critical = true)
-    cache.finishPrewarm("nova", completed = true)
+    cache.finishPrewarm("nova", allDecoded = true)
 
     assertTrue(cache.isPackWarm("nova"))
     assertFalse(cache.tryBeginPrewarm("nova"))
@@ -70,7 +82,7 @@ class VoiceClipCacheTest {
     assertTrue(cache.tryBeginPrewarm("radio"))
     assertEquals(0, cache.pinnedCount)
     assertFalse(cache.isPackWarm("nova"))
-    cache.finishPrewarm("radio", completed = true)
+    cache.finishPrewarm("radio", allDecoded = true)
     assertTrue(cache.isPackWarm("radio"))
   }
 

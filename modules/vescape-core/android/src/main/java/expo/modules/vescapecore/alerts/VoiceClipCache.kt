@@ -23,7 +23,7 @@ internal const val LAZY_VOICE_STALE_CUTOFF_MS = 1_500L
 /**
  * @parity /modules/vescape-core/ios/alerts/VoiceClipCache.swift `voiceDecodeFailureBackoffMs`
  */
-internal const val VOICE_DECODE_FAILURE_BACKOFF_MS = 60_000L
+internal const val VOICE_DECODE_FAILURE_BACKOFF_MS = 5_000L
 
 /**
  * @parity /modules/vescape-core/ios/alerts/VoiceClipCache.swift `lazyVoiceCacheBudgetBytes`
@@ -74,6 +74,7 @@ internal class VoiceClipCache<T : Any>(
             }
             return Lookup.Hit(entry.value)
         }
+        if (critical) return Lookup.Miss
         val untilMs = failedUntilMs[key]
         if (untilMs != null) {
             if (nowMs() < untilMs) return Lookup.NegativeCached
@@ -111,9 +112,9 @@ internal class VoiceClipCache<T : Any>(
         true
     }
 
-    fun finishPrewarm(packId: String, completed: Boolean) = synchronized(lock) {
+    fun finishPrewarm(packId: String, allDecoded: Boolean) = synchronized(lock) {
         warmingPacks -= packId
-        if (completed) warmedPacks += packId
+        if (allDecoded) warmedPacks += packId
     }
 
     fun isPackWarm(packId: String): Boolean = synchronized(lock) { packId in warmedPacks }

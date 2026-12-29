@@ -467,7 +467,8 @@ internal final class AlertAudioPlayer {
 
   private func convertToStandard(
     file: AVAudioFile,
-    standardFormat: AVAudioFormat
+    standardFormat: AVAudioFormat,
+    reportsFailure: Bool = true
   ) -> AVAudioPCMBuffer? {
     let srcFormat = file.processingFormat
     guard
@@ -476,7 +477,9 @@ internal final class AlertAudioPlayer {
     do {
       try file.read(into: srcBuffer)
     } catch {
-      UnexpectedNativeError.report(operation: "alert_audio_asset_decode", category: "audio_decode_failed", error: error)
+      if reportsFailure {
+        UnexpectedNativeError.report(operation: "alert_audio_asset_decode", category: "audio_decode_failed", error: error)
+      }
       return nil
     }
     if srcFormat == standardFormat { return srcBuffer }
@@ -499,7 +502,9 @@ internal final class AlertAudioPlayer {
     var convertError: NSError?
     let status = converter.convert(to: outBuffer, error: &convertError, withInputFrom: inputBlock)
     guard status != .error, convertError == nil else {
-      UnexpectedNativeError.report(operation: "alert_audio_asset_convert", category: "audio_decode_failed", error: convertError ?? CocoaError(.fileReadCorruptFile))
+      if reportsFailure {
+        UnexpectedNativeError.report(operation: "alert_audio_asset_convert", category: "audio_decode_failed", error: convertError ?? CocoaError(.fileReadCorruptFile))
+      }
       return nil
     }
     return outBuffer
@@ -922,6 +927,16 @@ internal final class AlertAudioPlayer {
     return manifest
   }
 
+  private func decodeVoiceFile(_ url: URL, reportsFailure: Bool) -> AVAudioPCMBuffer? {
+    // intentional-suppression: the caller retries once, then backs off and skips the clip
+    guard let audio = try? AVAudioFile(forReading: url) else { return nil }
+    return convertToStandard(
+      file: audio,
+      standardFormat: standardFormat ?? makeStandardFormat(),
+      reportsFailure: reportsFailure
+    )
+  }
+
   private func voiceClip(_ pack: String, _ file: String, critical: Bool) -> (buffer: AVAudioPCMBuffer?, cacheHit: Bool) {
     let key = "\(pack)/\(file)"
     switch voiceCache.get(key, critical: critical) {
@@ -929,10 +944,8 @@ internal final class AlertAudioPlayer {
     case .negativeCached: return (nil, true)
     case .miss: break
     }
-    // intentional-suppression: an undecodable voice clip is negative-cached and skipped
-    guard let root = packsRoot,
-      let audio = try? AVAudioFile(forReading: root.appendingPathComponent("voice-\(pack)/\(file)")),
-      let decoded = convertToStandard(file: audio, standardFormat: standardFormat ?? makeStandardFormat()),
+    guard let url = packsRoot?.appendingPathComponent("voice-\(pack)/\(file)"),
+      let decoded = decodeVoiceFile(url, reportsFailure: false) ?? decodeVoiceFile(url, reportsFailure: true),
       let samples = decoded.floatChannelData?[0]
     else {
       voiceCache.recordFailure(key)
@@ -960,14 +973,15 @@ internal final class AlertAudioPlayer {
   private func prewarmCriticalVoice(_ pack: String) {
     let id = voicePackIds.contains(pack) ? pack : voicePackFallback
     guard voiceCache.tryBeginPrewarm(id) else { return }
-    var completed = false
-    defer { voiceCache.finishPrewarm(id, completed: completed) }
+    var allDecoded = false
+    defer { voiceCache.finishPrewarm(id, allDecoded: allDecoded) }
     guard let manifest = voiceManifest(id) else { return }
+    var failedCount = 0
     for file in manifest.criticalFiles() {
       if isReleased { return }
-      _ = voiceClip(id, file, critical: true)
+      if voiceClip(id, file, critical: true).buffer == nil { failedCount += 1 }
     }
-    completed = true
+    allDecoded = failedCount == 0
   }
 
   private func joinedVoice(
@@ -994,6 +1008,7 @@ internal final class AlertAudioPlayer {
     }
     backgroundVoiceQueue.async { [weak self] in
       guard let self, !self.isReleased, let next = self.voicePicker.next(manifest, announcement),
+        next.allSatisfy({ self.voiceClip(id, $0, critical: critical).buffer != nil }),
         let joined = self.concatVoice(id, next, critical: critical).buffer
       else { return }
       self.voiceLock.lock()

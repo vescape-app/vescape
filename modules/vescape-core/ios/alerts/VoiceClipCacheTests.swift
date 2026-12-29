@@ -30,19 +30,30 @@ final class VoiceClipCacheTests: XCTestCase {
     XCTAssertEqual(cache.pinnedCount, 1)
   }
 
-  func testNegativeCacheSuppressesRetriesUntilBackoffExpires() {
+  func testFailedClipsBackOffExceptForCriticalAlerts() {
     var clockMs: Int64 = 1_000
-    let cache = VoiceClipCache<String>(failureBackoffMs: 60_000, nowMs: { clockMs })
+    let cache = VoiceClipCache<String>(failureBackoffMs: 5_000, nowMs: { clockMs })
     cache.recordFailure("nova/broken")
 
-    if case .negativeCached = cache.get("nova/broken", critical: true) {} else { XCTFail() }
+    if case .miss = cache.get("nova/broken", critical: true) {} else { XCTFail() }
     if case .negativeCached = cache.get("nova/broken", critical: false) {} else { XCTFail() }
 
-    clockMs += 59_999
-    if case .negativeCached = cache.get("nova/broken", critical: true) {} else { XCTFail() }
+    clockMs += 4_999
+    if case .negativeCached = cache.get("nova/broken", critical: false) {} else { XCTFail() }
 
     clockMs += 1
-    if case .miss = cache.get("nova/broken", critical: true) {} else { XCTFail() }
+    if case .miss = cache.get("nova/broken", critical: false) {} else { XCTFail() }
+  }
+
+  func testAPackWithFailedClipsCanBePrewarmedAgain() {
+    let cache = VoiceClipCache<String>()
+    XCTAssertTrue(cache.tryBeginPrewarm("nova"))
+    cache.put("nova/speed", value: "s", bytes: 10, critical: true)
+    cache.finishPrewarm("nova", allDecoded: false)
+
+    XCTAssertFalse(cache.isPackWarm("nova"))
+    XCTAssertTrue(cache.tryBeginPrewarm("nova"))
+    XCTAssertEqual(cache.pinnedCount, 1)
   }
 
   func testPrewarmCoalescesPerPackAndEvictsOldPackPinnedClipsOnSwitch() {
@@ -50,7 +61,7 @@ final class VoiceClipCacheTests: XCTestCase {
     XCTAssertTrue(cache.tryBeginPrewarm("nova"))
     XCTAssertFalse(cache.tryBeginPrewarm("nova"))
     cache.put("nova/speed", value: "s", bytes: 10, critical: true)
-    cache.finishPrewarm("nova", completed: true)
+    cache.finishPrewarm("nova", allDecoded: true)
 
     XCTAssertTrue(cache.isPackWarm("nova"))
     XCTAssertFalse(cache.tryBeginPrewarm("nova"))
@@ -58,7 +69,7 @@ final class VoiceClipCacheTests: XCTestCase {
     XCTAssertTrue(cache.tryBeginPrewarm("radio"))
     XCTAssertEqual(cache.pinnedCount, 0)
     XCTAssertFalse(cache.isPackWarm("nova"))
-    cache.finishPrewarm("radio", completed: true)
+    cache.finishPrewarm("radio", allDecoded: true)
     XCTAssertTrue(cache.isPackWarm("radio"))
   }
 

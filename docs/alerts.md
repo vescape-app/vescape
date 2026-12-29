@@ -375,8 +375,8 @@ beep, and voice line play without decode stalls, while non-critical voice conten
   `MediaPlayer` per one-shot My sound on Android, and initializes Android TTS early only when an
   active speed or duty cycle rule uses `tts:`.
 - **Critical voice tier (`speed` and `dutyCycle`):** `prewarmCritical` runs coalesced (at most one
-  in flight per pack, skipped once warm) on a low-priority background queue and pins only the
-  active voice pack's `speed` and `dutyCycle` lines (all wording levels) plus `number` `0..100`
+  in flight per pack, skipped once every clip decoded) on a low-priority background queue and pins
+  only the active voice pack's `speed` and `dutyCycle` lines (all wording levels) plus `number` `0..100`
   (107 to 108 clips). Switching voice packs evicts the previous pack's pinned clips. Live critical
   voice joins run on a dedicated high-priority voice queue/executor so background prewarm or lazy
   decodes cannot delay them; lead beeps and the first Geiger tick start immediately on both
@@ -384,10 +384,14 @@ beep, and voice line play without decode stalls, while non-critical voice conten
 - **Lazy voice for everything else:** Battery, temperature, weather, connection, ride-end, and
   group-ride voice lines decode on demand on the low-priority background queue under a bounded LRU
   byte budget (16 MB on Android Int16, 32 MB on iOS Float32; critical clips are pinned outside
-  eviction). Failed decodes are negatively cached for 60 s so broken clips are not repeatedly
-  decoded on the playback path. Non-critical voice lines whose PCM arrives more than 1,500 ms past
+  eviction). Non-critical voice lines whose PCM arrives more than 1,500 ms past
   their scheduled post-beep `due` time are dropped instead of playing late (their lead beep still
   plays).
+- **Failed voice decodes:** A failed decode is retried once on the spot. If that fails too, a
+  non-critical clip is skipped for 5 s so a broken clip is not decoded over and over. Speed and duty
+  cycle clips have no such wait: every alert that needs one tries again, because a late number is
+  better than a missing one and the lead beep never waits for it. A line prepared ahead of time is
+  kept only if all its clips decoded.
 - On Android, `SoundSampleQueue` keeps at most the latest pending play per `SoundPool` sample and
   drops entries older than 500 ms so pending loads never burst stacked beeps simultaneously.
   `AlertTestSession` loads settings before constructing `AlertFeedback` and calling `prepare` so

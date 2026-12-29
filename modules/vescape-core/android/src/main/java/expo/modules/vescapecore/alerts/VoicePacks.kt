@@ -364,15 +364,13 @@ internal object VoicePackAssets {
     fun prewarmCritical(context: Context, pack: String) {
         val id = if (pack in VOICE_PACK_IDS) pack else VOICE_PACK_FALLBACK
         if (!cache.tryBeginPrewarm(id)) return
-        var completed = false
+        var allDecoded = false
         try {
             val manifest = manifest(context, id) ?: return
-            for (file in manifest.criticalFiles()) {
-                decode(context, id, file, critical = true, DECODE_FOR_PREWARM)
-            }
-            completed = true
+            allDecoded = manifest.criticalFiles()
+                .count { decode(context, id, it, critical = true, DECODE_FOR_PREWARM).first == null } == 0
         } finally {
-            cache.finishPrewarm(id, completed)
+            cache.finishPrewarm(id, allDecoded)
         }
     }
 

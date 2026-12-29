@@ -13,7 +13,7 @@ internal let criticalNumberMax = 100
 internal let lazyVoiceStaleCutoffMs: Int64 = 1_500
 
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/alerts/VoiceClipCache.kt `VOICE_DECODE_FAILURE_BACKOFF_MS`
-internal let voiceDecodeFailureBackoffMs: Int64 = 60_000
+internal let voiceDecodeFailureBackoffMs: Int64 = 5_000
 
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/alerts/VoiceClipCache.kt `LAZY_VOICE_CACHE_BUDGET_BYTES`
 /// @platform-diff iOS stores Float32 PCM at 48 kHz (~4x larger than Android Int16 at 22.05 kHz).
@@ -94,6 +94,7 @@ internal final class VoiceClipCache<T> {
       }
       return .hit(entry.value)
     }
+    if critical { return .miss }
     if let untilMs = failedUntilMs[key] {
       if nowMs() < untilMs { return .negativeCached }
       failedUntilMs.removeValue(forKey: key)
@@ -143,11 +144,11 @@ internal final class VoiceClipCache<T> {
     return true
   }
 
-  func finishPrewarm(_ packId: String, completed: Bool) {
+  func finishPrewarm(_ packId: String, allDecoded: Bool) {
     lock.lock()
     defer { lock.unlock() }
     warmingPacks.remove(packId)
-    if completed { warmedPacks.insert(packId) }
+    if allDecoded { warmedPacks.insert(packId) }
   }
 
   func isPackWarm(_ packId: String) -> Bool {
