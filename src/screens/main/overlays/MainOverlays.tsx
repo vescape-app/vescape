@@ -29,6 +29,7 @@ interface MainBoardOverlayProps {
   bleStatus: string
   onStopScan: () => void
   onRetryConnect: () => void
+  onSwitchBoard: (id: string) => void
   onSelectBoard: (id: string) => void
   onAddBoard: () => void
 }

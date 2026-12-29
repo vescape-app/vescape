@@ -1,3 +1,4 @@
+import VescapeCore
 import GRDB
 import XCTest
 @testable import VescapeNative

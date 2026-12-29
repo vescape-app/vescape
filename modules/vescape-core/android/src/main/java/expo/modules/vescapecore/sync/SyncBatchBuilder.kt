@@ -1,9 +1,15 @@
 package expo.modules.vescapecore.sync
 
+/** @parity /modules/vescape-core/ios/sync/SyncBatchBuilder.swift `SyncChunkKey` */
+data class SyncChunkKey(val table: SyncTable, val boardId: String, val minuteStartMs: Long)
+
+/** @parity /modules/vescape-core/ios/sync/SyncBatchBuilder.swift `SyncUploadedChunk` */
+data class SyncUploadedChunk(val key: SyncChunkKey, val rowId: Long, val updatedAt: Long, val baseUpdatedAt: Long?)
+
 /**
  * @parity /modules/vescape-core/ios/sync/SyncBatchBuilder.swift `SyncPendingRow`
  */
-data class SyncPendingRow(val cursor: Long, val json: String) {
+data class SyncPendingRow(val cursor: Long, val json: String, val chunk: SyncUploadedChunk? = null) {
   val byteCount: Int = json.toByteArray(Charsets.UTF_8).size
 }
 
@@ -24,6 +30,7 @@ sealed interface SyncBatchBuild {
     val advances: Map<SyncTable, Long>,
     val rowCount: Int,
     val byteCount: Int,
+    val chunks: List<SyncUploadedChunk> = emptyList(),
   ) : SyncBatchBuild
 
   data class RowTooLarge(val table: SyncTable, val cursor: Long, val byteCount: Int) : SyncBatchBuild
@@ -46,6 +53,7 @@ object SyncBatchBuilder {
     val body = StringBuilder("{")
     val counts = LinkedHashMap<SyncTable, Int>()
     val advances = LinkedHashMap<SyncTable, Long>()
+    val chunks = ArrayList<SyncUploadedChunk>()
     var rowCount = 0
     var byteCount = 2
 
@@ -82,6 +90,7 @@ object SyncBatchBuilder {
         rowCount += 1
         counts[group.table] = counts.getValue(group.table) + 1
         advances[group.table] = row.cursor
+        row.chunk?.let(chunks::add)
       }
       if (opened) body.append(']')
       if (truncated) break
@@ -95,6 +104,7 @@ object SyncBatchBuilder {
       advances = advances,
       rowCount = rowCount,
       byteCount = byteCount,
+      chunks = chunks,
     )
   }
 }

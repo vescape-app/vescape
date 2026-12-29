@@ -49,6 +49,7 @@ struct SyncPullPage {
   let hasMore: Bool
   let rows: [SyncTable: [[DatabaseValue]]]
   let deletes: [SyncPullDelete]
+  let chunkBase: Bool
 
   static func parse(_ body: String) -> SyncPullPage? {
     guard let data = body.data(using: .utf8),
@@ -84,7 +85,10 @@ struct SyncPullPage {
       guard decoded.count == objects.count else { return nil }
       rows[table] = decoded
     }
-    return SyncPullPage(tier: tier, nextSeq: nextSeq, hasMore: hasMoreNumber.boolValue, rows: rows, deletes: deletes)
+    return SyncPullPage(
+      tier: tier, nextSeq: nextSeq, hasMore: hasMoreNumber.boolValue, rows: rows, deletes: deletes,
+      chunkBase: SyncAccepted.isTrue(root["chunkBase"])
+    )
   }
 
   private static func decodeRow(_ spec: SyncPullTableSpec, _ object: [String: Any]) -> [DatabaseValue]? {

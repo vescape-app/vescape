@@ -1,5 +1,6 @@
 package expo.modules.vescapecore.telemetry
 
+import app.vescape.core.recording.TELEMETRY_FLAG_KEYFRAME
 import androidx.room.Room
 import androidx.room.execSQL
 import androidx.room.useWriterConnection
@@ -13,7 +14,6 @@ import expo.modules.vescapecore.database.DatabaseReplacementFence
 import expo.modules.vescapecore.database.DiagnosticEventEntity
 import expo.modules.vescapecore.database.MetricExclusionRangeEntity
 import expo.modules.vescapecore.database.RideTrackPoint
-import expo.modules.vescapecore.database.TELEMETRY_FLAG_KEYFRAME
 import expo.modules.vescapecore.database.TelemetryFrameEntity
 import expo.modules.vescapecore.database.VescapeDao
 import expo.modules.vescapecore.database.VescapeRoomDatabase

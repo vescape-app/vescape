@@ -1,3 +1,4 @@
+import VescapeCore
 import WatchKit
 import WatchConnectivity
 
@@ -7,6 +8,7 @@ final class WatchAppDelegate: NSObject, WKApplicationDelegate {
 
   func applicationDidFinishLaunching() {
 #if DEBUG && targetEnvironment(simulator)
+    precondition(!RefloatFieldOverlay.shared.entries.isEmpty, "VescapeCore resources are empty")
     if BatteryComplicationGallery.seedRequestedFixture() || BatteryComplicationGallery.requested != nil
       || FrameReplayer.requestedFixture != nil { return }
 #endif

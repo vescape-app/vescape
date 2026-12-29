@@ -172,3 +172,29 @@ object SyncPolicy {
     "invalid-request"
   }
 }
+
+/** @parity /modules/vescape-core/ios/sync/SyncPolicy.swift `SyncFollowUpBudget` */
+internal class SyncFollowUpBudget {
+  private var windowStartMs = 0L
+  private var taken = 0
+
+  @Synchronized
+  fun take(nowMs: Long): Boolean {
+    if (nowMs < windowStartMs || nowMs - windowStartMs >= SyncPolicy.IDLE_INTERVAL_MS) {
+      windowStartMs = nowMs
+      taken = 0
+    }
+    if (taken >= MAX_PER_WINDOW) return false
+    taken += 1
+    return true
+  }
+
+  @Synchronized
+  fun reset() {
+    taken = 0
+  }
+
+  companion object {
+    const val MAX_PER_WINDOW = 10
+  }
+}

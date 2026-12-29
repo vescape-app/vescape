@@ -24,11 +24,8 @@ val extractProductionPersistence by tasks.registering {
       "expo/modules/vescapecore/navigation/RerouteDistance.kt",
       "expo/modules/vescapecore/telemetry/HistoryGpsProjection.kt",
       "expo/modules/vescapecore/telemetry/RideExport.kt",
-      "expo/modules/vescapecore/telemetry/MinuteChunkBlob.kt",
       "expo/modules/vescapecore/telemetry/MinuteChunkStore.kt",
-      "expo/modules/vescapecore/telemetry/RideTrackChunkCodec.kt",
       "expo/modules/vescapecore/telemetry/RideTrackChunkStore.kt",
-      "expo/modules/vescapecore/telemetry/TelemetryChunkCodec.kt",
       "expo/modules/vescapecore/telemetry/TelemetryChunkStore.kt",
       "expo/modules/vescapecore/telemetry/RideBatch.kt",
       "expo/modules/vescapecore/location/GpsAccuracy.kt",
@@ -55,6 +52,7 @@ val extractProductionPersistence by tasks.registering {
       "expo/modules/vescapecore/sync/SyncStore.kt",
       "expo/modules/vescapecore/sync/SyncPullPage.kt",
       "expo/modules/vescapecore/sync/SyncPullApplier.kt",
+      "expo/modules/vescapecore/sync/SyncChunkMerge.kt",
       "expo/modules/vescapecore/database/DatabaseFileSwap.kt",
       "expo/modules/vescapecore/database/DatabaseBackupArchive.kt",
       "expo/modules/vescapecore/telemetry/PersistenceDefaults.kt",
@@ -72,6 +70,8 @@ val extractProductionPersistence by tasks.registering {
       "expo/modules/vescapecore/database/DatabaseReplacementFence.kt",
       "expo/modules/vescapecore/telemetry/MaintenanceJobs.kt",
       "expo/modules/vescapecore/telemetry/RideWeatherBackfill.kt",
+      "expo/modules/vescapecore/telemetry/RideSummariesRange.kt",
+      "expo/modules/vescapecore/telemetry/ExternalChunkPersistence.kt",
       "expo/modules/vescapecore/weather/Weather.kt",
     ).forEach { relative ->
       val source = productionRoot.file(relative).asFile.readText()
@@ -100,4 +100,4 @@ tasks.withType<Test>().configureEach {
   outputs.cacheIf { false }
 }
 
-sourceSets.main { resources { srcDirs("../shared", "../../../shared/data"); include("alert-preset-definitions.json", "cell-presets.json") } }
+sourceSets.main { resources { srcDir("../shared"); include("alert-preset-definitions.json") } }

@@ -170,7 +170,8 @@
       "firstAtMs": 60100,
       "lastAtMs": 89900,
       "payload": "VkVTQ0FQRQ==",
-      "updatedAt": 90000
+      "updatedAt": 90000,
+      "baseUpdatedAt": 80000
     }
   ],
   "rideTrackChunks": [
@@ -182,7 +183,8 @@
       "firstAtMs": 57500,
       "lastAtMs": 59500,
       "payload": "VFJBQ0s=",
-      "updatedAt": 90000
+      "updatedAt": 90000,
+      "baseUpdatedAt": null
     }
   ],
   "rideTrackPoints": [

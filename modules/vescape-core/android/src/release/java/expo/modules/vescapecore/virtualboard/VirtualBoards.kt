@@ -34,6 +34,8 @@ internal object VirtualBoards {
         onDeviceLost: (String) -> Unit,
     ): VirtualHubScan? = null
 
+    fun companionAddress(bleId: String): String = bleId
+
     @Suppress("UNUSED_PARAMETER")
     fun world(
         context: Context,

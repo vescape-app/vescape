@@ -187,7 +187,7 @@ internal final class RideTogetherSessionCoordinator {
 
   func loadPrivacyZones() {
     do {
-      try privacy.reload { try appData.getEnabledPrivacyZoneEntities() }
+      try privacy.reload { try appData.getEnabledPrivacyZones() }
     } catch {
       RecordingStorageFailure.reportRead(operation: "ride_together_privacy_zones_read", error: error)
     }

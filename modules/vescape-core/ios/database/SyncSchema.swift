@@ -4,6 +4,7 @@ import GRDB
 enum SyncSchema {
   static let globalSequence = "global"
   static let pullActive = "pull_active"
+  static let chunkBase = "chunk_base"
   static let lastSyncedAtKey = "syncLastSyncedAtMs"
 
   private static let v59TriggerStampedTables = [
@@ -54,6 +55,14 @@ enum SyncSchema {
     "vesc_fault_capture_samples",
   ]
 
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/database/SyncSchema.kt `MINUTE_CHUNK_TABLES`
+  static let minuteChunkTables = ["ride_track_chunks", "telemetry_chunks"]
+
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/database/SyncSchema.kt `dirtyChunkSql`
+  static func dirtyChunkSql(_ chunk: String) -> String {
+    "\(chunk).sync_seq > 0 AND \(chunk).base_updated_at IS NOT \(chunk).updated_at"
+  }
+
   private static let nowMs = "CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER)"
   private static let currentSeq = "(SELECT value FROM sync_sequences WHERE name = '\(globalSequence)')"
   private static let notPulling = "NOT EXISTS (SELECT 1 FROM sync_sequences WHERE name = '\(pullActive)' AND value = 1)"
@@ -69,11 +78,24 @@ enum SyncSchema {
     "DELETE FROM sync_pull_cursors",
     "DELETE FROM sync_actions",
     "DELETE FROM app_settings WHERE key IN ('\(lastSyncedAtKey)', 'syncRidesEnabled', 'syncPlacesEnabled', 'syncRidesBannerDismissed')",
-  ] + (mutableTables + insertOnlySeqTables).map { table in
+    forgetChunkBaseSql,
+  ] + withoutTriggers(
+    minuteChunkTables.map { "UPDATE \($0) SET base_updated_at = NULL, sync_seq = 0 WHERE base_updated_at IS NOT NULL OR sync_seq != 0" }
+  ) + (mutableTables + insertOnlySeqTables).map { table in
     "INSERT OR REPLACE INTO sync_cursors (table_name, uploaded_seq) VALUES ('\(table)', COALESCE((SELECT MAX(sync_seq) FROM \(table)), 0))"
   } + (pulledFlagTables + ["diagnostic_events"]).map { table in
     "INSERT OR REPLACE INTO sync_cursors (table_name, uploaded_seq) VALUES ('\(table)', COALESCE((SELECT MAX(id) FROM \(table)), 0))"
   } + ["UPDATE ride_track_points SET pulled = 1 WHERE pulled = 0"]
+
+  static let forgetChunkBaseSql = "DELETE FROM sync_sequences WHERE name = '\(chunkBase)'"
+
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/database/SyncSchema.kt `writeChunkBaseSql`
+  static func writeChunkBaseSql(_ supported: Bool) -> String {
+    "INSERT OR REPLACE INTO sync_sequences (name, value) VALUES ('\(chunkBase)', \(supported ? 1 : 0))"
+  }
+
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/database/SyncSchema.kt `CHUNK_BASE_SQL`
+  static let chunkBaseSql = "SELECT value FROM sync_sequences WHERE name = '\(chunkBase)'"
 
   static let forgetLastSyncedSql = "DELETE FROM app_settings WHERE key = '\(lastSyncedAtKey)'"
 
@@ -85,6 +107,7 @@ enum SyncSchema {
     "DELETE FROM sync_pull_cursors",
     "DELETE FROM sync_actions",
     forgetLastSyncedSql,
+    forgetChunkBaseSql,
   ] + adoptPulledRowsSql(syncedRowTables)
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/database/SyncSchema.kt `uploadAgainSql`
@@ -99,21 +122,65 @@ enum SyncSchema {
     names.sorted().map { "'\($0)'" }.joined(separator: ", ")
   }
 
+  private static func withoutTriggers(_ sql: [String]) -> [String] {
+    ["INSERT OR REPLACE INTO sync_sequences (name, value) VALUES ('\(pullActive)', 1)"] + sql
+      + ["INSERT OR REPLACE INTO sync_sequences (name, value) VALUES ('\(pullActive)', 0)"]
+  }
+
   private static func adoptPulledRowsSql(_ tables: Set<String>) -> [String] {
-    var sql = [
-      seedSql,
-      "INSERT OR REPLACE INTO sync_sequences (name, value) VALUES ('\(pullActive)', 1)",
-    ]
+    var sql: [String] = []
     for table in mutableTables + insertOnlySeqTables where tables.contains(table) {
       sql.append("UPDATE \(table) SET sync_seq = \(currentSeq) + rowid WHERE sync_seq = 0")
       sql.append("UPDATE sync_sequences SET value = value + COALESCE((SELECT MAX(rowid) FROM \(table)), 0) WHERE name = '\(globalSequence)'")
     }
+    for table in minuteChunkTables where tables.contains(table) {
+      sql.append("UPDATE \(table) SET base_updated_at = NULL WHERE base_updated_at IS NOT NULL")
+    }
     for table in pulledFlagTables where tables.contains(table) {
       sql.append("UPDATE \(table) SET pulled = 0 WHERE pulled = 1")
     }
-    sql.append("INSERT OR REPLACE INTO sync_sequences (name, value) VALUES ('\(pullActive)', 0)")
-    return sql
+    return [seedSql] + withoutTriggers(sql)
   }
+
+  private static func overlapsDirtyChunkSql(_ action: String) -> String {
+    let overlaps = minuteChunkTables.map { table in
+      "EXISTS (SELECT 1 FROM \(table) c WHERE \(dirtyChunkSql("c")) AND c.minute_start_ms > \(action).start_ms - 60000 "
+        + "AND c.minute_start_ms <= MIN(\(action).end_ms, \(action).deleted_at) AND c.board_key IN "
+        + "(SELECT key FROM boards WHERE \(action).scope = 'all' OR id = \(action).board_id))"
+    }
+    return "(\(overlaps.joined(separator: " OR ")))"
+  }
+
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/database/SyncSchema.kt `PRUNE_DELETED_RANGES_SQL`
+  static let pruneDeletedRangesSql =
+    "DELETE FROM sync_actions WHERE target = 'telemetryRange' "
+      + "AND id <= COALESCE((SELECT uploaded_seq FROM sync_cursors WHERE table_name = 'sync_actions_rides'), 0) "
+      + "AND NOT \(overlapsDirtyChunkSql("sync_actions"))"
+
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/database/SyncSchema.kt `rearmConflictedChunksSql`
+  static func rearmConflictedChunksSql(_ table: String) -> (rearm: String, bumpSequence: String) {
+    (
+      "UPDATE \(table) SET base_updated_at = NULL, sync_seq = \(currentSeq) + rowid WHERE \(dirtyChunkSql(table)) "
+        + "AND sync_seq <= COALESCE((SELECT uploaded_seq FROM sync_cursors WHERE table_name = '\(table)'), 0) "
+        + "AND minute_start_ms > ? - 60000 AND minute_start_ms <= ? AND board_key IN (SELECT key FROM boards WHERE ? = 'all' OR id = ?)",
+      "UPDATE sync_sequences SET value = MAX(value, COALESCE((SELECT MAX(sync_seq) FROM \(table)), 0)) WHERE name = '\(globalSequence)'"
+    )
+  }
+
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/database/SyncSchema.kt `V63_SQL`
+  static let v63Sql: [String] = [
+    "ALTER TABLE ride_track_chunks ADD COLUMN base_updated_at INTEGER",
+    "ALTER TABLE telemetry_chunks ADD COLUMN base_updated_at INTEGER",
+    "ALTER TABLE sync_pull_cursors ADD COLUMN has_more INTEGER NOT NULL DEFAULT 0",
+  ] + withoutTriggers(
+    minuteChunkTables.flatMap { table -> [String] in
+      let uploaded = "sync_seq <= COALESCE((SELECT uploaded_seq FROM sync_cursors WHERE table_name = '\(table)'), 0)"
+      return [
+        "UPDATE \(table) SET base_updated_at = updated_at WHERE board_key IS NOT NULL AND \(uploaded) AND EXISTS (SELECT 1 FROM sync_binding)",
+        "UPDATE \(table) SET sync_seq = 0 WHERE sync_seq != 0 AND \(uploaded) AND NOT EXISTS (SELECT 1 FROM sync_binding)",
+      ]
+    }
+  )
 
   static let placesPresetIndexSql =
     "CREATE UNIQUE INDEX IF NOT EXISTS idx_places_preset ON places(preset) WHERE preset IN ('home', 'work')"

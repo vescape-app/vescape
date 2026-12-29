@@ -3,22 +3,22 @@ package expo.modules.vescapecore.connection
 import androidx.annotation.MainThread
 import expo.modules.vescapecore.RiderSignalContext
 import expo.modules.vescapecore.RiderSignals
-import expo.modules.vescapecore.database.PlaceEntity
 import app.vescape.core.location.LocationSnapshot
-import expo.modules.vescapecore.telemetry.isInsideAnyPrivacyZone
+import app.vescape.core.location.PrivacyZone
+import app.vescape.core.location.isInsideAnyPrivacyZone
 import kotlin.math.roundToInt
 
 /**
  * @parity /modules/vescape-core/ios/connection/PrivacyZoneReadState.swift
  */
 internal class PrivacyZoneReadState {
-  private var storedZones: List<PlaceEntity> = emptyList()
+  private var storedZones: List<PrivacyZone> = emptyList()
   private var ready = false
-  val zones: List<PlaceEntity> get() = synchronized(this) { storedZones }
+  val zones: List<PrivacyZone> get() = synchronized(this) { storedZones }
   val allowsLocationEgress: Boolean get() = synchronized(this) { ready }
 
   @MainThread
-  fun applyLoaded(zones: List<PlaceEntity>) {
+  fun applyLoaded(zones: List<PrivacyZone>) {
     synchronized(this) {
       storedZones = zones
       ready = true
@@ -30,7 +30,7 @@ internal class PrivacyZoneReadState {
     synchronized(this) { ready = false }
   }
 
-  suspend fun reload(read: suspend () -> List<PlaceEntity>) {
+  suspend fun reload(read: suspend () -> List<PrivacyZone>) {
     val loaded = try {
       read()
     } catch (error: Throwable) {

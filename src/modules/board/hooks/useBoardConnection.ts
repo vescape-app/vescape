@@ -6,7 +6,7 @@ import { useBoardStore } from '@/modules/board/store/boardStore'
 import { useBleStore } from '@/modules/board/store/bleStore'
 import { routes } from '@/navigation/routes'
 import { boardNeedsLink } from '@/modules/board/lib/boardTransport'
-import { switchBoard } from '@/modules/board/lib/boardSwitch'
+import { switchAndConnect, switchBoard } from '@/modules/board/lib/boardSwitch'
 
 function isBoardBusy(status: string): boolean {
   return (
@@ -24,11 +24,12 @@ function isBoardBusy(status: string): boolean {
 
 export function useBoardConnection() {
   const boardSwitchInFlight = useRef<Promise<void> | null>(null)
-  const { boards, activeBoardId, setActiveBoard } = useBoardStore(
+  const { boards, activeBoardId, setActiveBoard, adoptSelectedBoard } = useBoardStore(
     useShallow((s) => ({
       boards: s.boards,
       activeBoardId: s.activeBoardId,
       setActiveBoard: s.setActiveBoard,
+      adoptSelectedBoard: s.adoptSelectedBoard,
     })),
   )
   const {
@@ -51,25 +52,39 @@ export function useBoardConnection() {
 
   const activeBoard = boards.find((b) => b.id === activeBoardId)
 
-  const handleSelectBoard = useCallback(
-    async (id: string) => {
-      if (boardSwitchInFlight.current) return
+  const runBoardSwitch = useCallback(async (start: () => Promise<void>) => {
+    if (boardSwitchInFlight.current) return
 
-      const switching = switchBoard(activeBoardId, id, {
-        stopTelemetryRecording,
-        disconnect,
-        setActiveBoard,
-      })
-      boardSwitchInFlight.current = switching
-      try {
-        await switching
-      } finally {
-        if (boardSwitchInFlight.current === switching) {
-          boardSwitchInFlight.current = null
-        }
+    const switching = start()
+    boardSwitchInFlight.current = switching
+    try {
+      await switching
+    } finally {
+      if (boardSwitchInFlight.current === switching) {
+        boardSwitchInFlight.current = null
       }
-    },
-    [activeBoardId, disconnect, setActiveBoard, stopTelemetryRecording],
+    }
+  }, [])
+
+  const handleSelectBoard = useCallback(
+    (id: string) =>
+      runBoardSwitch(() =>
+        switchBoard(activeBoardId, id, { stopTelemetryRecording, disconnect, setActiveBoard }),
+      ),
+    [activeBoardId, disconnect, runBoardSwitch, setActiveBoard, stopTelemetryRecording],
+  )
+
+  const handleSwitchAndConnect = useCallback(
+    (id: string) =>
+      runBoardSwitch(() =>
+        switchAndConnect(id, {
+          adoptSelectedBoard,
+          connect,
+          activeBoardId: () => useBoardStore.getState().activeBoardId,
+          nativeSelectedBoardId: () => useBleStore.getState().selectedBoardId,
+        }),
+      ),
+    [adoptSelectedBoard, connect, runBoardSwitch],
   )
 
   const handleAddBoard = useCallback(() => {
@@ -86,7 +101,7 @@ export function useBoardConnection() {
   }, [stopScan, disconnect])
 
   const handleRetryConnect = useCallback(() => {
-    if (!activeBoard) return
+    if (!activeBoard || boardSwitchInFlight.current) return
     if (boardNeedsLink(activeBoard)) {
       router.push({ pathname: routes.editBoardLink, params: { boardId: activeBoard.id } })
       return
@@ -101,6 +116,7 @@ export function useBoardConnection() {
     nativeStateReady,
     bleStatus,
     handleSelectBoard,
+    handleSwitchAndConnect,
     handleAddBoard,
     handleCancel,
     handleRetryConnect,

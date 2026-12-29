@@ -1,29 +1,22 @@
 import Foundation
 import GRDB
+import VescapeCore
 
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/database/VescapeDao.kt
-internal func insertFrame(_ db: Database, _ state: FullTelemetryState) throws {
-  try TelemetryFrameRecord(state: state).insert(db)
+internal func insertFrame(_ db: Database, _ state: ScaledTelemetry) throws {
+  try TelemetryFrameRecord(boardId: state.boardId, sample: state.toSample()).insert(db)
 }
 
 private struct TelemetryFrameRecord: PersistableRecord {
   static let databaseTableName = "telemetry_frames"
-  let state: FullTelemetryState
+  let boardId: String?
+  let sample: TelemetrySample
   func encode(to row: inout PersistenceContainer) {
-    let t = state.t
-    row["captured_at_ms"] = state.capturedAtMs; row["elapsed_realtime_ms"] = state.elapsedRealtimeMs
-    row["board_id"] = state.boardId; row["can_id"] = state.capture.canId
-    row["flags"] = TELEMETRY_FLAG_KEYFRAME
+    row["captured_at_ms"] = sample.capturedAtMs; row["elapsed_realtime_ms"] = sample.elapsedRealtimeMs
+    row["board_id"] = boardId; row["can_id"] = sample.canId
+    row["flags"] = sample.flags
     row["changed_mask_1"] = Int.max; row["changed_mask_2"] = 0
-    row["speed_centi_kmh"] = telemetryCenti(t.speed); row["battery_voltage_mv"] = telemetryMilli(t.batteryVoltage)
-    row["motor_current_ma"] = telemetryMilli(t.motorCurrent); row["battery_current_ma"] = telemetryMilli(t.batteryCurrent)
-    row["duty_permille"] = telemetryMilli(t.dutyCycle); row["pitch_centi_deg"] = telemetryCenti(t.pitch)
-    row["roll_centi_deg"] = telemetryCenti(t.roll); row["balance_pitch_centi_deg"] = telemetryCenti(t.balancePitch)
-    row["balance_current_ma"] = telemetryMilli(t.balanceCurrent); row["erpm"] = t.erpm
-    row["state"] = t.state; row["switch_state"] = t.switchState
-    row["adc1_milli"] = telemetryMilli(t.adc1); row["adc2_milli"] = telemetryMilli(t.adc2)
-    row["odometer_cm"] = t.odometer.map { Int64(($0 * 100.0).rounded()) }
-    row["temp_mosfet_deci_c"] = t.tempMosfet.map { telemetryDeci($0) }; row["temp_motor_deci_c"] = t.tempMotor.map { telemetryDeci($0) }
+    for (name, value) in zip(TELEMETRY_VALUE_COLUMN_NAMES, sample.values) { row[name] = value }
   }
 }
 
@@ -153,9 +146,6 @@ internal func mergeTelemetryPayload(_ lhs: [String: Any?], _ rhs: [String: Any?]
   lhs.merging(rhs) { _, new in new }
 }
 
-internal func telemetryCenti(_ value: Double) -> Int { Int((value * 100.0).rounded()) }
-internal func telemetryMilli(_ value: Double) -> Int { Int((value * 1000.0).rounded()) }
-internal func telemetryDeci(_ value: Double) -> Int { Int((value * 10.0).rounded()) }
 internal func telemetryElapsedMs() -> Int64 { Int64(ProcessInfo.processInfo.systemUptime * 1000.0) }
 internal func telemetryInt(_ raw: Any?) -> Int? {
   if let value = raw as? Int { return value }

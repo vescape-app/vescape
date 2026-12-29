@@ -310,6 +310,9 @@ internal class SyncStore(
     val groups = databaseProvider().useReaderConnection { reader ->
       reader.deferredTransaction {
         val cursors = readCursors(this)
+        val serverChunkBase = usePrepared(SyncSchema.CHUNK_BASE_SQL) { stmt -> if (stmt.step()) stmt.getLong(0) == 1L else null }
+        val sendsBase = serverChunkBase == true
+        val chunksHeld = serverChunkBase == null || sendsBase && exists(this, UNFINISHED_RIDES_PULL_SQL)
         var remaining = rowCap
         buildList {
           for (table in tables) {
@@ -322,9 +325,9 @@ internal class SyncStore(
               }
               continue
             }
-            if (table.tier !in tiers) continue
+            if (table.tier !in tiers || chunksHeld && table.cursorName in SyncSchema.MINUTE_CHUNK_TABLES) continue
             val cursor = cursors[table.cursorName] ?: 0L
-            val rows = readPendingRows(this@deferredTransaction, table, cursor, remaining)
+            val rows = readPendingRows(this@deferredTransaction, table, cursor, remaining, sendsBase)
             if (rows.isNotEmpty()) {
               add(SyncPendingTable(table, rows))
               remaining -= rows.size
@@ -342,29 +345,57 @@ internal class SyncStore(
   }
 
   @WorkerThread
-  suspend fun commitAdvances(fenceTicket: Long, tiers: Set<SyncTier>, advances: Map<SyncTable, Long>): Boolean {
-    if (advances.isEmpty()) return true
+  suspend fun commitPush(fenceTicket: Long, tiers: Set<SyncTier>, push: SyncPushCommit): Boolean {
+    if (push.advances.isEmpty()) return true
     return fence.write(fenceTicket) {
       databaseProvider().useWriterConnection { writer ->
         writer.immediateTransaction {
-          for ((table, cursor) in advances) {
+          for ((table, cursor) in push.advances) {
             if (table != SyncTable.DELETE_ACTIONS) {
               advanceCursor(this, table.cursorName, cursor)
               continue
             }
             for (tier in tiers) {
               advanceCursor(this, tier.actionCursorName, cursor)
-              usePrepared("DELETE FROM sync_actions WHERE id <= ? AND ${actionTierFilter(tier)}") { stmt ->
+              usePrepared("DELETE FROM sync_actions WHERE id <= ? AND target != 'telemetryRange' AND ${actionTierFilter(tier)}") { stmt ->
                 stmt.bindLong(1, cursor)
                 stmt.step()
               }
             }
           }
+          markSynced(this, push.syncedChunks)
+          push.chunkBase?.let { supported -> usePrepared(SyncSchema.writeChunkBaseSql(supported)) { it.step() } }
         }
       }
       true
     } ?: false
   }
+
+  @WorkerThread
+  suspend fun markChunkBaseUnsupported(fenceTicket: Long): Boolean =
+    fence.write(fenceTicket) {
+      databaseProvider().useWriterConnection { writer -> writer.execSQL(SyncSchema.writeChunkBaseSql(supported = false)) }
+      true
+    } ?: false
+
+  private suspend fun markSynced(conn: PooledConnection, chunks: List<SyncUploadedChunk>) {
+    if (chunks.isEmpty()) return
+    conn.execSQL("INSERT OR REPLACE INTO sync_sequences (name, value) VALUES ('${SyncSchema.PULL_ACTIVE}', 1)")
+    for ((table, uploaded) in chunks.groupBy { it.key.table }) {
+      conn.usePrepared("UPDATE ${table.cursorName} SET base_updated_at = ? WHERE id = ? AND base_updated_at IS ?") { stmt ->
+        for (chunk in uploaded) {
+          stmt.reset()
+          stmt.bindLong(1, chunk.updatedAt)
+          stmt.bindLong(2, chunk.rowId)
+          if (chunk.baseUpdatedAt == null) stmt.bindNull(3) else stmt.bindLong(3, chunk.baseUpdatedAt)
+          stmt.step()
+        }
+      }
+    }
+    conn.execSQL("INSERT OR REPLACE INTO sync_sequences (name, value) VALUES ('${SyncSchema.PULL_ACTIVE}', 0)")
+  }
+
+  private suspend fun exists(conn: PooledConnection, sql: String): Boolean = conn.usePrepared(sql) { it.step() }
 
   private suspend fun advanceCursor(conn: PooledConnection, cursorName: String, cursor: Long) {
     conn.usePrepared(
@@ -492,7 +523,7 @@ internal class SyncStore(
         "SELECT COUNT(*), COALESCE(SUM(LENGTH(accessory_id) + LENGTH(capability_id) + 144), 0) FROM accessory_ground_clearance WHERE sync_seq > ?"
       SyncTable.TELEMETRY_CHUNKS, SyncTable.RIDE_TRACK_CHUNKS ->
         "SELECT COUNT(*), COALESCE(SUM(LENGTH(b.id) + ((LENGTH(c.payload) * 4) / 3) + 192), 0) " +
-          "FROM ${table.cursorName} c INNER JOIN boards b ON b.key = c.board_key WHERE c.sync_seq > ?"
+          "FROM ${table.cursorName} c INNER JOIN boards b ON b.key = c.board_key WHERE c.sync_seq > ? AND ${SyncSchema.dirtyChunkSql("c")}"
       SyncTable.RIDE_TRACK_POINTS ->
         "SELECT COUNT(*), COALESCE(SUM(LENGTH(b.id) + 160), 0) " +
           "FROM ride_track_points p INNER JOIN boards b ON b.key = p.board_key WHERE p.id > ? AND p.pulled = 0"
@@ -525,6 +556,7 @@ internal class SyncStore(
     table: SyncTable,
     cursor: Long,
     limit: Int,
+    sendsBase: Boolean,
   ): List<SyncPendingRow> = when (table) {
     SyncTable.APP_SETTINGS -> queryRows(
       conn,
@@ -781,8 +813,8 @@ internal class SyncStore(
     SyncTable.TELEMETRY_CHUNKS, SyncTable.RIDE_TRACK_CHUNKS -> queryRows(
       conn,
       "SELECT c.sync_seq, b.id, c.minute_start_ms, c.codec_version, c.sample_count, c.first_at_ms, c.last_at_ms, " +
-        "c.payload, c.updated_at FROM ${table.cursorName} c INNER JOIN boards b ON b.key = c.board_key " +
-        "WHERE c.sync_seq > ? ORDER BY c.sync_seq ASC LIMIT ?",
+        "c.payload, c.updated_at, c.base_updated_at, c.id FROM ${table.cursorName} c INNER JOIN boards b ON b.key = c.board_key " +
+        "WHERE c.sync_seq > ? AND ${SyncSchema.dirtyChunkSql("c")} ORDER BY c.sync_seq ASC LIMIT ?",
       cursor,
       limit,
     ) { stmt ->
@@ -795,8 +827,15 @@ internal class SyncStore(
         lastAtMs = stmt.getLong(6),
         payload = stmt.getBlob(7),
         updatedAt = stmt.getLong(8),
+        baseUpdatedAt = if (stmt.isNull(9)) null else stmt.getLong(9),
       )
-      SyncPendingRow(stmt.getLong(0), SyncWire.minuteChunk(table, chunk))
+      SyncPendingRow(
+        cursor = stmt.getLong(0),
+        json = SyncWire.minuteChunk(table, chunk, sendsBase),
+        chunk = if (!sendsBase) null else {
+          SyncUploadedChunk(SyncChunkKey(table, chunk.boardId, chunk.minuteStartMs), stmt.getLong(10), chunk.updatedAt, chunk.baseUpdatedAt)
+        },
+      )
     }
     SyncTable.RIDE_TRACK_POINTS -> queryRows(
       conn,
@@ -1009,6 +1048,7 @@ internal class SyncStore(
     const val SYNC_RIDES_ENABLED_KEY = "syncRidesEnabled"
     const val SYNC_PLACES_ENABLED_KEY = "syncPlacesEnabled"
     const val SYNC_OFF_KEY = "syncOff"
+    const val UNFINISHED_RIDES_PULL_SQL = "SELECT 1 FROM sync_pull_cursors WHERE tier = 'rides' AND has_more = 1"
     val RIDES_ACTION_TARGETS_SQL = RIDES_SYNC_ACTION_TARGETS.joinToString(", ") { "'$it'" }
     val PLACES_ACTION_TARGETS_SQL = PLACES_SYNC_ACTION_TARGETS.joinToString(", ") { "'$it'" }
     val LOCAL_APP_SETTINGS_FILTER_SQL =

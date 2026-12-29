@@ -1,5 +1,6 @@
 package expo.modules.vescapecore.telemetry
 import app.vescape.core.protocol.RefloatTelemetry
+import app.vescape.core.recording.TelemetryCapture
 import expo.modules.vescapecore.service.SessionConfig
 import app.vescape.core.runtime.BoardSession
 import app.vescape.core.runtime.TestScheduler
@@ -275,7 +276,6 @@ class TelemetryPipelineTest {
         odometer = parsed.odometer,
         tempMosfet = parsed.tempMosfet,
         tempMotor = parsed.tempMotor,
-        avgLatency = parsed.avgLatency,
         location = null,
     )
 }

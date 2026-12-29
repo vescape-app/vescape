@@ -4,13 +4,19 @@ import androidx.room.Room
 import androidx.room.execSQL
 import androidx.room.useWriterConnection
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
+import app.vescape.core.recording.TELEMETRY_CHUNK_VALUE_COLUMNS
+import app.vescape.core.recording.TELEMETRY_FLAG_KEYFRAME
+import app.vescape.core.recording.TelemetryChunkCodec
+import app.vescape.core.recording.TelemetrySample
 import expo.modules.vescapecore.database.DatabaseReplacementFence
 import expo.modules.vescapecore.database.SyncSchema
 import expo.modules.vescapecore.database.VescapeRoomDatabase
 import expo.modules.vescapecore.telemetry.AppDataScope
+import java.util.Base64
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -189,6 +195,9 @@ class SyncCoordinatorTest {
   private suspend fun enableRidesSync() {
     store.writeSyncRidesEnabled(true, 1000L)
   }
+
+  private suspend fun rememberServerWithoutBases() =
+    db.useWriterConnection { it.execSQL(SyncSchema.writeChunkBaseSql(supported = false)) }
 
   private suspend fun insertAction(target: String) {
     db.useWriterConnection { w ->
@@ -577,20 +586,21 @@ class SyncCoordinatorTest {
     coord.setRidesSyncEnabled(true)
     assertEquals(SyncPass.Sent(2, morePending = false), coord.drainOnce())
     assertEquals(listOf("board", "alert", "favorite", "telemetryRange"), sentActionTargets())
-    assertTrue(remainingActionTargets().isEmpty())
+    assertEquals("the range waits for a finished rides pull", listOf("telemetryRange"), remainingActionTargets())
+    assertEquals(0, store.pendingCount(setOf(SyncTier.RIDES)))
 
     coord.setRidesSyncEnabled(false)
     insertAction("place")
     insertAction("tuneProfile")
     assertEquals(SyncPass.Sent(1, morePending = false), coord.drainOnce())
     assertEquals("tuneProfile", sentActionTargets().last())
-    assertEquals(listOf("place"), remainingActionTargets())
+    assertEquals(listOf("telemetryRange", "place"), remainingActionTargets())
 
     coord.setPlacesSyncEnabled(true)
     insertAction("accessory")
     assertEquals(SyncPass.Sent(2, morePending = false), coord.drainOnce())
     assertEquals(listOf("place", "accessory"), sentActionTargets().takeLast(2))
-    assertTrue(remainingActionTargets().isEmpty())
+    assertEquals(listOf("telemetryRange"), remainingActionTargets())
     assertEquals(0, store.pendingCount())
   }
 
@@ -639,6 +649,7 @@ class SyncCoordinatorTest {
 
   @Test
   fun `uploads all five telemetry tables with telemetryRange actions, advances diagnostic cursor, and tracks pending volume`() = runBlocking {
+    rememberServerWithoutBases()
     enableRidesSync()
     val boardId = "6f1c2b4e-7a1d-4c2e-9b3f-0a1b2c3d4e5f"
     db.useWriterConnection { w ->
@@ -730,6 +741,7 @@ class SyncCoordinatorTest {
 
   @Test
   fun `skips unowned chunks, tracks, and buckets without stalling cursors`() = runBlocking {
+    rememberServerWithoutBases()
     enableRidesSync()
     val boardId = "6f1c2b4e-7a1d-4c2e-9b3f-0a1b2c3d4e5f"
     db.useWriterConnection { w ->
@@ -790,6 +802,7 @@ class SyncCoordinatorTest {
 
   @Test
   fun `re-uploads re-sealed or trimmed chunks via sync_seq`() = runBlocking {
+    rememberServerWithoutBases()
     enableRidesSync()
     val boardId = "6f1c2b4e-7a1d-4c2e-9b3f-0a1b2c3d4e5f"
     var chunkId = 0L
@@ -1026,7 +1039,7 @@ class SyncCoordinatorTest {
         stmt.getLong(0)
       }
     }
-    assertTrue(store.commitAdvances(fence.ticket(), SyncTier.ALL, mapOf(SyncTable.DELETE_ACTIONS to firstId)))
+    assertTrue(store.commitPush(fence.ticket(), SyncTier.ALL, SyncPushCommit(mapOf(SyncTable.DELETE_ACTIONS to firstId))))
     val remainingAfterPrune = db.useWriterConnection { w ->
       w.usePrepared("SELECT COUNT(*) FROM sync_actions") { stmt ->
         stmt.step()
@@ -1575,5 +1588,186 @@ class SyncCoordinatorTest {
     }
     assertEquals(SyncPass.Sent(1, morePending = false), coord.drainOnce())
     assertEquals(0, store.pendingCount())
+  }
+
+  private val chunkBoardId = "6f1c2b4e-7a1d-4c2e-9b3f-0a1b2c3d4e5f"
+
+  private fun telemetryPayload(vararg offsets: Long): ByteArray = TelemetryChunkCodec.encode(
+    offsets.map { TelemetrySample(60_000L + it, 0, 9, TELEMETRY_FLAG_KEYFRAME, List(TELEMETRY_CHUNK_VALUE_COLUMNS) { 3L }) },
+  )
+
+  private suspend fun writeLocalChunk(vararg offsets: Long) = db.useWriterConnection { w ->
+    w.execSQL("INSERT OR IGNORE INTO boards (id, name, created_at) VALUES ('$chunkBoardId', 'GT', 500)")
+    w.usePrepared(
+      "INSERT INTO telemetry_chunks (board_key, minute_start_ms, codec_version, sample_count, first_at_ms, last_at_ms, payload) " +
+        "SELECT key, 60000, 1, ?, ?, ?, ? FROM boards WHERE id = '$chunkBoardId'",
+    ) { stmt ->
+      stmt.bindInt(1, offsets.size)
+      stmt.bindLong(2, 60_000 + offsets.first())
+      stmt.bindLong(3, 60_000 + offsets.last())
+      stmt.bindBlob(4, telemetryPayload(*offsets))
+      stmt.step()
+    }
+  }
+
+  private suspend fun localChunkOffsets(): List<Long> = db.useWriterConnection { w ->
+    w.usePrepared("SELECT payload FROM telemetry_chunks") { stmt ->
+      stmt.step()
+      TelemetryChunkCodec.decode(stmt.getBlob(0)).map { it.capturedAtMs - 60_000 }
+    }
+  }
+
+  private fun chunkBasePage(tier: SyncTier, nextSeq: Long, updatedAt: Long? = null, vararg offsets: Long): String {
+    val rows = JSONObject()
+    if (updatedAt != null) {
+      rows.put(
+        "telemetryChunks",
+        JSONArray().put(
+          JSONObject().put("boardId", chunkBoardId).put("minuteStartMs", 60_000).put("codecVersion", 1).put("sampleCount", offsets.size)
+            .put("firstAtMs", 60_000 + offsets.first()).put("lastAtMs", 60_000 + offsets.last())
+            .put("payload", Base64.getEncoder().encodeToString(telemetryPayload(*offsets))).put("updatedAt", updatedAt),
+        ),
+      )
+    }
+    return JSONObject().put("tier", tier.wire).put("nextSeq", nextSeq).put("hasMore", false).put("rows", rows).put("chunkBase", true).toString()
+  }
+
+  private fun conflicted(batch: JSONObject): SyncResponse {
+    val accepted = JSONObject()
+    for (name in batch.keys()) accepted.put(name, batch.getJSONArray(name).length())
+    val key = JSONObject().put("boardId", chunkBoardId).put("minuteStartMs", 60_000)
+    return SyncResponse.Accepted(
+      JSONObject().put("accepted", accepted).put("chunkBase", true)
+        .put("chunkConflicts", JSONObject().put("telemetryChunks", JSONArray().put(key))).toString(),
+    )
+  }
+
+  private fun chunkPushes(): Int = server.receivedBatches.count { it.has("telemetryChunks") }
+
+  private suspend fun chunkBaseCoordinator(): SyncCoordinator {
+    val (coord, _) = boundCoordinator()
+    enableRidesSync()
+    server.queuePull(SyncTier.CORE, chunkBasePage(SyncTier.CORE, 1))
+    server.queuePull(SyncTier.RIDES, chunkBasePage(SyncTier.RIDES, 1))
+    coord.drainBurst()
+    server.calls.clear()
+    pulled.clear()
+    writeLocalChunk(1_000)
+    return coord
+  }
+
+  @Test
+  fun `a chunk conflict pulls, merges and uploads in the same drain`() = runBlocking {
+    val coord = chunkBaseCoordinator()
+    var conflicts = 0
+    server.handler = { batch ->
+      if (conflicts > 0) server.acceptAll(batch) else {
+        conflicts += 1
+        server.queuePull(SyncTier.RIDES, chunkBasePage(SyncTier.RIDES, 2, 77, 2_000))
+        conflicted(batch)
+      }
+    }
+    coord.drainBurst()
+
+    assertEquals(listOf("push", "pull:core", "pull:rides", "push"), server.calls.take(4))
+    assertEquals(2, chunkPushes())
+    val resent = server.receivedBatches.last().getJSONArray("telemetryChunks").getJSONObject(0)
+    assertEquals(77L, resent.getLong("baseUpdatedAt"))
+    assertEquals(listOf(1_000L, 2_000L), localChunkOffsets())
+    assertTrue("the merged minute reaches the onPulled listeners", pulled.any { SyncTable.TELEMETRY_CHUNKS in it.mutatedTables })
+    assertEquals(0, store.pendingCount())
+    assertEquals(SyncActivity.UP_TO_DATE, coord.statusSnapshot().activity)
+  }
+
+  @Test
+  fun `chunks wait for an unknown server and upload in the drain that learns it`() = runBlocking {
+    for (riding in listOf(false, true)) {
+      for (supported in listOf(true, false)) {
+        tearDown()
+        setUp()
+        val coord = chunkBaseCoordinator()
+        coord.setRidingSamples(riding)
+        coord.drainBurst()
+        db.useWriterConnection { it.execSQL(SyncSchema.FORGET_CHUNK_BASE_SQL) }
+        db.useWriterConnection { it.execSQL("UPDATE telemetry_chunks SET payload = payload") }
+        server.calls.clear()
+        server.receivedBatches.clear()
+
+        repeat(5) {
+          val wakeAtMs = coord.drainBurst()
+          assertTrue("a held chunk waits for a later wake, not a loop", wakeAtMs in nowMs + 1..nowMs + SyncPolicy.IDLE_INTERVAL_MS)
+        }
+        assertEquals(emptyList<String>(), server.calls)
+        assertEquals(1, store.pendingCount())
+
+        nowMs += SyncPolicy.IDLE_INTERVAL_MS
+        if (supported) server.queuePull(SyncTier.CORE, chunkBasePage(SyncTier.CORE, 2))
+        if (supported) server.queuePull(SyncTier.RIDES, chunkBasePage(SyncTier.RIDES, 2))
+        coord.drainBurst()
+        val pulls = if (riding) listOf("pull:core") else listOf("pull:core", "pull:rides")
+        assertEquals("riding $riding, supported $supported", pulls + "push", server.calls.take(pulls.size + 1))
+        val sent = server.receivedBatches.single().getJSONArray("telemetryChunks").getJSONObject(0)
+        assertEquals(supported, sent.has("baseUpdatedAt"))
+        assertEquals(0, store.pendingCount())
+        assertTrue(recordedFailures.isEmpty())
+      }
+    }
+  }
+
+  @Test
+  fun `a conflict takes no follow-up slot when a pull is already due`() = runBlocking {
+    val coord = chunkBaseCoordinator()
+    var version = 100L
+    server.handler = { batch ->
+      version += 1
+      server.pullPages[SyncTier.RIDES] = ArrayDeque()
+      server.queuePull(SyncTier.RIDES, chunkBasePage(SyncTier.RIDES, version, version, 1_000, 2_000))
+      conflicted(batch)
+    }
+    repeat(SyncFollowUpBudget.MAX_PER_WINDOW + 1) { round ->
+      if (round > 0) db.useWriterConnection { it.execSQL("UPDATE telemetry_chunks SET payload = payload") }
+      if (round < SyncFollowUpBudget.MAX_PER_WINDOW) coord.requestPull()
+      server.calls.clear()
+      coord.drainBurst()
+      assertEquals("round $round", listOf("push", "pull:core", "pull:rides"), server.calls)
+    }
+  }
+
+  @Test
+  fun `a server that conflicts forever cannot make the drain spin`() = runBlocking {
+    val coord = chunkBaseCoordinator()
+    var version = 100L
+    server.handler = { batch ->
+      version += 1
+      server.pullPages[SyncTier.RIDES] = ArrayDeque()
+      server.queuePull(SyncTier.RIDES, chunkBasePage(SyncTier.RIDES, version, version, version))
+      conflicted(batch)
+    }
+    coord.drainBurst()
+    val afterOneDrain = chunkPushes()
+    assertTrue("$afterOneDrain pushes", afterOneDrain in 2..SyncFollowUpBudget.MAX_PER_WINDOW + 1)
+
+    repeat(30) { coord.drainBurst() }
+    assertTrue("${chunkPushes()} pushes", chunkPushes() <= afterOneDrain + 1)
+    assertTrue(recordedFailures.isEmpty())
+
+    nowMs += SyncPolicy.IDLE_INTERVAL_MS
+    val before = chunkPushes()
+    coord.drainBurst()
+    assertTrue("the next idle interval tries again", chunkPushes() > before)
+    assertTrue(chunkPushes() <= before + SyncFollowUpBudget.MAX_PER_WINDOW + 1)
+  }
+
+  @Test
+  fun `the end of a recording pulls rides`() = runBlocking {
+    val coord = chunkBaseCoordinator()
+    coord.setRidingSamples(true)
+    coord.requestPull()
+    coord.drainBurst()
+    assertFalse("rides are not pulled while riding", "pull:rides" in server.calls)
+    server.calls.clear()
+    coord.setRidingSamples(false)
+    coord.drainBurst()
+    assertTrue("pull:rides" in server.calls)
   }
 }

@@ -1,5 +1,7 @@
 package expo.modules.vescapecore.sync
 
+import app.vescape.core.recording.RideTrackChunkCodec
+import app.vescape.core.recording.RideTrackFix
 import androidx.room.Room
 import androidx.room.execSQL
 import androidx.room.useReaderConnection
@@ -9,8 +11,6 @@ import expo.modules.vescapecore.database.AppSettingEntity
 import expo.modules.vescapecore.database.DatabaseReplacementFence
 import expo.modules.vescapecore.database.SyncSchema
 import expo.modules.vescapecore.database.VescapeRoomDatabase
-import expo.modules.vescapecore.telemetry.RideTrackChunkCodec
-import expo.modules.vescapecore.telemetry.RideTrackFix
 import java.io.File
 import java.util.Base64
 import kotlinx.coroutines.runBlocking

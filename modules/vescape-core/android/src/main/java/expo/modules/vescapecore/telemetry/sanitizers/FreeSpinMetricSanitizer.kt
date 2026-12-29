@@ -61,7 +61,8 @@ private const val LOADED_EFFORT_RATIO = 0.7
 private const val LOADED_MIN_ACCEL_KMH_S = 2.0
 private const val LOADED_STREAK_TO_RELEASE = 3
 private const val RETURN_MARGIN_CENTI_KMH = 500
-private const val LATCH_TIMEOUT_MS = 10_000L
+/** @parity /modules/vescape-core/ios/telemetry/MetricSanitizer.swift `FREE_SPIN_MAX_CARRY_GAP_MS` */
+internal const val FREE_SPIN_MAX_CARRY_GAP_MS = 10_000L
 private const val STUCK_CURRENT_A = 5.0
 private const val STEADY_WINDOW_MS = 1_000L
 private const val STEADY_MIN_CURRENT_A = 8.0
@@ -78,7 +79,7 @@ internal fun FreeSpinState.advance(point: BucketTelemetryPoint): Pair<FreeSpinSt
     val steadyRiding = isSteadyRiding(steadySamples)
     val returned = abs(point.speedCentiKmh) <= latch.speedBeforeCentiKmh + RETURN_MARGIN_CENTI_KMH
     val stuck = pair != null && abs(pair.currentA) < STUCK_CURRENT_A
-    val timedOut = point.capturedAtMs - latch.startedAtMs > LATCH_TIMEOUT_MS && !stuck
+    val timedOut = point.capturedAtMs - latch.startedAtMs > FREE_SPIN_MAX_CARRY_GAP_MS && !stuck
     if (!returned && streak < LOADED_STREAK_TO_RELEASE && !steadyRiding && !timedOut) {
       return FreeSpinState(nextRecent, latch.copy(loadedStreak = streak, steadySamples = steadySamples)) to true
     }
@@ -127,6 +128,10 @@ private fun isSteadyRiding(samples: List<FreeSpinSteadySample>): Boolean {
   }
   return area / spanMs >= STEADY_MIN_CURRENT_A
 }
+
+/** @parity /modules/vescape-core/ios/telemetry/MetricSanitizer.swift `freeSpinSettles` */
+internal fun freeSpinSettles(previous: BucketTelemetryPoint, point: BucketTelemetryPoint): Boolean =
+  point.capturedAtMs - previous.capturedAtMs > FREE_SPIN_MAX_CARRY_GAP_MS || abs(point.speedCentiKmh) <= RETURN_MARGIN_CENTI_KMH
 
 private class SamplePair private constructor(
   val accelKmhS: Double,

@@ -101,7 +101,7 @@ internal struct FreeSpinState {
       let steadyRiding = isSteadyRiding(latch.steadySamples)
       let returned = abs(point.speedCentiKmh) <= latch.speedBeforeCentiKmh + RETURN_MARGIN_CENTI_KMH
       let stuck = pair.map { abs($0.currentA) < STUCK_CURRENT_A } ?? false
-      let timedOut = point.capturedAtMs - latch.startedAtMs > LATCH_TIMEOUT_MS && !stuck
+      let timedOut = point.capturedAtMs - latch.startedAtMs > FREE_SPIN_MAX_CARRY_GAP_MS && !stuck
       if !returned && latch.loadedStreak < LOADED_STREAK_TO_RELEASE && !steadyRiding && !timedOut {
         return (FreeSpinState(recent: nextRecent, latch: latch), true)
       }
@@ -126,6 +126,11 @@ internal struct FreeSpinLatch {
   var steadySamples: [FreeSpinSteadySample] = []
 }
 
+/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/sanitizers/FreeSpinMetricSanitizer.kt `freeSpinSettles`
+internal func freeSpinSettles(previous: BucketTelemetryPoint, point: BucketTelemetryPoint) -> Bool {
+  point.capturedAtMs - previous.capturedAtMs > FREE_SPIN_MAX_CARRY_GAP_MS || abs(point.speedCentiKmh) <= RETURN_MARGIN_CENTI_KMH
+}
+
 private let LOADED_EFFORT_A_PER_KMH_S = 6.5
 private let SPIN_MIN_ACCEL_KMH_S = 10.0
 private let SPIN_EFFORT_RATIO = 0.35
@@ -133,7 +138,8 @@ private let LOADED_EFFORT_RATIO = 0.7
 private let LOADED_MIN_ACCEL_KMH_S = 2.0
 private let LOADED_STREAK_TO_RELEASE = 3
 private let RETURN_MARGIN_CENTI_KMH = 500
-private let LATCH_TIMEOUT_MS: Int64 = 10_000
+/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/sanitizers/FreeSpinMetricSanitizer.kt `FREE_SPIN_MAX_CARRY_GAP_MS`
+internal let FREE_SPIN_MAX_CARRY_GAP_MS: Int64 = 10_000
 private let STUCK_CURRENT_A = 5.0
 private let STEADY_WINDOW_MS: Int64 = 1_000
 private let STEADY_MIN_CURRENT_A = 8.0

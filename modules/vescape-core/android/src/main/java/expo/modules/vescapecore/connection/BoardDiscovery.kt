@@ -142,6 +142,7 @@ internal class BoardDiscovery(
         }
         scanner = leScanner
         callback = cb
+        ScanBudget.shared.discoveryStarted(this)
         try {
             leScanner.startScan(
                 null,
@@ -184,6 +185,7 @@ internal class BoardDiscovery(
 
     @MainThread
     private fun stopBleScan() {
+        ScanBudget.shared.discoveryStopped(this)
         registrationRetry?.let { mainHandler.removeCallbacks(it) }
         registrationRetry = null
         val cb = callback ?: return
@@ -201,10 +203,14 @@ internal class BoardDiscovery(
      * @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `onScanBlocked`
      */
     @MainThread
-    private fun reportBluetoothOff() = setState("bluetooth-off", "Bluetooth is off")
+    private fun reportBluetoothOff() {
+        ScanBudget.shared.discoveryStopped(this)
+        setState("bluetooth-off", "Bluetooth is off")
+    }
 
     @MainThread
     private fun fail(message: String) {
+        ScanBudget.shared.discoveryStopped(this)
         setState("error", message)
         listener.onFailure(message)
     }

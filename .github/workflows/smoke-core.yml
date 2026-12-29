@@ -6,6 +6,8 @@ on:
     paths:
       - 'modules/vescape-core/**'
       - 'scripts/smoke-core.ts'
+      - 'scripts/lib/smokeCore.ts'
+      - 'scripts/lib/smokeDevice.ts'
       - 'scripts/lib/metroInspector.ts'
       - 'scripts/lib/e2eSession.ts'
       - 'scripts/virtual-board/**'
@@ -19,6 +21,8 @@ on:
     paths:
       - 'modules/vescape-core/**'
       - 'scripts/smoke-core.ts'
+      - 'scripts/lib/smokeCore.ts'
+      - 'scripts/lib/smokeDevice.ts'
       - 'scripts/lib/metroInspector.ts'
       - 'scripts/lib/e2eSession.ts'
       - 'scripts/virtual-board/**'

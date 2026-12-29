@@ -9,11 +9,14 @@ import androidx.annotation.AnyThread
 import androidx.annotation.MainThread
 import expo.modules.vescapecore.connection.BoardSessionController
 import app.vescape.core.protocol.BoardTransport
+import app.vescape.core.connection.BoardConnectOrigin
 import app.vescape.core.connection.BoardTransportDetector
 import app.vescape.core.connection.TransportDetection
 import expo.modules.vescapecore.connection.buildSessionConfig
 import app.vescape.core.runtime.LinkIdentity
+import expo.modules.vescapecore.service.BoardConnects
 import expo.modules.vescapecore.service.BoardSessionHost
+import expo.modules.vescapecore.service.BoardStartRequest
 import expo.modules.vescapecore.service.CoreForegroundService
 import expo.modules.vescapecore.service.SessionConfig
 import expo.modules.vescapecore.telemetry.AppDataRepository
@@ -129,6 +132,7 @@ internal class SessionEvents {
 
     private val events = CopyOnWriteArrayList<Event>()
     private val main = Handler(Looper.getMainLooper())
+    var deliverServiceStarts: () -> Unit = {}
 
     @get:AnyThread
     val mark: Int get() = events.size
@@ -157,6 +161,7 @@ internal class SessionEvents {
             val nowNs = System.nanoTime()
             looper.idleFor(Duration.ofNanos(nowNs - pumpedAtNs))
             pumpedAtNs = nowNs
+            deliverServiceStarts()
             if (condition()) return
             val remainingMs = TimeUnit.NANOSECONDS.toMillis(deadlineNs - System.nanoTime())
             check(remainingMs > 0) { "Timed out waiting for $label" }
@@ -206,7 +211,7 @@ internal class SessionEvents {
  */
 @MainThread
 internal class CoreSession private constructor(
-    private val serviceController: ServiceController<CoreForegroundService>,
+    private var serviceController: ServiceController<CoreForegroundService>,
     val events: SessionEvents,
 ) {
     private val service: CoreForegroundService get() = serviceController.get()
@@ -219,6 +224,18 @@ internal class CoreSession private constructor(
     val recordingEnabled: Boolean get() = (liveState["recording"] as Map<*, *>)["enabled"] == true
     private var recordedPhase: String? = null
     private var recordedRecording = false
+
+    private fun deliverServiceStarts() {
+        while (true) {
+            val intent = shadowOf(service.application).nextStartedService ?: return
+            if (intent.component?.className != CoreForegroundService::class.java.name) continue
+            if (shadowOf(service).isStoppedBySelf) {
+                serviceController.destroy()
+                serviceController = Robolectric.buildService(CoreForegroundService::class.java).create()
+            }
+            service.onStartCommand(intent, 0, 0)
+        }
+    }
 
     fun recordRecording() {
         val enabled = recordingEnabled
@@ -238,14 +255,18 @@ internal class CoreSession private constructor(
     fun connect(config: SessionConfig) {
         var failure: CallFailure? = null
         val mark = events.mark
-        BoardSessionHost.startBoardSession(
-            context,
-            config,
-            onSuccess = {},
-            onError = { code, message ->
-                failure = CallFailure(code, message)
-                events.wake()
-            },
+        val fail = { code: String, message: String ->
+            failure = CallFailure(code, message)
+            events.wake()
+        }
+        BoardConnects.get(context).start(
+            BoardStartRequest(
+                BoardConnectOrigin.Rider,
+                config.appBoardId,
+                load = { config },
+                onRejected = fail,
+                onError = fail,
+            ),
         )
         events.until("${config.deviceId} to connect") {
             failure?.let { throw it }
@@ -283,6 +304,7 @@ internal class CoreSession private constructor(
         try {
             requestStop()
         } finally {
+            events.deliverServiceStarts = {}
             BoardSessionHost.emitEvent = null
             BoardSessionHost.liveStateChanged = null
             serviceController.destroy()
@@ -291,7 +313,7 @@ internal class CoreSession private constructor(
 
     private fun requestStop() {
         var stopped = false
-        BoardSessionHost.stopBoardSession(context) { stopped = true }
+        BoardConnects.get(context).stop(byRider = false) { stopped = true }
         events.until("the session to stop") { stopped }
     }
 
@@ -307,6 +329,7 @@ internal class CoreSession private constructor(
             val serviceController = Robolectric.buildService(CoreForegroundService::class.java).create()
             return CoreSession(serviceController, events).also { session ->
                 started = session
+                events.deliverServiceStarts = session::deliverServiceStarts
                 BoardSessionHost.liveStateChanged = session::recordLiveState
             }
         }

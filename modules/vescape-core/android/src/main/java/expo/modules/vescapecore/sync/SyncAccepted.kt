@@ -2,11 +2,18 @@ package expo.modules.vescapecore.sync
 
 import org.json.JSONObject
 
+/** @parity /modules/vescape-core/ios/sync/SyncAccepted.swift `SyncPushReply` */
+internal data class SyncPushReply(
+  val accepted: Map<SyncTable, Int>,
+  val chunkConflicts: Set<SyncChunkKey>,
+  val chunkBase: Boolean,
+)
+
 /**
  * @parity /modules/vescape-core/ios/sync/SyncAccepted.swift `SyncAccepted`
  */
 internal object SyncAccepted {
-  fun parse(body: String): Map<SyncTable, Int>? {
+  fun parse(body: String): SyncPushReply? {
     val root = try { JSONObject(body) } catch (_: Exception) { return null }
     val acceptedObj = root.optJSONObject("accepted") ?: return null
     val result = LinkedHashMap<SyncTable, Int>()
@@ -23,7 +30,29 @@ internal object SyncAccepted {
       if (count < 0) return null
       result[table] = count
     }
-    return result
+    val conflicts = chunkConflicts(root) ?: return null
+    return SyncPushReply(result, conflicts, chunkBase = root.opt("chunkBase") == true)
+  }
+
+  private fun chunkConflicts(root: JSONObject): Set<SyncChunkKey>? {
+    if (!root.has("chunkConflicts")) return emptySet()
+    val byTable = root.optJSONObject("chunkConflicts") ?: return null
+    val conflicts = LinkedHashSet<SyncChunkKey>()
+    for (table in listOf(SyncTable.TELEMETRY_CHUNKS, SyncTable.RIDE_TRACK_CHUNKS)) {
+      if (!byTable.has(table.wire)) continue
+      val items = byTable.optJSONArray(table.wire) ?: return null
+      for (index in 0 until items.length()) {
+        val item = items.opt(index) as? JSONObject ?: return null
+        val boardId = item.opt("boardId") as? String ?: return null
+        val minuteStartMs = when (val raw = item.opt("minuteStartMs")) {
+          is Int -> raw.toLong()
+          is Long -> raw
+          else -> return null
+        }
+        conflicts += SyncChunkKey(table, boardId, minuteStartMs)
+      }
+    }
+    return conflicts
   }
 
   fun matches(sent: Map<SyncTable, Int>, accepted: Map<SyncTable, Int>): Boolean {

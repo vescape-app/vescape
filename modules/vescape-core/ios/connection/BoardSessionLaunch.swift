@@ -1,4 +1,5 @@
 import Foundation
+import VescapeCore
 
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionLaunch.kt
 enum BoardSessionLaunch {
@@ -11,12 +12,14 @@ enum BoardSessionLaunch {
     set { lock.withLock { debugRecordingEnabled = newValue } }
   }
 
-  static func connectConfig(boardId: String, appData: AppDataRepository = .shared) -> BoardConnectConfig? {
+  static func connectConfig(
+    boardId: String, appData: AppDataRepository = .shared
+  ) -> Result<BoardConnectConfig, BoardConnectError> {
     BoardConnectConfig.resolve(
       boardId: boardId,
       appData: appData,
       recordingEnabled: requestedDebugRecordingEnabled
-    )
+    ).map(Result.success) ?? .failure(.noLink(boardId: boardId))
   }
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionLaunch.kt `connectSavedBoardLink`
@@ -25,23 +28,15 @@ enum BoardSessionLaunch {
     appData: AppDataRepository = .shared,
     coordinator: BoardSessionController = .shared
   ) {
-    guard Thread.isMainThread else {
-      DispatchQueue.main.async {
-        connectSavedBoardLink(boardId: boardId, appData: appData, coordinator: coordinator)
-      }
-      return
-    }
-    guard let boardId, PendingLinkConnect.consume(boardId: boardId), !BoardProbeAutoStartGate.active else { return }
-    ManualBoardStop.clearAutoStartSuppression()
-    guard let config = connectConfig(boardId: boardId, appData: appData) else { return }
+    guard let boardId else { return }
     onMain {
-      coordinator.connect(
-        config: config,
-        onSuccess: {},
-        onError: { _, message in
-          SessionEventRouter.shared.dispatch("onError", ["message": message])
-        }
-      )
+      guard PendingLinkConnect.consume(boardId: boardId) else { return }
+      coordinator.connects.start(BoardStartRequest(
+        origin: .linkFinished,
+        boardId: boardId,
+        load: { $0(connectConfig(boardId: boardId, appData: appData)) },
+        onError: { _, message in coordinator.reportConnectError(message) }
+      ))
     }
   }
 }

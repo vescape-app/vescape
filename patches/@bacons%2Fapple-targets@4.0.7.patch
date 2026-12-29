@@ -1,8 +1,115 @@
-diff --git a/node_modules/@bacons/apple-targets/.bun-tag-82c92e91eb5d5296 b/.bun-tag-82c92e91eb5d5296
-new file mode 100644
-index 0000000000000000000000000000000000000000..e69de29bb2d1d6434b8b29ae775ad8c2e48c5391
+diff --git a/build/config-plugin.js b/build/config-plugin.js
+index d63f06476c9571da1866895d0230aa19aff5c902..d87d26ccab49c281bd0026f10cda06181c9c9714 100644
+--- a/build/config-plugin.js
++++ b/build/config-plugin.js
+@@ -5,6 +5,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
+ Object.defineProperty(exports, "__esModule", { value: true });
+ exports.withTargetsDir = void 0;
+ const glob_1 = require("glob");
++const fs_1 = __importDefault(require("fs"));
+ const path_1 = __importDefault(require("path"));
+ const chalk_1 = __importDefault(require("chalk"));
+ const with_pod_target_extension_1 = require("./with-pod-target-extension");
+@@ -30,6 +31,7 @@ const withTargetsDir = (config, _props) => {
+         cwd: projectRoot,
+         absolute: true,
+     });
++    const podTargets = [];
+     targets.forEach((configPath) => {
+         const targetConfig = require(configPath);
+         let evaluatedTargetConfigObject = targetConfig;
+@@ -46,6 +48,17 @@ const withTargetsDir = (config, _props) => {
+         if (!evaluatedTargetConfigObject.type) {
+             throw new Error(`Expected target config to have a 'type' property denoting the type of target it is, e.g. 'widget'`);
+         }
++        const targetDir = path_1.default.dirname(configPath);
++        const podsFile = path_1.default.join(targetDir, "pods.rb");
++        if (fs_1.default.existsSync(podsFile)) {
++            podTargets.push({
++                // Same fallback order as `with-widget`, so this always names the generated Xcode target.
++                name: [evaluatedTargetConfigObject.name, path_1.default.basename(targetDir), evaluatedTargetConfigObject.type]
++                    .map((name) => (0, util_1.sanitizeNameForNonDisplayUse)(name || ""))
++                    .find(Boolean),
++                podsFile: path_1.default.relative(projectRoot, podsFile).split(path_1.default.sep).join("/"),
++            });
++        }
+         config = (0, with_widget_1.default)(config, {
+             appleTeamId,
+             ...evaluatedTargetConfigObject,
+@@ -53,7 +66,7 @@ const withTargetsDir = (config, _props) => {
+             configPath,
+         });
+     });
+-    (0, with_pod_target_extension_1.withPodTargetExtension)(config);
++    (0, with_pod_target_extension_1.withPodTargetExtension)(config, podTargets.sort((a, b) => a.name.localeCompare(b.name)));
+     (0, with_bacons_xcode_1.withXcodeProjectBetaBaseMod)(config);
+     return config;
+ };
+diff --git a/build/with-pod-target-extension.d.ts b/build/with-pod-target-extension.d.ts
+index 90d75dd738e9352b3f24a9df0c0daf7958c7c328..7e12570fbe311979ea1ced68a6fb12e2138dfbdb 100644
+--- a/build/with-pod-target-extension.d.ts
++++ b/build/with-pod-target-extension.d.ts
+@@ -1,3 +1,6 @@
+-import { ConfigPlugin } from "expo/config-plugins";
+-/** Inject a helper which matches `pods.rb` files in the target root directory and invokes it as a way to extend the Podfile. */
+-export declare const withPodTargetExtension: ConfigPlugin;
++import type { ExpoConfig } from "expo/config";
++/** Evaluate each target's `pods.rb` inside its Podfile target. */
++export declare const withPodTargetExtension: (config: ExpoConfig, podTargets: {
++    name: string;
++    podsFile: string;
++}[]) => ExpoConfig;
+diff --git a/build/with-pod-target-extension.js b/build/with-pod-target-extension.js
+index 0c47b400a2983876acd34853a3d18698e5fb579e..d909270019d958f93c40879860bec728e2aa1918 100644
+--- a/build/with-pod-target-extension.js
++++ b/build/with-pod-target-extension.js
+@@ -2,10 +2,12 @@
+ Object.defineProperty(exports, "__esModule", { value: true });
+ exports.withPodTargetExtension = void 0;
+ const config_plugins_1 = require("expo/config-plugins");
+-// TODO: This won't always match the correct target name. Need to pull the same algo in.
+-const extension = `# apple-targets-extension-loader -- Dynamic loading of target configurations
+-Dir.glob(File.join(__dir__, '..', 'targets', '**', 'pods.rb')).each do |target_file|
+-  target_name = File.basename(File.dirname(target_file))
++function createExtension(podTargets) {
++    const entries = podTargets.map(({ name, podsFile }) => `  ${JSON.stringify(name)} => ${JSON.stringify(podsFile)},\n`);
++    return `# apple-targets-extension-loader -- Dynamic loading of target configurations
++{
++${entries.join("")}}.each do |target_name, pods_file|
++  target_file = File.expand_path(File.join('..', pods_file), __dir__)
+   target target_name do
+     # Create a new binding with access to necessary methods and variables
+     target_binding = binding
+@@ -16,12 +18,22 @@ Dir.glob(File.join(__dir__, '..', 'targets', '**', 'pods.rb')).each do |target_f
+   end
+ end
+ `;
+-/** Inject a helper which matches `pods.rb` files in the target root directory and invokes it as a way to extend the Podfile. */
+-const withPodTargetExtension = (config) => (0, config_plugins_1.withPodfile)(config, (config) => {
+-    if (config.modResults.contents.includes("apple-targets-extension-loader")) {
+-        return config;
++}
++const extensionBlock = /^# apple-targets-extension-loader[\s\S]*?^end$\n?/m;
++/**
++ * Evaluate each target's `pods.rb` inside its Podfile target. Entries carry the Xcode target name and
++ * the project-relative path, because neither can be derived from the directory name alone.
++ * A block written by an earlier prebuild, in this or the original glob form, is replaced in place.
++ */
++const withPodTargetExtension = (config, podTargets) => (0, config_plugins_1.withPodfile)(config, (config) => {
++    const { contents } = config.modResults;
++    const extension = podTargets.length ? createExtension(podTargets) : "";
++    if (extensionBlock.test(contents)) {
++        config.modResults.contents = contents.replace(extensionBlock, () => extension);
++    }
++    else if (extension) {
++        config.modResults.contents = contents + "\n\n" + extension;
+     }
+-    config.modResults.contents += "\n\n" + extension;
+     return config;
+ });
+ exports.withPodTargetExtension = withPodTargetExtension;
 diff --git a/build/with-xcode-changes.js b/build/with-xcode-changes.js
-index 343bcb93acde6926388ad54e309922d4962c2a38..b12ffe20be71e4e891b10739b0e7466b4081292d 100644
+index 343bcb93acde6926388ad54e309922d4962c2a38..9b5ed74c36ad0b222ad342fcd68026d5bf6bef1b 100644
 --- a/build/with-xcode-changes.js
 +++ b/build/with-xcode-changes.js
 @@ -208,19 +208,23 @@ async function applyXcodeChanges(config, project, props) {
@@ -62,7 +169,16 @@ index 343bcb93acde6926388ad54e309922d4962c2a38..b12ffe20be71e4e891b10739b0e7466b
              exceptions: [
                  xcode_1.PBXFileSystemSynchronizedBuildFileExceptionSet.create(project, {
                      target: targetToUpdate,
-@@ -474,5 +485,9 @@ function ensureProtectedGroup(project, relativePath = "../targets") {
+@@ -340,6 +351,8 @@ async function applyXcodeChanges(config, project, props) {
+                         "Info.plist",
+                         // Exclude the config path
+                         path_1.default.relative(magicCwd, props.configPath),
++                        // Podfile input, never app content. Without this Xcode copies it into the bundle.
++                        ...(fs_1.default.existsSync(path_1.default.join(magicCwd, "pods.rb")) ? ["pods.rb"] : []),
+                     ].sort(),
+                 }),
+             ],
+@@ -474,5 +487,9 @@ function ensureProtectedGroup(project, relativePath = "../targets") {
      if (!hasProtectedGroup) {
          project.rootObject.props.mainGroup.props.children.unshift(protectedGroup);
      }

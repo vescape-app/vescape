@@ -1,0 +1,2865 @@
+{
+  "scenarios": [
+    {
+      "name": "launch connects at once when the scan cannot see Boards",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "launch", "board": "A" },
+          "state": "resolving 1 launch A",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A", "facts": { "canScan": false } },
+          "state": "session 1 launch A",
+          "effects": ["begin 1 launch A"]
+        }
+      ]
+    },
+    {
+      "name": "launch is ignored while launch loads",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "launch", "board": "A" },
+          "state": "resolving 1 launch A",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": { "type": "start", "token": 2, "origin": "launch", "board": "B" },
+          "state": "resolving 1 launch A",
+          "effects": ["reject 2 CONNECT_NOT_ALLOWED"]
+        }
+      ]
+    },
+    {
+      "name": "launch is ignored while autoStart loads",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "autoStart", "board": "A" },
+          "state": "resolving 1 autoStart A",
+          "effects": ["load 1 autoStart"]
+        },
+        {
+          "event": { "type": "start", "token": 2, "origin": "launch", "board": "B" },
+          "state": "resolving 1 autoStart A",
+          "effects": ["reject 2 CONNECT_NOT_ALLOWED"]
+        }
+      ]
+    },
+    {
+      "name": "launch is ignored while rider loads",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "rider", "board": "A" },
+          "state": "resolving 1 rider A",
+          "effects": ["load 1 rider"]
+        },
+        {
+          "event": { "type": "start", "token": 2, "origin": "launch", "board": "B" },
+          "state": "resolving 1 rider A",
+          "effects": ["reject 2 CONNECT_NOT_ALLOWED"]
+        }
+      ]
+    },
+    {
+      "name": "launch is ignored while restore loads",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "restore", "board": "A" },
+          "state": "resolving 1 restore A",
+          "effects": ["load 1 restore"]
+        },
+        {
+          "event": { "type": "start", "token": 2, "origin": "launch", "board": "B" },
+          "state": "resolving 1 restore A",
+          "effects": ["reject 2 CONNECT_NOT_ALLOWED"]
+        }
+      ]
+    },
+    {
+      "name": "launch is ignored during a session",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "rider", "board": "A" },
+          "state": "resolving 1 rider A",
+          "effects": ["load 1 rider"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A" },
+          "state": "session 1 rider A",
+          "effects": ["clear", "begin 1 rider A"]
+        },
+        {
+          "event": { "type": "start", "token": 2, "origin": "launch", "board": "B" },
+          "state": "session 1 rider A",
+          "effects": ["reject 2 CONNECT_NOT_ALLOWED"]
+        }
+      ]
+    },
+    {
+      "name": "launch is ignored while linking",
+      "steps": [
+        { "event": { "type": "linking", "active": true }, "state": "linking", "effects": [] },
+        {
+          "event": { "type": "start", "token": 1, "origin": "launch", "board": "A" },
+          "state": "linking",
+          "effects": ["reject 1 CONNECT_NOT_ALLOWED"]
+        }
+      ]
+    },
+    {
+      "name": "autoStart starts from idle",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "autoStart", "board": "A" },
+          "state": "resolving 1 autoStart A",
+          "effects": ["load 1 autoStart"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A" },
+          "state": "session 1 autoStart A",
+          "effects": ["begin 1 autoStart A"]
+        }
+      ]
+    },
+    {
+      "name": "autoStart replaces a loading launch",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "launch", "board": "A" },
+          "state": "resolving 1 launch A",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": { "type": "start", "token": 2, "origin": "autoStart", "board": "B" },
+          "state": "resolving 2 autoStart B",
+          "effects": ["reject 1 ERROR", "load 2 autoStart"]
+        }
+      ]
+    },
+    {
+      "name": "autoStart is ignored while autoStart loads",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "autoStart", "board": "A" },
+          "state": "resolving 1 autoStart A",
+          "effects": ["load 1 autoStart"]
+        },
+        {
+          "event": { "type": "start", "token": 2, "origin": "autoStart", "board": "B" },
+          "state": "resolving 1 autoStart A",
+          "effects": ["reject 2 CONNECT_NOT_ALLOWED"]
+        }
+      ]
+    },
+    {
+      "name": "autoStart is ignored while rider loads",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "rider", "board": "A" },
+          "state": "resolving 1 rider A",
+          "effects": ["load 1 rider"]
+        },
+        {
+          "event": { "type": "start", "token": 2, "origin": "autoStart", "board": "B" },
+          "state": "resolving 1 rider A",
+          "effects": ["reject 2 CONNECT_NOT_ALLOWED"]
+        }
+      ]
+    },
+    {
+      "name": "autoStart is ignored while restore loads",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "restore", "board": "A" },
+          "state": "resolving 1 restore A",
+          "effects": ["load 1 restore"]
+        },
+        {
+          "event": { "type": "start", "token": 2, "origin": "autoStart", "board": "B" },
+          "state": "resolving 1 restore A",
+          "effects": ["reject 2 CONNECT_NOT_ALLOWED"]
+        }
+      ]
+    },
+    {
+      "name": "autoStart is ignored during a session",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "rider", "board": "A" },
+          "state": "resolving 1 rider A",
+          "effects": ["load 1 rider"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A" },
+          "state": "session 1 rider A",
+          "effects": ["clear", "begin 1 rider A"]
+        },
+        {
+          "event": { "type": "start", "token": 2, "origin": "autoStart", "board": "B" },
+          "state": "session 1 rider A",
+          "effects": ["reject 2 CONNECT_NOT_ALLOWED"]
+        }
+      ]
+    },
+    {
+      "name": "autoStart is ignored while linking",
+      "steps": [
+        { "event": { "type": "linking", "active": true }, "state": "linking", "effects": [] },
+        {
+          "event": { "type": "start", "token": 1, "origin": "autoStart", "board": "A" },
+          "state": "linking",
+          "effects": ["reject 1 CONNECT_NOT_ALLOWED"]
+        }
+      ]
+    },
+    {
+      "name": "rider starts from idle",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "rider", "board": "A" },
+          "state": "resolving 1 rider A",
+          "effects": ["load 1 rider"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A" },
+          "state": "session 1 rider A",
+          "effects": ["clear", "begin 1 rider A"]
+        }
+      ]
+    },
+    {
+      "name": "rider replaces a loading launch",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "launch", "board": "A" },
+          "state": "resolving 1 launch A",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": { "type": "start", "token": 2, "origin": "rider", "board": "B" },
+          "state": "resolving 2 rider B",
+          "effects": ["reject 1 ERROR", "load 2 rider"]
+        }
+      ]
+    },
+    {
+      "name": "rider replaces a loading autoStart",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "autoStart", "board": "A" },
+          "state": "resolving 1 autoStart A",
+          "effects": ["load 1 autoStart"]
+        },
+        {
+          "event": { "type": "start", "token": 2, "origin": "rider", "board": "B" },
+          "state": "resolving 2 rider B",
+          "effects": ["reject 1 ERROR", "load 2 rider"]
+        }
+      ]
+    },
+    {
+      "name": "rider replaces a loading rider",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "rider", "board": "A" },
+          "state": "resolving 1 rider A",
+          "effects": ["load 1 rider"]
+        },
+        {
+          "event": { "type": "start", "token": 2, "origin": "rider", "board": "B" },
+          "state": "resolving 2 rider B",
+          "effects": ["reject 1 ERROR", "load 2 rider"]
+        }
+      ]
+    },
+    {
+      "name": "rider replaces a loading restore",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "restore", "board": "A" },
+          "state": "resolving 1 restore A",
+          "effects": ["load 1 restore"]
+        },
+        {
+          "event": { "type": "start", "token": 2, "origin": "rider", "board": "B" },
+          "state": "resolving 2 rider B",
+          "effects": ["reject 1 ERROR", "load 2 rider"]
+        }
+      ]
+    },
+    {
+      "name": "rider replaces a session once loaded",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "rider", "board": "A" },
+          "state": "resolving 1 rider A",
+          "effects": ["load 1 rider"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A" },
+          "state": "session 1 rider A",
+          "effects": ["clear", "begin 1 rider A"]
+        },
+        {
+          "event": { "type": "start", "token": 2, "origin": "rider", "board": "B" },
+          "state": "resolving 2 rider B over 1",
+          "effects": ["load 2 rider"]
+        },
+        {
+          "event": { "type": "loaded", "token": 2, "board": "B" },
+          "state": "session 2 rider B",
+          "effects": ["clear", "begin 2 rider B over 1"]
+        }
+      ]
+    },
+    {
+      "name": "rider is refused while linking",
+      "steps": [
+        { "event": { "type": "linking", "active": true }, "state": "linking", "effects": [] },
+        {
+          "event": { "type": "start", "token": 1, "origin": "rider", "board": "A" },
+          "state": "linking",
+          "effects": ["reject 1 PROBE_ACTIVE"]
+        }
+      ]
+    },
+    {
+      "name": "notification starts from idle",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "notification", "board": "A" },
+          "state": "resolving 1 notification A",
+          "effects": ["load 1 notification"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A" },
+          "state": "session 1 notification A",
+          "effects": ["clear", "begin 1 notification A"]
+        }
+      ]
+    },
+    {
+      "name": "notification replaces a loading launch",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "launch", "board": "A" },
+          "state": "resolving 1 launch A",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": { "type": "start", "token": 2, "origin": "notification", "board": "B" },
+          "state": "resolving 2 notification B",
+          "effects": ["reject 1 ERROR", "load 2 notification"]
+        }
+      ]
+    },
+    {
+      "name": "notification replaces a loading autoStart",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "autoStart", "board": "A" },
+          "state": "resolving 1 autoStart A",
+          "effects": ["load 1 autoStart"]
+        },
+        {
+          "event": { "type": "start", "token": 2, "origin": "notification", "board": "B" },
+          "state": "resolving 2 notification B",
+          "effects": ["reject 1 ERROR", "load 2 notification"]
+        }
+      ]
+    },
+    {
+      "name": "notification is ignored while rider loads",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "rider", "board": "A" },
+          "state": "resolving 1 rider A",
+          "effects": ["load 1 rider"]
+        },
+        {
+          "event": { "type": "start", "token": 2, "origin": "notification", "board": "B" },
+          "state": "resolving 1 rider A",
+          "effects": ["reject 2 CONNECT_NOT_ALLOWED"]
+        }
+      ]
+    },
+    {
+      "name": "notification is ignored while restore loads",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "restore", "board": "A" },
+          "state": "resolving 1 restore A",
+          "effects": ["load 1 restore"]
+        },
+        {
+          "event": { "type": "start", "token": 2, "origin": "notification", "board": "B" },
+          "state": "resolving 1 restore A",
+          "effects": ["reject 2 CONNECT_NOT_ALLOWED"]
+        }
+      ]
+    },
+    {
+      "name": "notification is ignored during a session",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "rider", "board": "A" },
+          "state": "resolving 1 rider A",
+          "effects": ["load 1 rider"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A" },
+          "state": "session 1 rider A",
+          "effects": ["clear", "begin 1 rider A"]
+        },
+        {
+          "event": { "type": "start", "token": 2, "origin": "notification", "board": "B" },
+          "state": "session 1 rider A",
+          "effects": ["reject 2 CONNECT_NOT_ALLOWED"]
+        }
+      ]
+    },
+    {
+      "name": "notification is ignored while linking",
+      "steps": [
+        { "event": { "type": "linking", "active": true }, "state": "linking", "effects": [] },
+        {
+          "event": { "type": "start", "token": 1, "origin": "notification", "board": "A" },
+          "state": "linking",
+          "effects": ["reject 1 CONNECT_NOT_ALLOWED"]
+        }
+      ]
+    },
+    {
+      "name": "linkFinished starts from idle",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "linkFinished", "board": "A" },
+          "state": "resolving 1 linkFinished A",
+          "effects": ["load 1 linkFinished"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A" },
+          "state": "session 1 linkFinished A",
+          "effects": ["clear", "begin 1 linkFinished A"]
+        }
+      ]
+    },
+    {
+      "name": "linkFinished replaces a loading launch",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "launch", "board": "A" },
+          "state": "resolving 1 launch A",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": { "type": "start", "token": 2, "origin": "linkFinished", "board": "B" },
+          "state": "resolving 2 linkFinished B",
+          "effects": ["reject 1 ERROR", "load 2 linkFinished"]
+        }
+      ]
+    },
+    {
+      "name": "linkFinished replaces a loading autoStart",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "autoStart", "board": "A" },
+          "state": "resolving 1 autoStart A",
+          "effects": ["load 1 autoStart"]
+        },
+        {
+          "event": { "type": "start", "token": 2, "origin": "linkFinished", "board": "B" },
+          "state": "resolving 2 linkFinished B",
+          "effects": ["reject 1 ERROR", "load 2 linkFinished"]
+        }
+      ]
+    },
+    {
+      "name": "linkFinished replaces a loading rider",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "rider", "board": "A" },
+          "state": "resolving 1 rider A",
+          "effects": ["load 1 rider"]
+        },
+        {
+          "event": { "type": "start", "token": 2, "origin": "linkFinished", "board": "B" },
+          "state": "resolving 2 linkFinished B",
+          "effects": ["reject 1 ERROR", "load 2 linkFinished"]
+        }
+      ]
+    },
+    {
+      "name": "linkFinished replaces a loading restore",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "restore", "board": "A" },
+          "state": "resolving 1 restore A",
+          "effects": ["load 1 restore"]
+        },
+        {
+          "event": { "type": "start", "token": 2, "origin": "linkFinished", "board": "B" },
+          "state": "resolving 2 linkFinished B",
+          "effects": ["reject 1 ERROR", "load 2 linkFinished"]
+        }
+      ]
+    },
+    {
+      "name": "linkFinished replaces a session once loaded",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "rider", "board": "A" },
+          "state": "resolving 1 rider A",
+          "effects": ["load 1 rider"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A" },
+          "state": "session 1 rider A",
+          "effects": ["clear", "begin 1 rider A"]
+        },
+        {
+          "event": { "type": "start", "token": 2, "origin": "linkFinished", "board": "B" },
+          "state": "resolving 2 linkFinished B over 1",
+          "effects": ["load 2 linkFinished"]
+        },
+        {
+          "event": { "type": "loaded", "token": 2, "board": "B" },
+          "state": "session 2 linkFinished B",
+          "effects": ["clear", "begin 2 linkFinished B over 1"]
+        }
+      ]
+    },
+    {
+      "name": "linkFinished is refused while linking",
+      "steps": [
+        { "event": { "type": "linking", "active": true }, "state": "linking", "effects": [] },
+        {
+          "event": { "type": "start", "token": 1, "origin": "linkFinished", "board": "A" },
+          "state": "linking",
+          "effects": ["reject 1 PROBE_ACTIVE"]
+        }
+      ]
+    },
+    {
+      "name": "restore starts from idle",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "restore", "board": "A" },
+          "state": "resolving 1 restore A",
+          "effects": ["load 1 restore"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A" },
+          "state": "session 1 restore A",
+          "effects": ["begin 1 restore A"]
+        }
+      ]
+    },
+    {
+      "name": "restore is ignored while launch loads",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "launch", "board": "A" },
+          "state": "resolving 1 launch A",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": { "type": "start", "token": 2, "origin": "restore", "board": "B" },
+          "state": "resolving 1 launch A",
+          "effects": ["reject 2 CONNECT_NOT_ALLOWED"]
+        }
+      ]
+    },
+    {
+      "name": "restore is ignored while autoStart loads",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "autoStart", "board": "A" },
+          "state": "resolving 1 autoStart A",
+          "effects": ["load 1 autoStart"]
+        },
+        {
+          "event": { "type": "start", "token": 2, "origin": "restore", "board": "B" },
+          "state": "resolving 1 autoStart A",
+          "effects": ["reject 2 CONNECT_NOT_ALLOWED"]
+        }
+      ]
+    },
+    {
+      "name": "restore is ignored while rider loads",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "rider", "board": "A" },
+          "state": "resolving 1 rider A",
+          "effects": ["load 1 rider"]
+        },
+        {
+          "event": { "type": "start", "token": 2, "origin": "restore", "board": "B" },
+          "state": "resolving 1 rider A",
+          "effects": ["reject 2 CONNECT_NOT_ALLOWED"]
+        }
+      ]
+    },
+    {
+      "name": "restore is ignored while restore loads",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "restore", "board": "A" },
+          "state": "resolving 1 restore A",
+          "effects": ["load 1 restore"]
+        },
+        {
+          "event": { "type": "start", "token": 2, "origin": "restore", "board": "B" },
+          "state": "resolving 1 restore A",
+          "effects": ["reject 2 CONNECT_NOT_ALLOWED"]
+        }
+      ]
+    },
+    {
+      "name": "restore is ignored during a session",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "rider", "board": "A" },
+          "state": "resolving 1 rider A",
+          "effects": ["load 1 rider"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A" },
+          "state": "session 1 rider A",
+          "effects": ["clear", "begin 1 rider A"]
+        },
+        {
+          "event": { "type": "start", "token": 2, "origin": "restore", "board": "B" },
+          "state": "session 1 rider A",
+          "effects": ["reject 2 CONNECT_NOT_ALLOWED"]
+        }
+      ]
+    },
+    {
+      "name": "restore is ignored while linking",
+      "steps": [
+        { "event": { "type": "linking", "active": true }, "state": "linking", "effects": [] },
+        {
+          "event": { "type": "start", "token": 1, "origin": "restore", "board": "A" },
+          "state": "linking",
+          "effects": ["reject 1 CONNECT_NOT_ALLOWED"]
+        }
+      ]
+    },
+    {
+      "name": "replay starts from idle",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "replay", "board": "A" },
+          "state": "resolving 1 replay A",
+          "effects": ["load 1 replay"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A" },
+          "state": "session 1 replay A",
+          "effects": ["begin 1 replay A"]
+        }
+      ]
+    },
+    {
+      "name": "replay replaces a loading launch",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "launch", "board": "A" },
+          "state": "resolving 1 launch A",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": { "type": "start", "token": 2, "origin": "replay", "board": "B" },
+          "state": "resolving 2 replay B",
+          "effects": ["reject 1 ERROR", "load 2 replay"]
+        }
+      ]
+    },
+    {
+      "name": "replay replaces a loading autoStart",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "autoStart", "board": "A" },
+          "state": "resolving 1 autoStart A",
+          "effects": ["load 1 autoStart"]
+        },
+        {
+          "event": { "type": "start", "token": 2, "origin": "replay", "board": "B" },
+          "state": "resolving 2 replay B",
+          "effects": ["reject 1 ERROR", "load 2 replay"]
+        }
+      ]
+    },
+    {
+      "name": "replay replaces a loading rider",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "rider", "board": "A" },
+          "state": "resolving 1 rider A",
+          "effects": ["load 1 rider"]
+        },
+        {
+          "event": { "type": "start", "token": 2, "origin": "replay", "board": "B" },
+          "state": "resolving 2 replay B",
+          "effects": ["reject 1 ERROR", "load 2 replay"]
+        }
+      ]
+    },
+    {
+      "name": "replay replaces a loading restore",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "restore", "board": "A" },
+          "state": "resolving 1 restore A",
+          "effects": ["load 1 restore"]
+        },
+        {
+          "event": { "type": "start", "token": 2, "origin": "replay", "board": "B" },
+          "state": "resolving 2 replay B",
+          "effects": ["reject 1 ERROR", "load 2 replay"]
+        }
+      ]
+    },
+    {
+      "name": "replay replaces a session once loaded",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "rider", "board": "A" },
+          "state": "resolving 1 rider A",
+          "effects": ["load 1 rider"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A" },
+          "state": "session 1 rider A",
+          "effects": ["clear", "begin 1 rider A"]
+        },
+        {
+          "event": { "type": "start", "token": 2, "origin": "replay", "board": "B" },
+          "state": "resolving 2 replay B over 1",
+          "effects": ["load 2 replay"]
+        },
+        {
+          "event": { "type": "loaded", "token": 2, "board": "B" },
+          "state": "session 2 replay B",
+          "effects": ["begin 2 replay B over 1"]
+        }
+      ]
+    },
+    {
+      "name": "replay is refused while linking",
+      "steps": [
+        { "event": { "type": "linking", "active": true }, "state": "linking", "effects": [] },
+        {
+          "event": { "type": "start", "token": 1, "origin": "replay", "board": "A" },
+          "state": "linking",
+          "effects": ["reject 1 PROBE_ACTIVE"]
+        }
+      ]
+    },
+    {
+      "name": "launch is refused at once when enabled forbids it",
+      "steps": [
+        {
+          "event": {
+            "type": "start",
+            "token": 1,
+            "origin": "launch",
+            "facts": { "enabled": false }
+          },
+          "state": "idle",
+          "effects": ["reject 1 CONNECT_NOT_ALLOWED", "nothingToDo"]
+        }
+      ]
+    },
+    {
+      "name": "launch is refused after loading when enabled forbids it",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "launch" },
+          "state": "resolving 1 launch ?",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A", "facts": { "enabled": false } },
+          "state": "idle",
+          "effects": ["reject 1 CONNECT_NOT_ALLOWED", "nothingToDo"]
+        }
+      ]
+    },
+    {
+      "name": "launch is refused at once when manualDisconnect forbids it",
+      "steps": [
+        {
+          "event": {
+            "type": "start",
+            "token": 1,
+            "origin": "launch",
+            "facts": { "manualDisconnect": true }
+          },
+          "state": "idle",
+          "effects": ["reject 1 CONNECT_NOT_ALLOWED", "nothingToDo"]
+        }
+      ]
+    },
+    {
+      "name": "launch is refused after loading when manualDisconnect forbids it",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "launch" },
+          "state": "resolving 1 launch ?",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": {
+            "type": "loaded",
+            "token": 1,
+            "board": "A",
+            "facts": { "manualDisconnect": true }
+          },
+          "state": "idle",
+          "effects": ["reject 1 CONNECT_NOT_ALLOWED", "nothingToDo"]
+        }
+      ]
+    },
+    {
+      "name": "launch is refused at once when restartWindow forbids it",
+      "steps": [
+        {
+          "event": {
+            "type": "start",
+            "token": 1,
+            "origin": "launch",
+            "facts": { "restartWindow": true }
+          },
+          "state": "idle",
+          "effects": ["reject 1 CONNECT_NOT_ALLOWED", "nothingToDo"]
+        }
+      ]
+    },
+    {
+      "name": "launch is refused after loading when restartWindow forbids it",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "launch" },
+          "state": "resolving 1 launch ?",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": {
+            "type": "loaded",
+            "token": 1,
+            "board": "A",
+            "facts": { "restartWindow": true }
+          },
+          "state": "idle",
+          "effects": ["reject 1 CONNECT_NOT_ALLOWED", "nothingToDo"]
+        }
+      ]
+    },
+    {
+      "name": "autoStart is refused at once when enabled forbids it",
+      "steps": [
+        {
+          "event": {
+            "type": "start",
+            "token": 1,
+            "origin": "autoStart",
+            "facts": { "enabled": false }
+          },
+          "state": "idle",
+          "effects": ["reject 1 CONNECT_NOT_ALLOWED", "nothingToDo"]
+        }
+      ]
+    },
+    {
+      "name": "autoStart is refused after loading when enabled forbids it",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "autoStart" },
+          "state": "resolving 1 autoStart ?",
+          "effects": ["load 1 autoStart"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A", "facts": { "enabled": false } },
+          "state": "idle",
+          "effects": ["reject 1 CONNECT_NOT_ALLOWED", "tryLaunch"]
+        }
+      ]
+    },
+    {
+      "name": "autoStart is refused at once when manualDisconnect forbids it",
+      "steps": [
+        {
+          "event": {
+            "type": "start",
+            "token": 1,
+            "origin": "autoStart",
+            "facts": { "manualDisconnect": true }
+          },
+          "state": "idle",
+          "effects": ["reject 1 CONNECT_NOT_ALLOWED", "nothingToDo"]
+        }
+      ]
+    },
+    {
+      "name": "autoStart is refused after loading when manualDisconnect forbids it",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "autoStart" },
+          "state": "resolving 1 autoStart ?",
+          "effects": ["load 1 autoStart"]
+        },
+        {
+          "event": {
+            "type": "loaded",
+            "token": 1,
+            "board": "A",
+            "facts": { "manualDisconnect": true }
+          },
+          "state": "idle",
+          "effects": ["reject 1 CONNECT_NOT_ALLOWED", "tryLaunch"]
+        }
+      ]
+    },
+    {
+      "name": "autoStart is refused at once when restartWindow forbids it",
+      "steps": [
+        {
+          "event": {
+            "type": "start",
+            "token": 1,
+            "origin": "autoStart",
+            "facts": { "restartWindow": true }
+          },
+          "state": "idle",
+          "effects": ["reject 1 CONNECT_NOT_ALLOWED", "nothingToDo"]
+        }
+      ]
+    },
+    {
+      "name": "autoStart is refused after loading when restartWindow forbids it",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "autoStart" },
+          "state": "resolving 1 autoStart ?",
+          "effects": ["load 1 autoStart"]
+        },
+        {
+          "event": {
+            "type": "loaded",
+            "token": 1,
+            "board": "A",
+            "facts": { "restartWindow": true }
+          },
+          "state": "idle",
+          "effects": ["reject 1 CONNECT_NOT_ALLOWED", "tryLaunch"]
+        }
+      ]
+    },
+    {
+      "name": "rider origins ignore the automatic rules",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "rider", "board": "A" },
+          "state": "resolving 1 rider A",
+          "effects": ["load 1 rider"]
+        },
+        {
+          "event": {
+            "type": "loaded",
+            "token": 1,
+            "board": "A",
+            "facts": { "enabled": false, "manualDisconnect": true, "restartWindow": true }
+          },
+          "state": "session 1 rider A",
+          "effects": ["clear", "begin 1 rider A"]
+        }
+      ]
+    },
+    {
+      "name": "late results after a stop are dropped",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "rider", "board": "A" },
+          "state": "resolving 1 rider A",
+          "effects": ["load 1 rider"]
+        },
+        {
+          "event": { "type": "stop", "byRider": true },
+          "state": "idle",
+          "effects": ["reject 1 ERROR", "nothingToDo", "store A"]
+        },
+        {
+          "event": { "type": "boardKnown", "token": 1, "board": "A" },
+          "state": "idle",
+          "effects": []
+        },
+        { "event": { "type": "loaded", "token": 1, "board": "A" }, "state": "idle", "effects": [] },
+        {
+          "event": { "type": "loadFailed", "token": 1, "code": "LOAD" },
+          "state": "idle",
+          "effects": []
+        }
+      ]
+    },
+    {
+      "name": "late results after a probe are dropped",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "launch" },
+          "state": "resolving 1 launch ?",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": { "type": "linking", "active": true },
+          "state": "linking",
+          "effects": ["reject 1 ERROR", "nothingToDo"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A" },
+          "state": "linking",
+          "effects": []
+        },
+        {
+          "event": { "type": "linking", "active": false },
+          "state": "idle",
+          "effects": ["tryLaunch"]
+        },
+        { "event": { "type": "loaded", "token": 1, "board": "A" }, "state": "idle", "effects": [] }
+      ]
+    },
+    {
+      "name": "late results after a Board change are dropped",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "launch" },
+          "state": "resolving 1 launch ?",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": { "type": "boardKnown", "token": 1, "board": "A" },
+          "state": "resolving 1 launch A",
+          "effects": []
+        },
+        {
+          "event": { "type": "selected", "board": "B" },
+          "state": "idle",
+          "effects": ["clear", "reject 1 ERROR", "tryLaunch"]
+        },
+        { "event": { "type": "loaded", "token": 1, "board": "A" }, "state": "idle", "effects": [] }
+      ]
+    },
+    {
+      "name": "late results after a second connect are dropped",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "rider", "board": "A" },
+          "state": "resolving 1 rider A",
+          "effects": ["load 1 rider"]
+        },
+        {
+          "event": { "type": "start", "token": 2, "origin": "rider", "board": "B" },
+          "state": "resolving 2 rider B",
+          "effects": ["reject 1 ERROR", "load 2 rider"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A" },
+          "state": "resolving 2 rider B",
+          "effects": []
+        },
+        {
+          "event": { "type": "loadFailed", "token": 1, "code": "LOAD" },
+          "state": "resolving 2 rider B",
+          "effects": []
+        },
+        {
+          "event": { "type": "loaded", "token": 2, "board": "B" },
+          "state": "session 2 rider B",
+          "effects": ["clear", "begin 2 rider B"]
+        }
+      ]
+    },
+    {
+      "name": "a late end of an old session is dropped",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "rider", "board": "A" },
+          "state": "resolving 1 rider A",
+          "effects": ["load 1 rider"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A" },
+          "state": "session 1 rider A",
+          "effects": ["clear", "begin 1 rider A"]
+        },
+        {
+          "event": { "type": "start", "token": 2, "origin": "rider", "board": "B" },
+          "state": "resolving 2 rider B over 1",
+          "effects": ["load 2 rider"]
+        },
+        {
+          "event": { "type": "loaded", "token": 2, "board": "B" },
+          "state": "session 2 rider B",
+          "effects": ["clear", "begin 2 rider B over 1"]
+        },
+        {
+          "event": { "type": "sessionEnded", "token": 1 },
+          "state": "session 2 rider B",
+          "effects": []
+        }
+      ]
+    },
+    {
+      "name": "a failed replacement keeps the old session",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "rider", "board": "A" },
+          "state": "resolving 1 rider A",
+          "effects": ["load 1 rider"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A" },
+          "state": "session 1 rider A",
+          "effects": ["clear", "begin 1 rider A"]
+        },
+        {
+          "event": { "type": "start", "token": 2, "origin": "rider", "board": "B" },
+          "state": "resolving 2 rider B over 1",
+          "effects": ["load 2 rider"]
+        },
+        {
+          "event": { "type": "loadFailed", "token": 2, "code": "LOAD" },
+          "state": "session 1 rider A",
+          "effects": ["reject 2 LOAD"]
+        }
+      ]
+    },
+    {
+      "name": "an old session that ends during loading leaves loading alone",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "rider", "board": "A" },
+          "state": "resolving 1 rider A",
+          "effects": ["load 1 rider"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A" },
+          "state": "session 1 rider A",
+          "effects": ["clear", "begin 1 rider A"]
+        },
+        {
+          "event": { "type": "start", "token": 2, "origin": "rider", "board": "B" },
+          "state": "resolving 2 rider B over 1",
+          "effects": ["load 2 rider"]
+        },
+        {
+          "event": { "type": "sessionEnded", "token": 1 },
+          "state": "resolving 2 rider B",
+          "effects": []
+        },
+        {
+          "event": { "type": "loaded", "token": 2, "board": "B" },
+          "state": "session 2 rider B",
+          "effects": ["clear", "begin 2 rider B"]
+        }
+      ]
+    },
+    {
+      "name": "a further replacement keeps the running session",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "rider", "board": "A" },
+          "state": "resolving 1 rider A",
+          "effects": ["load 1 rider"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A" },
+          "state": "session 1 rider A",
+          "effects": ["clear", "begin 1 rider A"]
+        },
+        {
+          "event": { "type": "start", "token": 2, "origin": "rider", "board": "B" },
+          "state": "resolving 2 rider B over 1",
+          "effects": ["load 2 rider"]
+        },
+        {
+          "event": { "type": "start", "token": 3, "origin": "rider", "board": "C" },
+          "state": "resolving 3 rider C over 1",
+          "effects": ["reject 2 ERROR", "load 3 rider"]
+        },
+        {
+          "event": { "type": "loadFailed", "token": 3, "code": "LOAD" },
+          "state": "session 1 rider A",
+          "effects": ["reject 3 LOAD"]
+        }
+      ]
+    },
+    {
+      "name": "a failed load returns to idle and the next connect works",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "rider", "board": "A" },
+          "state": "resolving 1 rider A",
+          "effects": ["load 1 rider"]
+        },
+        {
+          "event": { "type": "loadFailed", "token": 1, "code": "LOAD" },
+          "state": "idle",
+          "effects": ["reject 1 LOAD", "tryLaunch"]
+        },
+        {
+          "event": { "type": "start", "token": 2, "origin": "rider", "board": "A" },
+          "state": "resolving 2 rider A",
+          "effects": ["load 2 rider"]
+        }
+      ]
+    },
+    {
+      "name": "an ended session returns to idle and the next connect works",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "rider", "board": "A" },
+          "state": "resolving 1 rider A",
+          "effects": ["load 1 rider"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A" },
+          "state": "session 1 rider A",
+          "effects": ["clear", "begin 1 rider A"]
+        },
+        { "event": { "type": "sessionEnded", "token": 1 }, "state": "idle", "effects": [] },
+        {
+          "event": { "type": "start", "token": 2, "origin": "notification" },
+          "state": "resolving 2 notification ?",
+          "effects": ["load 2 notification"]
+        }
+      ]
+    },
+    {
+      "name": "a rider stop ends a session and stores its Board",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "rider", "board": "A" },
+          "state": "resolving 1 rider A",
+          "effects": ["load 1 rider"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A" },
+          "state": "session 1 rider A",
+          "effects": ["clear", "begin 1 rider A"]
+        },
+        {
+          "event": { "type": "stop", "byRider": true },
+          "state": "idle",
+          "effects": ["end 1", "store A"]
+        }
+      ]
+    },
+    {
+      "name": "an app stop stores nothing",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "rider", "board": "A" },
+          "state": "resolving 1 rider A",
+          "effects": ["load 1 rider"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A" },
+          "state": "session 1 rider A",
+          "effects": ["clear", "begin 1 rider A"]
+        },
+        { "event": { "type": "stop", "byRider": false }, "state": "idle", "effects": ["end 1"] }
+      ]
+    },
+    {
+      "name": "an app stop while loading stores nothing",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "rider", "board": "A" },
+          "state": "resolving 1 rider A",
+          "effects": ["load 1 rider"]
+        },
+        {
+          "event": { "type": "stop", "byRider": false },
+          "state": "idle",
+          "effects": ["reject 1 ERROR", "nothingToDo"]
+        }
+      ]
+    },
+    {
+      "name": "a stop with nothing running stores nothing",
+      "steps": [
+        {
+          "event": { "type": "stop", "byRider": true },
+          "state": "idle",
+          "effects": ["nothingToDo"]
+        }
+      ]
+    },
+    {
+      "name": "a rider stop before the Board is known stores nothing",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "launch" },
+          "state": "resolving 1 launch ?",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": { "type": "stop", "byRider": true },
+          "state": "idle",
+          "effects": ["reject 1 ERROR", "nothingToDo"]
+        }
+      ]
+    },
+    {
+      "name": "a rider stop once the Board is known stores it",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "launch" },
+          "state": "resolving 1 launch ?",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": { "type": "boardKnown", "token": 1, "board": "A" },
+          "state": "resolving 1 launch A",
+          "effects": []
+        },
+        {
+          "event": { "type": "stop", "byRider": true },
+          "state": "idle",
+          "effects": ["reject 1 ERROR", "nothingToDo", "store A"]
+        }
+      ]
+    },
+    {
+      "name": "a rider stop while replacing stores the Board being loaded",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "rider", "board": "A" },
+          "state": "resolving 1 rider A",
+          "effects": ["load 1 rider"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A" },
+          "state": "session 1 rider A",
+          "effects": ["clear", "begin 1 rider A"]
+        },
+        {
+          "event": { "type": "start", "token": 2, "origin": "rider", "board": "B" },
+          "state": "resolving 2 rider B over 1",
+          "effects": ["load 2 rider"]
+        },
+        {
+          "event": { "type": "stop", "byRider": true },
+          "state": "idle",
+          "effects": ["reject 2 ERROR", "end 1", "store B"]
+        }
+      ]
+    },
+    {
+      "name": "a rider stop while replacing with an unknown Board stores the running one",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "rider", "board": "A" },
+          "state": "resolving 1 rider A",
+          "effects": ["load 1 rider"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A" },
+          "state": "session 1 rider A",
+          "effects": ["clear", "begin 1 rider A"]
+        },
+        {
+          "event": { "type": "start", "token": 2, "origin": "rider" },
+          "state": "resolving 2 rider ? over 1",
+          "effects": ["load 2 rider"]
+        },
+        {
+          "event": { "type": "stop", "byRider": true },
+          "state": "idle",
+          "effects": ["reject 2 ERROR", "end 1", "store A"]
+        }
+      ]
+    },
+    {
+      "name": "a loading replay counts as the session it replaces",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "rider", "board": "A" },
+          "state": "resolving 1 rider A",
+          "effects": ["load 1 rider"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A" },
+          "state": "session 1 rider A",
+          "effects": ["clear", "begin 1 rider A"]
+        },
+        {
+          "event": { "type": "start", "token": 2, "origin": "replay", "board": "A" },
+          "state": "resolving 2 replay A over 1",
+          "effects": ["load 2 replay"]
+        },
+        {
+          "event": { "type": "stop", "byRider": true },
+          "state": "idle",
+          "effects": ["reject 2 ERROR", "end 1", "store A"]
+        }
+      ]
+    },
+    {
+      "name": "a rider stop of a replay stores nothing",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "replay", "board": "A" },
+          "state": "resolving 1 replay A",
+          "effects": ["load 1 replay"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A" },
+          "state": "session 1 replay A",
+          "effects": ["begin 1 replay A"]
+        },
+        { "event": { "type": "stop", "byRider": true }, "state": "idle", "effects": ["end 1"] }
+      ]
+    },
+    {
+      "name": "a replaced replay stores nothing either",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "replay", "board": "A" },
+          "state": "resolving 1 replay A",
+          "effects": ["load 1 replay"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A" },
+          "state": "session 1 replay A",
+          "effects": ["begin 1 replay A"]
+        },
+        {
+          "event": { "type": "start", "token": 2, "origin": "rider" },
+          "state": "resolving 2 rider ? over 1",
+          "effects": ["load 2 rider"]
+        },
+        {
+          "event": { "type": "stop", "byRider": true },
+          "state": "idle",
+          "effects": ["reject 2 ERROR", "end 1"]
+        }
+      ]
+    },
+    {
+      "name": "linking ends a running session",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "rider", "board": "A" },
+          "state": "resolving 1 rider A",
+          "effects": ["load 1 rider"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A" },
+          "state": "session 1 rider A",
+          "effects": ["clear", "begin 1 rider A"]
+        },
+        {
+          "event": { "type": "linking", "active": true },
+          "state": "linking",
+          "effects": ["end 1"]
+        },
+        { "event": { "type": "sessionEnded", "token": 1 }, "state": "linking", "effects": [] }
+      ]
+    },
+    {
+      "name": "linking ends a session that was about to be replaced",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "rider", "board": "A" },
+          "state": "resolving 1 rider A",
+          "effects": ["load 1 rider"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A" },
+          "state": "session 1 rider A",
+          "effects": ["clear", "begin 1 rider A"]
+        },
+        {
+          "event": { "type": "start", "token": 2, "origin": "rider", "board": "B" },
+          "state": "resolving 2 rider B over 1",
+          "effects": ["load 2 rider"]
+        },
+        {
+          "event": { "type": "linking", "active": true },
+          "state": "linking",
+          "effects": ["reject 2 ERROR", "end 1"]
+        }
+      ]
+    },
+    {
+      "name": "a link runs its own sessions without leaving linking",
+      "steps": [
+        { "event": { "type": "linking", "active": true }, "state": "linking", "effects": [] },
+        {
+          "event": { "type": "stop", "byRider": false },
+          "state": "linking",
+          "effects": ["endLink"]
+        },
+        {
+          "event": { "type": "linkSession", "token": 1 },
+          "state": "linking",
+          "effects": ["beginLink 1"]
+        },
+        { "event": { "type": "sessionEnded", "token": 1 }, "state": "linking", "effects": [] },
+        {
+          "event": { "type": "linkSession", "token": 2 },
+          "state": "linking",
+          "effects": ["beginLink 2"]
+        },
+        {
+          "event": { "type": "stop", "byRider": false },
+          "state": "linking",
+          "effects": ["endLink"]
+        },
+        {
+          "event": { "type": "linking", "active": false },
+          "state": "idle",
+          "effects": ["tryLaunch"]
+        },
+        {
+          "event": { "type": "start", "token": 3, "origin": "linkFinished", "board": "A" },
+          "state": "resolving 3 linkFinished A",
+          "effects": ["load 3 linkFinished"]
+        }
+      ]
+    },
+    {
+      "name": "a rider stop while linking stores nothing",
+      "steps": [
+        { "event": { "type": "linking", "active": true }, "state": "linking", "effects": [] },
+        {
+          "event": { "type": "linkSession", "token": 1 },
+          "state": "linking",
+          "effects": ["beginLink 1"]
+        },
+        {
+          "event": { "type": "stop", "byRider": true },
+          "state": "linking",
+          "effects": ["endLink"]
+        }
+      ]
+    },
+    {
+      "name": "a link session outside linking is rejected",
+      "steps": [
+        {
+          "event": { "type": "linkSession", "token": 1 },
+          "state": "idle",
+          "effects": ["reject 1 ERROR"]
+        }
+      ]
+    },
+    {
+      "name": "the end of linking leaves other states alone",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "rider", "board": "A" },
+          "state": "resolving 1 rider A",
+          "effects": ["load 1 rider"]
+        },
+        {
+          "event": { "type": "linking", "active": false },
+          "state": "resolving 1 rider A",
+          "effects": []
+        }
+      ]
+    },
+    {
+      "name": "selecting another Board cancels an automatic start with no Board yet",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "launch" },
+          "state": "resolving 1 launch ?",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": { "type": "selected", "board": "B" },
+          "state": "idle",
+          "effects": ["clear", "reject 1 ERROR", "tryLaunch"]
+        }
+      ]
+    },
+    {
+      "name": "selecting no Board cancels an automatic start",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "launch" },
+          "state": "resolving 1 launch ?",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": { "type": "selected", "board": null },
+          "state": "idle",
+          "effects": ["clear", "reject 1 ERROR", "tryLaunch"]
+        }
+      ]
+    },
+    {
+      "name": "selecting the Board that is loading keeps the start",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "launch" },
+          "state": "resolving 1 launch ?",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": { "type": "boardKnown", "token": 1, "board": "A" },
+          "state": "resolving 1 launch A",
+          "effects": []
+        },
+        {
+          "event": { "type": "selected", "board": "A" },
+          "state": "resolving 1 launch A",
+          "effects": ["clear"]
+        }
+      ]
+    },
+    {
+      "name": "selecting a Board leaves a rider start and a session alone",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "rider", "board": "A" },
+          "state": "resolving 1 rider A",
+          "effects": ["load 1 rider"]
+        },
+        {
+          "event": { "type": "selected", "board": "B" },
+          "state": "resolving 1 rider A",
+          "effects": ["clear"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A" },
+          "state": "session 1 rider A",
+          "effects": ["clear", "begin 1 rider A"]
+        },
+        {
+          "event": { "type": "selected", "board": "B" },
+          "state": "session 1 rider A",
+          "effects": ["clear"]
+        }
+      ]
+    },
+    {
+      "name": "a start that is no longer allowed is cancelled, others are not",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "launch" },
+          "state": "resolving 1 launch ?",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": { "type": "disallowed", "origin": "autoStart" },
+          "state": "resolving 1 launch ?",
+          "effects": []
+        },
+        {
+          "event": { "type": "disallowed", "origin": "launch" },
+          "state": "idle",
+          "effects": ["reject 1 CONNECT_NOT_ALLOWED", "nothingToDo"]
+        }
+      ]
+    },
+    {
+      "name": "disallowing launch leaves its session alone",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "launch" },
+          "state": "resolving 1 launch ?",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A", "facts": { "canScan": false } },
+          "state": "session 1 launch A",
+          "effects": ["begin 1 launch A"]
+        },
+        {
+          "event": { "type": "disallowed", "origin": "launch" },
+          "state": "session 1 launch A",
+          "effects": []
+        }
+      ]
+    },
+    {
+      "name": "Auto start takes over from launch and connects its own Board",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "launch" },
+          "state": "resolving 1 launch ?",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": { "type": "boardKnown", "token": 1, "board": "A" },
+          "state": "resolving 1 launch A",
+          "effects": []
+        },
+        {
+          "event": { "type": "start", "token": 2, "origin": "autoStart" },
+          "state": "resolving 2 autoStart ?",
+          "effects": ["reject 1 ERROR", "load 2 autoStart"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A" },
+          "state": "resolving 2 autoStart ?",
+          "effects": []
+        },
+        {
+          "event": { "type": "boardKnown", "token": 2, "board": "B" },
+          "state": "resolving 2 autoStart B",
+          "effects": []
+        },
+        {
+          "event": { "type": "loaded", "token": 2, "board": "B" },
+          "state": "session 2 autoStart B",
+          "effects": ["begin 2 autoStart B"]
+        }
+      ]
+    },
+    {
+      "name": "launch is tried again once when Auto start is refused",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "launch" },
+          "state": "resolving 1 launch ?",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": { "type": "start", "token": 2, "origin": "autoStart" },
+          "state": "resolving 2 autoStart ?",
+          "effects": ["reject 1 ERROR", "load 2 autoStart"]
+        },
+        {
+          "event": {
+            "type": "loaded",
+            "token": 2,
+            "board": "B",
+            "facts": { "manualDisconnect": true }
+          },
+          "state": "idle",
+          "effects": ["reject 2 CONNECT_NOT_ALLOWED", "tryLaunch"]
+        },
+        {
+          "event": { "type": "start", "token": 3, "origin": "launch" },
+          "state": "resolving 3 launch ?",
+          "effects": ["load 3 launch"]
+        },
+        {
+          "event": { "type": "loadFailed", "token": 3, "code": "LOAD" },
+          "state": "idle",
+          "effects": ["reject 3 LOAD", "nothingToDo"]
+        }
+      ]
+    },
+    {
+      "name": "launch is tried again when Auto start fails to load",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "launch" },
+          "state": "resolving 1 launch ?",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": { "type": "start", "token": 2, "origin": "autoStart" },
+          "state": "resolving 2 autoStart ?",
+          "effects": ["reject 1 ERROR", "load 2 autoStart"]
+        },
+        {
+          "event": { "type": "loadFailed", "token": 2, "code": "LOAD" },
+          "state": "idle",
+          "effects": ["reject 2 LOAD", "tryLaunch"]
+        }
+      ]
+    },
+    {
+      "name": "launch is tried again when Auto start is turned off",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "launch" },
+          "state": "resolving 1 launch ?",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": { "type": "start", "token": 2, "origin": "autoStart" },
+          "state": "resolving 2 autoStart ?",
+          "effects": ["reject 1 ERROR", "load 2 autoStart"]
+        },
+        {
+          "event": { "type": "disallowed", "origin": "autoStart" },
+          "state": "idle",
+          "effects": ["reject 2 CONNECT_NOT_ALLOWED", "tryLaunch"]
+        }
+      ]
+    },
+    {
+      "name": "a stop does not bring launch back",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "launch" },
+          "state": "resolving 1 launch ?",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": { "type": "start", "token": 2, "origin": "autoStart" },
+          "state": "resolving 2 autoStart ?",
+          "effects": ["reject 1 ERROR", "load 2 autoStart"]
+        },
+        {
+          "event": { "type": "stop", "byRider": false },
+          "state": "idle",
+          "effects": ["reject 2 ERROR", "nothingToDo"]
+        }
+      ]
+    },
+    {
+      "name": "an Auto start refused at once leaves launch loading",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "launch" },
+          "state": "resolving 1 launch ?",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": {
+            "type": "start",
+            "token": 2,
+            "origin": "autoStart",
+            "facts": { "restartWindow": true }
+          },
+          "state": "resolving 1 launch ?",
+          "effects": ["reject 2 CONNECT_NOT_ALLOWED"]
+        }
+      ]
+    },
+    {
+      "name": "a failed notification start brings launch back",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "launch" },
+          "state": "resolving 1 launch ?",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": { "type": "start", "token": 2, "origin": "autoStart" },
+          "state": "resolving 2 autoStart ?",
+          "effects": ["reject 1 ERROR", "load 2 autoStart"]
+        },
+        {
+          "event": { "type": "start", "token": 3, "origin": "notification" },
+          "state": "resolving 3 notification ?",
+          "effects": ["reject 2 ERROR", "load 3 notification"]
+        },
+        {
+          "event": { "type": "loadFailed", "token": 3, "code": "LOAD" },
+          "state": "idle",
+          "effects": ["reject 3 LOAD", "tryLaunch"]
+        }
+      ]
+    },
+    {
+      "name": "a rider stop during restoration stores its Board",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "restore", "board": "A" },
+          "state": "resolving 1 restore A",
+          "effects": ["load 1 restore"]
+        },
+        {
+          "event": { "type": "stop", "byRider": true },
+          "state": "idle",
+          "effects": ["reject 1 ERROR", "nothingToDo", "store A"]
+        }
+      ]
+    },
+    {
+      "name": "an expired restoration does not block later connects",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "restore", "board": "A" },
+          "state": "resolving 1 restore A",
+          "effects": ["load 1 restore"]
+        },
+        {
+          "event": { "type": "start", "token": 2, "origin": "launch" },
+          "state": "resolving 1 restore A",
+          "effects": ["reject 2 CONNECT_NOT_ALLOWED"]
+        },
+        {
+          "event": { "type": "loadFailed", "token": 1, "code": "LOAD" },
+          "state": "idle",
+          "effects": ["reject 1 LOAD", "tryLaunch"]
+        },
+        {
+          "event": { "type": "start", "token": 3, "origin": "rider", "board": "A" },
+          "state": "resolving 3 rider A",
+          "effects": ["load 3 rider"]
+        }
+      ]
+    },
+    {
+      "name": "Auto start replaces a launch session that has not connected yet",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "launch" },
+          "state": "resolving 1 launch ?",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A", "facts": { "canScan": false } },
+          "state": "session 1 launch A",
+          "effects": ["begin 1 launch A"]
+        },
+        {
+          "event": { "type": "start", "token": 2, "origin": "autoStart" },
+          "state": "resolving 2 autoStart ? over 1",
+          "effects": ["load 2 autoStart"]
+        },
+        {
+          "event": { "type": "loaded", "token": 2, "board": "B" },
+          "state": "session 2 autoStart B",
+          "effects": ["begin 2 autoStart B over 1"]
+        }
+      ]
+    },
+    {
+      "name": "Auto start for the Board launch is connecting to keeps the session",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "launch" },
+          "state": "resolving 1 launch ?",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A", "facts": { "canScan": false } },
+          "state": "session 1 launch A",
+          "effects": ["begin 1 launch A"]
+        },
+        {
+          "event": { "type": "start", "token": 2, "origin": "autoStart" },
+          "state": "resolving 2 autoStart ? over 1",
+          "effects": ["load 2 autoStart"]
+        },
+        {
+          "event": { "type": "loaded", "token": 2, "board": "A" },
+          "state": "session 1 launch A",
+          "effects": ["reject 2 CONNECT_NOT_ALLOWED"]
+        }
+      ]
+    },
+    {
+      "name": "Auto start is ignored once a launch session has connected",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "launch" },
+          "state": "resolving 1 launch ?",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A", "facts": { "canScan": false } },
+          "state": "session 1 launch A",
+          "effects": ["begin 1 launch A"]
+        },
+        {
+          "event": { "type": "sessionConnected", "token": 1 },
+          "state": "session 1 launch A connected",
+          "effects": []
+        },
+        {
+          "event": { "type": "start", "token": 2, "origin": "autoStart" },
+          "state": "session 1 launch A connected",
+          "effects": ["reject 2 CONNECT_NOT_ALLOWED"]
+        }
+      ]
+    },
+    {
+      "name": "a launch session that connects while Auto start loads stays",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "launch" },
+          "state": "resolving 1 launch ?",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A", "facts": { "canScan": false } },
+          "state": "session 1 launch A",
+          "effects": ["begin 1 launch A"]
+        },
+        {
+          "event": { "type": "start", "token": 2, "origin": "autoStart" },
+          "state": "resolving 2 autoStart ? over 1",
+          "effects": ["load 2 autoStart"]
+        },
+        {
+          "event": { "type": "sessionConnected", "token": 1 },
+          "state": "resolving 2 autoStart ? over 1",
+          "effects": []
+        },
+        {
+          "event": { "type": "loaded", "token": 2, "board": "B" },
+          "state": "session 1 launch A connected",
+          "effects": ["reject 2 CONNECT_NOT_ALLOWED"]
+        }
+      ]
+    },
+    {
+      "name": "a refused Auto start keeps the launch session",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "launch" },
+          "state": "resolving 1 launch ?",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A", "facts": { "canScan": false } },
+          "state": "session 1 launch A",
+          "effects": ["begin 1 launch A"]
+        },
+        {
+          "event": { "type": "start", "token": 2, "origin": "autoStart" },
+          "state": "resolving 2 autoStart ? over 1",
+          "effects": ["load 2 autoStart"]
+        },
+        {
+          "event": {
+            "type": "loaded",
+            "token": 2,
+            "board": "B",
+            "facts": { "manualDisconnect": true }
+          },
+          "state": "session 1 launch A",
+          "effects": ["reject 2 CONNECT_NOT_ALLOWED"]
+        }
+      ]
+    },
+    {
+      "name": "an Auto start refused at once keeps the launch session",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "launch" },
+          "state": "resolving 1 launch ?",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A", "facts": { "canScan": false } },
+          "state": "session 1 launch A",
+          "effects": ["begin 1 launch A"]
+        },
+        {
+          "event": {
+            "type": "start",
+            "token": 2,
+            "origin": "autoStart",
+            "facts": { "restartWindow": true }
+          },
+          "state": "session 1 launch A",
+          "effects": ["reject 2 CONNECT_NOT_ALLOWED"]
+        }
+      ]
+    },
+    {
+      "name": "selecting another Board cancels Auto start but not the session under it",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "launch" },
+          "state": "resolving 1 launch ?",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A", "facts": { "canScan": false } },
+          "state": "session 1 launch A",
+          "effects": ["begin 1 launch A"]
+        },
+        {
+          "event": { "type": "start", "token": 2, "origin": "autoStart" },
+          "state": "resolving 2 autoStart ? over 1",
+          "effects": ["load 2 autoStart"]
+        },
+        {
+          "event": { "type": "selected", "board": "C" },
+          "state": "session 1 launch A",
+          "effects": ["clear", "reject 2 ERROR"]
+        }
+      ]
+    },
+    {
+      "name": "a late connect report of an old session is dropped",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "rider", "board": "A" },
+          "state": "resolving 1 rider A",
+          "effects": ["load 1 rider"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A" },
+          "state": "session 1 rider A",
+          "effects": ["clear", "begin 1 rider A"]
+        },
+        { "event": { "type": "sessionEnded", "token": 1 }, "state": "idle", "effects": [] },
+        { "event": { "type": "sessionConnected", "token": 1 }, "state": "idle", "effects": [] }
+      ]
+    },
+    {
+      "name": "launch waits for its Board and starts one session when it is seen",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "launch" },
+          "state": "resolving 1 launch ?",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A" },
+          "state": "waiting 1 A",
+          "effects": ["nothingToDo"]
+        },
+        {
+          "event": { "type": "boardNearby", "token": 1 },
+          "state": "resolving 1 launch A nearby A",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": { "type": "boardNearby", "token": 1 },
+          "state": "resolving 1 launch A nearby A",
+          "effects": []
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A" },
+          "state": "session 1 launch A",
+          "effects": ["begin 1 launch A"]
+        },
+        {
+          "event": { "type": "boardNearby", "token": 1 },
+          "state": "session 1 launch A",
+          "effects": []
+        }
+      ]
+    },
+    {
+      "name": "a seen Board is refused when enabled forbids it",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "launch" },
+          "state": "resolving 1 launch ?",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A" },
+          "state": "waiting 1 A",
+          "effects": ["nothingToDo"]
+        },
+        {
+          "event": { "type": "boardNearby", "token": 1 },
+          "state": "resolving 1 launch A nearby A",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A", "facts": { "enabled": false } },
+          "state": "idle",
+          "effects": ["reject 1 CONNECT_NOT_ALLOWED", "nothingToDo"]
+        },
+        { "event": { "type": "boardNearby", "token": 1 }, "state": "idle", "effects": [] }
+      ]
+    },
+    {
+      "name": "a seen Board is refused when manualDisconnect forbids it",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "launch" },
+          "state": "resolving 1 launch ?",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A" },
+          "state": "waiting 1 A",
+          "effects": ["nothingToDo"]
+        },
+        {
+          "event": { "type": "boardNearby", "token": 1 },
+          "state": "resolving 1 launch A nearby A",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": {
+            "type": "loaded",
+            "token": 1,
+            "board": "A",
+            "facts": { "manualDisconnect": true }
+          },
+          "state": "idle",
+          "effects": ["reject 1 CONNECT_NOT_ALLOWED", "nothingToDo"]
+        },
+        { "event": { "type": "boardNearby", "token": 1 }, "state": "idle", "effects": [] }
+      ]
+    },
+    {
+      "name": "a seen Board is refused when restartWindow forbids it",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "launch" },
+          "state": "resolving 1 launch ?",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A" },
+          "state": "waiting 1 A",
+          "effects": ["nothingToDo"]
+        },
+        {
+          "event": { "type": "boardNearby", "token": 1 },
+          "state": "resolving 1 launch A nearby A",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": {
+            "type": "loaded",
+            "token": 1,
+            "board": "A",
+            "facts": { "restartWindow": true }
+          },
+          "state": "idle",
+          "effects": ["reject 1 CONNECT_NOT_ALLOWED", "nothingToDo"]
+        },
+        { "event": { "type": "boardNearby", "token": 1 }, "state": "idle", "effects": [] }
+      ]
+    },
+    {
+      "name": "a seen Board that no longer loads returns to idle",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "launch" },
+          "state": "resolving 1 launch ?",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A" },
+          "state": "waiting 1 A",
+          "effects": ["nothingToDo"]
+        },
+        {
+          "event": { "type": "boardNearby", "token": 1 },
+          "state": "resolving 1 launch A nearby A",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": { "type": "loadFailed", "token": 1, "code": "LOAD" },
+          "state": "idle",
+          "effects": ["reject 1 LOAD", "nothingToDo"]
+        }
+      ]
+    },
+    {
+      "name": "seeing the old Board does not connect the one selected since",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "launch" },
+          "state": "resolving 1 launch ?",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A" },
+          "state": "waiting 1 A",
+          "effects": ["nothingToDo"]
+        },
+        {
+          "event": { "type": "boardNearby", "token": 1 },
+          "state": "resolving 1 launch A nearby A",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": { "type": "boardKnown", "token": 1, "board": "B" },
+          "state": "resolving 1 launch B nearby A",
+          "effects": []
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "B" },
+          "state": "waiting 1 B",
+          "effects": ["nothingToDo"]
+        }
+      ]
+    },
+    {
+      "name": "a sighting from an earlier wait is dropped",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "launch" },
+          "state": "resolving 1 launch ?",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A" },
+          "state": "waiting 1 A",
+          "effects": ["nothingToDo"]
+        },
+        {
+          "event": { "type": "disallowed", "origin": "launch" },
+          "state": "idle",
+          "effects": ["reject 1 CONNECT_NOT_ALLOWED", "nothingToDo"]
+        },
+        {
+          "event": { "type": "start", "token": 2, "origin": "launch" },
+          "state": "resolving 2 launch ?",
+          "effects": ["load 2 launch"]
+        },
+        {
+          "event": { "type": "boardNearby", "token": 1 },
+          "state": "resolving 2 launch ?",
+          "effects": []
+        },
+        {
+          "event": { "type": "loaded", "token": 2, "board": "A" },
+          "state": "waiting 2 A",
+          "effects": ["nothingToDo"]
+        },
+        { "event": { "type": "boardNearby", "token": 1 }, "state": "waiting 2 A", "effects": [] },
+        {
+          "event": { "type": "boardNearby", "token": 2 },
+          "state": "resolving 2 launch A nearby A",
+          "effects": ["load 2 launch"]
+        }
+      ]
+    },
+    {
+      "name": "hiding the app, turning auto-connect off or starting Add Board ends waiting",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "launch" },
+          "state": "resolving 1 launch ?",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A" },
+          "state": "waiting 1 A",
+          "effects": ["nothingToDo"]
+        },
+        {
+          "event": { "type": "disallowed", "origin": "autoStart" },
+          "state": "waiting 1 A",
+          "effects": []
+        },
+        {
+          "event": { "type": "disallowed", "origin": "launch" },
+          "state": "idle",
+          "effects": ["reject 1 CONNECT_NOT_ALLOWED", "nothingToDo"]
+        },
+        { "event": { "type": "boardNearby", "token": 1 }, "state": "idle", "effects": [] }
+      ]
+    },
+    {
+      "name": "hiding the app after the Board was seen starts no session",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "launch" },
+          "state": "resolving 1 launch ?",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A" },
+          "state": "waiting 1 A",
+          "effects": ["nothingToDo"]
+        },
+        {
+          "event": { "type": "boardNearby", "token": 1 },
+          "state": "resolving 1 launch A nearby A",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": { "type": "disallowed", "origin": "launch" },
+          "state": "idle",
+          "effects": ["reject 1 CONNECT_NOT_ALLOWED", "nothingToDo"]
+        },
+        { "event": { "type": "loaded", "token": 1, "board": "A" }, "state": "idle", "effects": [] }
+      ]
+    },
+    {
+      "name": "a rider stop ends waiting and stores its Board",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "launch" },
+          "state": "resolving 1 launch ?",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A" },
+          "state": "waiting 1 A",
+          "effects": ["nothingToDo"]
+        },
+        {
+          "event": { "type": "stop", "byRider": true },
+          "state": "idle",
+          "effects": ["reject 1 ERROR", "nothingToDo", "store A"]
+        },
+        { "event": { "type": "boardNearby", "token": 1 }, "state": "idle", "effects": [] }
+      ]
+    },
+    {
+      "name": "an app stop ends waiting and stores nothing",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "launch" },
+          "state": "resolving 1 launch ?",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A" },
+          "state": "waiting 1 A",
+          "effects": ["nothingToDo"]
+        },
+        {
+          "event": { "type": "stop", "byRider": false },
+          "state": "idle",
+          "effects": ["reject 1 ERROR", "nothingToDo"]
+        },
+        { "event": { "type": "boardNearby", "token": 1 }, "state": "idle", "effects": [] }
+      ]
+    },
+    {
+      "name": "selecting another Board ends waiting and tries launch again",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "launch" },
+          "state": "resolving 1 launch ?",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A" },
+          "state": "waiting 1 A",
+          "effects": ["nothingToDo"]
+        },
+        {
+          "event": { "type": "selected", "board": "B" },
+          "state": "idle",
+          "effects": ["clear", "reject 1 ERROR", "tryLaunch"]
+        },
+        { "event": { "type": "boardNearby", "token": 1 }, "state": "idle", "effects": [] },
+        {
+          "event": { "type": "start", "token": 2, "origin": "launch" },
+          "state": "resolving 2 launch ?",
+          "effects": ["load 2 launch"]
+        },
+        {
+          "event": { "type": "loaded", "token": 2, "board": "B" },
+          "state": "waiting 2 B",
+          "effects": ["nothingToDo"]
+        }
+      ]
+    },
+    {
+      "name": "selecting no Board ends waiting",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "launch" },
+          "state": "resolving 1 launch ?",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A" },
+          "state": "waiting 1 A",
+          "effects": ["nothingToDo"]
+        },
+        {
+          "event": { "type": "selected", "board": null },
+          "state": "idle",
+          "effects": ["clear", "reject 1 ERROR", "tryLaunch"]
+        }
+      ]
+    },
+    {
+      "name": "selecting the Board already waited for keeps waiting",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "launch" },
+          "state": "resolving 1 launch ?",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A" },
+          "state": "waiting 1 A",
+          "effects": ["nothingToDo"]
+        },
+        {
+          "event": { "type": "selected", "board": "A" },
+          "state": "waiting 1 A",
+          "effects": ["clear"]
+        }
+      ]
+    },
+    {
+      "name": "selecting a Board with nothing running tries launch",
+      "steps": [
+        {
+          "event": { "type": "selected", "board": "A" },
+          "state": "idle",
+          "effects": ["clear", "tryLaunch"]
+        }
+      ]
+    },
+    {
+      "name": "deleting or linking the Board again ends waiting and tries launch again",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "launch" },
+          "state": "resolving 1 launch ?",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A" },
+          "state": "waiting 1 A",
+          "effects": ["nothingToDo"]
+        },
+        {
+          "event": { "type": "boardChanged", "board": "B" },
+          "state": "waiting 1 A",
+          "effects": []
+        },
+        {
+          "event": { "type": "boardChanged", "board": "A" },
+          "state": "idle",
+          "effects": ["reject 1 ERROR", "tryLaunch"]
+        },
+        { "event": { "type": "boardNearby", "token": 1 }, "state": "idle", "effects": [] }
+      ]
+    },
+    {
+      "name": "deleting or linking a Board again restarts only a launch that loads it",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "launch" },
+          "state": "resolving 1 launch ?",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": { "type": "boardKnown", "token": 1, "board": "A" },
+          "state": "resolving 1 launch A",
+          "effects": []
+        },
+        {
+          "event": { "type": "boardChanged", "board": "B" },
+          "state": "resolving 1 launch A",
+          "effects": []
+        },
+        {
+          "event": { "type": "boardChanged", "board": "A" },
+          "state": "idle",
+          "effects": ["reject 1 ERROR", "tryLaunch"]
+        },
+        { "event": { "type": "loaded", "token": 1, "board": "A" }, "state": "idle", "effects": [] },
+        {
+          "event": { "type": "start", "token": 2, "origin": "rider", "board": "A" },
+          "state": "resolving 2 rider A",
+          "effects": ["load 2 rider"]
+        },
+        {
+          "event": { "type": "boardChanged", "board": "A" },
+          "state": "resolving 2 rider A",
+          "effects": []
+        }
+      ]
+    },
+    {
+      "name": "a Board Probe ends waiting and launch is tried again after it",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "launch" },
+          "state": "resolving 1 launch ?",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A" },
+          "state": "waiting 1 A",
+          "effects": ["nothingToDo"]
+        },
+        {
+          "event": { "type": "linking", "active": true },
+          "state": "linking",
+          "effects": ["reject 1 ERROR", "nothingToDo"]
+        },
+        { "event": { "type": "boardNearby", "token": 1 }, "state": "linking", "effects": [] },
+        {
+          "event": { "type": "linking", "active": false },
+          "state": "idle",
+          "effects": ["tryLaunch"]
+        }
+      ]
+    },
+    {
+      "name": "launch is ignored while waiting",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "launch" },
+          "state": "resolving 1 launch ?",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A" },
+          "state": "waiting 1 A",
+          "effects": ["nothingToDo"]
+        },
+        {
+          "event": { "type": "start", "token": 2, "origin": "launch", "board": "B" },
+          "state": "waiting 1 A",
+          "effects": ["reject 2 CONNECT_NOT_ALLOWED"]
+        }
+      ]
+    },
+    {
+      "name": "restore is ignored while waiting",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "launch" },
+          "state": "resolving 1 launch ?",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A" },
+          "state": "waiting 1 A",
+          "effects": ["nothingToDo"]
+        },
+        {
+          "event": { "type": "start", "token": 2, "origin": "restore", "board": "B" },
+          "state": "waiting 1 A",
+          "effects": ["reject 2 CONNECT_NOT_ALLOWED"]
+        }
+      ]
+    },
+    {
+      "name": "rider takes over from waiting",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "launch" },
+          "state": "resolving 1 launch ?",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A" },
+          "state": "waiting 1 A",
+          "effects": ["nothingToDo"]
+        },
+        {
+          "event": { "type": "start", "token": 2, "origin": "rider", "board": "B" },
+          "state": "resolving 2 rider B",
+          "effects": ["reject 1 ERROR", "load 2 rider"]
+        },
+        {
+          "event": { "type": "boardNearby", "token": 1 },
+          "state": "resolving 2 rider B",
+          "effects": []
+        },
+        {
+          "event": { "type": "loaded", "token": 2, "board": "B" },
+          "state": "session 2 rider B",
+          "effects": ["clear", "begin 2 rider B"]
+        }
+      ]
+    },
+    {
+      "name": "notification takes over from waiting",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "launch" },
+          "state": "resolving 1 launch ?",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A" },
+          "state": "waiting 1 A",
+          "effects": ["nothingToDo"]
+        },
+        {
+          "event": { "type": "start", "token": 2, "origin": "notification", "board": "B" },
+          "state": "resolving 2 notification B",
+          "effects": ["reject 1 ERROR", "load 2 notification"]
+        },
+        {
+          "event": { "type": "boardNearby", "token": 1 },
+          "state": "resolving 2 notification B",
+          "effects": []
+        },
+        {
+          "event": { "type": "loaded", "token": 2, "board": "B" },
+          "state": "session 2 notification B",
+          "effects": ["clear", "begin 2 notification B"]
+        }
+      ]
+    },
+    {
+      "name": "linkFinished takes over from waiting",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "launch" },
+          "state": "resolving 1 launch ?",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A" },
+          "state": "waiting 1 A",
+          "effects": ["nothingToDo"]
+        },
+        {
+          "event": { "type": "start", "token": 2, "origin": "linkFinished", "board": "B" },
+          "state": "resolving 2 linkFinished B",
+          "effects": ["reject 1 ERROR", "load 2 linkFinished"]
+        },
+        {
+          "event": { "type": "boardNearby", "token": 1 },
+          "state": "resolving 2 linkFinished B",
+          "effects": []
+        },
+        {
+          "event": { "type": "loaded", "token": 2, "board": "B" },
+          "state": "session 2 linkFinished B",
+          "effects": ["clear", "begin 2 linkFinished B"]
+        }
+      ]
+    },
+    {
+      "name": "replay takes over from waiting",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "launch" },
+          "state": "resolving 1 launch ?",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A" },
+          "state": "waiting 1 A",
+          "effects": ["nothingToDo"]
+        },
+        {
+          "event": { "type": "start", "token": 2, "origin": "replay", "board": "B" },
+          "state": "resolving 2 replay B",
+          "effects": ["reject 1 ERROR", "load 2 replay"]
+        },
+        {
+          "event": { "type": "boardNearby", "token": 1 },
+          "state": "resolving 2 replay B",
+          "effects": []
+        },
+        {
+          "event": { "type": "loaded", "token": 2, "board": "B" },
+          "state": "session 2 replay B",
+          "effects": ["begin 2 replay B"]
+        }
+      ]
+    },
+    {
+      "name": "autoStart takes over from waiting",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "launch" },
+          "state": "resolving 1 launch ?",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A" },
+          "state": "waiting 1 A",
+          "effects": ["nothingToDo"]
+        },
+        {
+          "event": { "type": "start", "token": 2, "origin": "autoStart", "board": "B" },
+          "state": "resolving 2 autoStart B",
+          "effects": ["reject 1 ERROR", "load 2 autoStart"]
+        },
+        {
+          "event": { "type": "boardNearby", "token": 1 },
+          "state": "resolving 2 autoStart B",
+          "effects": []
+        },
+        {
+          "event": { "type": "loaded", "token": 2, "board": "B" },
+          "state": "session 2 autoStart B",
+          "effects": ["begin 2 autoStart B"]
+        }
+      ]
+    },
+    {
+      "name": "Auto start for the Board just seen makes one session",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "launch" },
+          "state": "resolving 1 launch ?",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A" },
+          "state": "waiting 1 A",
+          "effects": ["nothingToDo"]
+        },
+        {
+          "event": { "type": "boardNearby", "token": 1 },
+          "state": "resolving 1 launch A nearby A",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": { "type": "start", "token": 2, "origin": "autoStart" },
+          "state": "resolving 2 autoStart ?",
+          "effects": ["reject 1 ERROR", "load 2 autoStart"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A" },
+          "state": "resolving 2 autoStart ?",
+          "effects": []
+        },
+        {
+          "event": { "type": "loaded", "token": 2, "board": "A" },
+          "state": "session 2 autoStart A",
+          "effects": ["begin 2 autoStart A"]
+        }
+      ]
+    },
+    {
+      "name": "waiting goes on after an Auto start refused at once",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "launch" },
+          "state": "resolving 1 launch ?",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A" },
+          "state": "waiting 1 A",
+          "effects": ["nothingToDo"]
+        },
+        {
+          "event": {
+            "type": "start",
+            "token": 2,
+            "origin": "autoStart",
+            "facts": { "manualDisconnect": true }
+          },
+          "state": "waiting 1 A",
+          "effects": ["reject 2 CONNECT_NOT_ALLOWED"]
+        }
+      ]
+    },
+    {
+      "name": "launch is tried again when a start that took over from waiting fails",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "launch" },
+          "state": "resolving 1 launch ?",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A" },
+          "state": "waiting 1 A",
+          "effects": ["nothingToDo"]
+        },
+        {
+          "event": { "type": "start", "token": 2, "origin": "rider", "board": "B" },
+          "state": "resolving 2 rider B",
+          "effects": ["reject 1 ERROR", "load 2 rider"]
+        },
+        {
+          "event": { "type": "loadFailed", "token": 2, "code": "LOAD" },
+          "state": "idle",
+          "effects": ["reject 2 LOAD", "tryLaunch"]
+        }
+      ]
+    }
+  ]
+}

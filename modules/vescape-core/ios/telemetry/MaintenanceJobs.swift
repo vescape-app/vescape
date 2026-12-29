@@ -20,13 +20,17 @@ protocol MaintenanceJob {
 }
 
 extension MaintenanceJob {
-  func hasWork(_ scope: MaintenanceJobScope, settings: [String: Any?]) throws -> Bool {
+  func isStale(_ scope: MaintenanceJobScope, settings: [String: Any?]) throws -> Bool {
     try scope.chunk { try storedMaintenanceFingerprint($0, id: id) } != maintenanceFingerprint(self, settings: settings)
   }
 
-  func begin(_ scope: MaintenanceJobScope, settings: [String: Any?]) throws {
+  func hasWork(_ scope: MaintenanceJobScope, settings: [String: Any?]) throws -> Bool { try isStale(scope, settings: settings) }
+
+  func forgetCompletion(_ scope: MaintenanceJobScope) throws {
     try scope.chunk { try deleteMaintenanceFingerprint($0, id: id) }
   }
+
+  func begin(_ scope: MaintenanceJobScope, settings: [String: Any?]) throws { try forgetCompletion(scope) }
 
   func complete(_ scope: MaintenanceJobScope, settings: [String: Any?]) throws {
     let fingerprint = maintenanceFingerprint(self, settings: settings)
@@ -38,6 +42,7 @@ extension MaintenanceJob {
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/MaintenanceJobs.kt `MaintenanceJobOutcome`
 enum MaintenanceJobOutcome: Equatable {
   case completed
+  case rangeCompleted
   case deferred(retryAtMs: Int64)
 }
 
@@ -75,6 +80,8 @@ final class MaintenanceJobScope {
   let sealFailure: (ChunkSealFailure) -> Void
   let diagnostic: (String, [String: Any?]) -> Void
   let http: MaintenanceHttp
+  let pullHeld: () -> Bool
+  let isRecording: () -> Bool
 
   init(
     writer: @escaping () throws -> any DatabaseWriter,
@@ -86,7 +93,9 @@ final class MaintenanceJobScope {
     committed: @escaping () -> Void = {},
     sealFailure: @escaping (ChunkSealFailure) -> Void = { _ in },
     diagnostic: @escaping (String, [String: Any?]) -> Void = { _, _ in },
-    http: MaintenanceHttp = NoMaintenanceHttp()
+    http: MaintenanceHttp = NoMaintenanceHttp(),
+    pullHeld: @escaping () -> Bool = { false },
+    isRecording: @escaping () -> Bool = { false }
   ) {
     self.writer = writer
     self.fence = fence
@@ -98,6 +107,8 @@ final class MaintenanceJobScope {
     self.sealFailure = sealFailure
     self.diagnostic = diagnostic
     self.http = http
+    self.pullHeld = pullHeld
+    self.isRecording = isRecording
   }
 
   func chunk<T>(_ block: (Database) throws -> T) throws -> T {
@@ -112,6 +123,10 @@ final class MaintenanceJobScope {
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/MaintenanceJobs.kt `fingerprint`
 func maintenanceFingerprint(_ job: MaintenanceJob, settings: [String: Any?]) -> String {
   "\(job.version)|\(job.inputs(settings))"
+}
+
+func rideSplitGapMs(_ settings: [String: Any?]) -> Int64 {
+  Int64(telemetryInt(settings["rideSplitGapMinutes"] ?? nil) ?? DEFAULT_RIDE_SPLIT_GAP_MINUTES) * 60_000
 }
 
 let MAINTENANCE_JOB_KEY_PREFIX = "maintenanceJob."
@@ -159,9 +174,50 @@ struct RideSummariesJob: MaintenanceJob {
     "moving=\(MetricSanitizerConfig.from(settings: settings).movingSpeedThresholdCentiKmh)"
   }
 
+  func hasWork(_ scope: MaintenanceJobScope, settings: [String: Any?]) throws -> Bool {
+    if try scope.chunk({ try pendingRideSummariesRange($0) }) != nil { return true }
+    return try !scope.pullHeld() && isStale(scope, settings: settings)
+  }
+
+  func begin(_ scope: MaintenanceJobScope, settings: [String: Any?]) throws {
+    if try !onlyRange(scope, settings: settings) { try forgetCompletion(scope) }
+  }
+
   func run(_ scope: MaintenanceJobScope, settings: [String: Any?]) throws -> MaintenanceJobOutcome {
+    let onlyRange = try onlyRange(scope, settings: settings)
+    if let deferred = try rebuildRange(scope, settings: settings) { return deferred }
+    return onlyRange || scope.pullHeld() ? .rangeCompleted : try rebuildHistory(scope, settings: settings)
+  }
+
+  private func onlyRange(_ scope: MaintenanceJobScope, settings: [String: Any?]) throws -> Bool {
+    if scope.pullHeld() { return true }
+    return try scope.chunk { try pendingRideSummariesRange($0) } != nil && !isStale(scope, settings: settings)
+  }
+
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/MaintenanceJobs.kt `rebuildRange`
+  private func rebuildRange(_ scope: MaintenanceJobScope, settings: [String: Any?]) throws -> MaintenanceJobOutcome? {
     let config = MetricSanitizerConfig.from(settings: settings)
-    let gapMs = Int64(telemetryInt(settings["rideSplitGapMinutes"] ?? nil) ?? DEFAULT_RIDE_SPLIT_GAP_MINUTES) * 60_000
+    let gapMs = rideSplitGapMs(settings)
+    while let range = try scope.chunk({ try pendingRideSummariesRange($0) }) {
+      let windows = try scope.chunk { try rideSummariesRangeWindows($0, range) }
+      for index in 0..<max(1, windows.count) {
+        let nowMs = scope.nowMs()
+        if scope.isRecording() { return .deferred(retryAtMs: nowMs + gapMs) }
+        try scope.chunk {
+          try rebuildRideSummariesRangeStep(
+            $0, window: index < windows.count ? windows[index] : nil, finishing: index >= windows.count - 1 ? range : nil,
+            config: config, nowMs: nowMs)
+        }
+        scope.committed()
+        scope.progress(min(index + 1, windows.count), windows.count)
+      }
+    }
+    return nil
+  }
+
+  private func rebuildHistory(_ scope: MaintenanceJobScope, settings: [String: Any?]) throws -> MaintenanceJobOutcome {
+    let config = MetricSanitizerConfig.from(settings: settings)
+    let gapMs = rideSplitGapMs(settings)
     guard let start = try scope.chunk({ try rideSummariesStartMs($0) }) else { return .completed }
     let context = RideSummariesContext()
     var from = start
@@ -211,7 +267,7 @@ struct TelemetryStorageJob: MaintenanceJob {
 
   func run(_ scope: MaintenanceJobScope, settings: [String: Any?]) throws -> MaintenanceJobOutcome {
     let started = DispatchTime.now().uptimeNanoseconds
-    let gapMs = Int64(telemetryInt(settings["rideSplitGapMinutes"] ?? nil) ?? DEFAULT_RIDE_SPLIT_GAP_MINUTES) * 60_000
+    let gapMs = rideSplitGapMs(settings)
     let result = try drainTelemetryBuffer(scope, gapMs: gapMs, onFailure: scope.sealFailure)
     if result.minutes > 0 {
       scope.diagnostic("telemetry_drain", [
@@ -268,7 +324,7 @@ struct CleanupJob: MaintenanceJob {
   }
 
   func run(_ scope: MaintenanceJobScope, settings: [String: Any?]) throws -> MaintenanceJobOutcome {
-    let gapMs = Int64(telemetryInt(settings["rideSplitGapMinutes"] ?? nil) ?? DEFAULT_RIDE_SPLIT_GAP_MINUTES) * 60_000
+    let gapMs = rideSplitGapMs(settings)
     var failure: Error?
     for (index, step) in CLEANUP_STEPS.enumerated() {
       do {
