@@ -197,6 +197,26 @@ internal class VoicePackManifest(val lines: Map<String, VoiceLine>, val values: 
 
     fun valueClip(value: VoiceValue): String? = values[value.type]?.get(value.value)
 
+    /**
+     * @parity /modules/vescape-core/ios/alerts/VoicePacks.swift `criticalFiles`
+     */
+    fun criticalFiles(): List<String> {
+        val files = LinkedHashSet<String>()
+        for (key in CRITICAL_VOICE_KEYS) {
+            lines[key]?.files?.let(files::addAll)
+            for (severity in AlertSeverity.entries) {
+                lines["$key.${severity.id}"]?.files?.let(files::addAll)
+            }
+        }
+        val numbers = values["number"]
+        if (numbers != null) {
+            for (n in CRITICAL_NUMBER_MIN..CRITICAL_NUMBER_MAX) {
+                numbers[n]?.let(files::add)
+            }
+        }
+        return files.toList()
+    }
+
     companion object {
         fun parse(json: JSONObject): VoicePackManifest {
             val lines = json.getJSONObject("lines")
@@ -292,8 +312,28 @@ internal const val VOICE_PRIMING_MAX_FRAMES = 2048
 
 internal class VoicePcm(val samples: ShortArray, val sampleRate: Int) {
     val durationMs: Long get() = samples.size * 1000L / sampleRate
+    val byteSize: Int get() = samples.size * 2
 }
 
+internal data class VoiceJoinResult(
+    val pcm: VoicePcm?,
+    val cacheHit: Boolean,
+)
+
+internal class VoiceJoinCoordinator(
+    private val criticalExecutor: java.util.concurrent.Executor,
+    private val backgroundExecutor: java.util.concurrent.Executor,
+) {
+    fun submit(critical: Boolean, task: () -> Unit) {
+        val executor = if (critical) criticalExecutor else backgroundExecutor
+        executor.execute(task)
+    }
+}
+
+/**
+ * @parity /modules/vescape-core/ios/alerts/AlertAudioPlayer.swift `retryVoiceDecodeOnce`
+ * @platform-diff Android retries only codec failures, because a missing or malformed asset throws a different exception here; iOS read errors do not tell the two apart, so it retries any failure.
+ */
 internal inline fun <T> retryOnceOnCodecFailure(decode: () -> T): T = try {
     decode()
 } catch (e: MediaCodec.CodecException) {
@@ -302,14 +342,16 @@ internal inline fun <T> retryOnceOnCodecFailure(decode: () -> T): T = try {
 }
 
 internal object VoicePackAssets {
+    /**
+     * @parity /modules/vescape-core/ios/alerts/AlertAudioPlayer.swift `VoiceDecodePurpose`
+     */
     private const val DECODE_FOR_PREWARM = "alert_voice_prewarm"
     private const val DECODE_FOR_PLAYBACK = "alert_voice_decode"
     private const val ROOT = "alert-packs"
     private val manifests = ConcurrentHashMap<String, VoicePackManifest>()
-    private val decoded = ConcurrentHashMap<String, VoicePcm>()
+    private val cache = VoiceClipCache<VoicePcm>()
     val picker = VoiceVariantPicker()
     private val prepared = ConcurrentHashMap<String, Pair<List<String>, VoicePcm>>()
-    private val preparer = java.util.concurrent.Executors.newSingleThreadExecutor { Thread(it, "voice-prepare").apply { isDaemon = true } }
 
     fun manifest(context: Context, pack: String): VoicePackManifest? {
         val id = if (pack in VOICE_PACK_IDS) pack else VOICE_PACK_FALLBACK
@@ -323,29 +365,56 @@ internal object VoicePackAssets {
         }
     }
 
-    fun prewarm(context: Context, pack: String) {
-        val manifest = manifest(context, pack) ?: return
+    /**
+     * @parity /modules/vescape-core/ios/alerts/AlertAudioPlayer.swift `prewarmCriticalVoice`
+     */
+    fun prewarmCritical(context: Context, pack: String) {
         val id = if (pack in VOICE_PACK_IDS) pack else VOICE_PACK_FALLBACK
-        manifest.lines.values.flatMap { it.files }.forEach { decode(context, id, it, DECODE_FOR_PREWARM) }
-    }
-
-    fun join(context: Context, pack: String, announcement: VoiceAnnouncement): VoicePcm? {
-        val id = if (pack in VOICE_PACK_IDS) pack else VOICE_PACK_FALLBACK
-        val manifest = manifest(context, id) ?: return null
-        val files = picker.clips(manifest, announcement) ?: return null
-        val slot = "$id/${announcement.key}.${announcement.severity.id}.${announcement.wording}"
-        val pcm = prepared.remove(slot)?.takeIf { it.first == files }?.second ?: concat(context, id, files)
-        preparer.execute {
-            val next = picker.next(manifest, announcement) ?: return@execute
-            if (next.any { decode(context, id, it, DECODE_FOR_PREWARM) == null }) return@execute
-            concat(context, id, next)?.let { prepared[slot] = next to it }
+        if (!cache.tryBeginPrewarm(id)) return
+        var allDecoded = false
+        try {
+            val manifest = manifest(context, id) ?: return
+            allDecoded = manifest.criticalFiles()
+                .count { decode(context, id, it, critical = true, DECODE_FOR_PREWARM).first == null } == 0
+        } finally {
+            cache.finishPrewarm(id, allDecoded)
         }
-        return pcm
     }
 
-    private fun concat(context: Context, pack: String, files: List<String>): VoicePcm? {
-        val clips = files.mapNotNull { decode(context, pack, it, DECODE_FOR_PLAYBACK) }
-        if (clips.isEmpty()) return null
+    fun join(
+        context: Context,
+        pack: String,
+        announcement: VoiceAnnouncement,
+        prepareExecutor: java.util.concurrent.Executor? = null,
+    ): VoiceJoinResult {
+        val id = if (pack in VOICE_PACK_IDS) pack else VOICE_PACK_FALLBACK
+        val manifest = manifest(context, id) ?: return VoiceJoinResult(null, cacheHit = false)
+        val files = picker.clips(manifest, announcement) ?: return VoiceJoinResult(null, cacheHit = false)
+        val critical = isCriticalVoiceKey(announcement.key)
+        val slot = "$id/${announcement.key}.${announcement.severity.id}.${announcement.wording}"
+        val cachedPrepared = prepared.remove(slot)?.takeIf { it.first == files }?.second
+        val result = if (cachedPrepared != null) {
+            VoiceJoinResult(cachedPrepared, cacheHit = true)
+        } else {
+            concat(context, id, files, critical)
+        }
+        prepareExecutor?.execute {
+            val next = picker.next(manifest, announcement) ?: return@execute
+            if (next.any { decode(context, id, it, critical, DECODE_FOR_PREWARM).first == null }) return@execute
+            concat(context, id, next, critical).pcm?.let { prepared[slot] = next to it }
+        }
+        return result
+    }
+
+    private fun concat(context: Context, pack: String, files: List<String>, critical: Boolean): VoiceJoinResult {
+        var allCacheHits = true
+        val clips = ArrayList<VoicePcm>(files.size)
+        for (file in files) {
+            val (clip, hit) = decode(context, pack, file, critical, DECODE_FOR_PLAYBACK)
+            if (!hit) allCacheHits = false
+            if (clip != null) clips += clip
+        }
+        if (clips.isEmpty()) return VoiceJoinResult(null, cacheHit = allCacheHits)
         val rate = clips.first().sampleRate
         val joined = ShortArray(clips.sumOf { if (it.sampleRate == rate) it.samples.size else 0 })
         var offset = 0
@@ -354,23 +423,40 @@ internal object VoicePackAssets {
             clip.samples.copyInto(joined, offset)
             offset += clip.samples.size
         }
-        return VoicePcm(joined, rate)
+        return VoiceJoinResult(VoicePcm(joined, rate), cacheHit = allCacheHits)
     }
 
-    private fun decode(context: Context, pack: String, file: String, operation: String): VoicePcm? {
+    /**
+     * @parity /modules/vescape-core/ios/alerts/AlertAudioPlayer.swift `voiceClip`
+     */
+    private fun decode(
+        context: Context,
+        pack: String,
+        file: String,
+        critical: Boolean,
+        operation: String,
+    ): Pair<VoicePcm?, Boolean> {
+        val key = "$pack/$file"
         val path = "$ROOT/voice-$pack/$file"
-        decoded[path]?.let { return it }
+        when (val lookup = cache.get(key, critical)) {
+            is VoiceClipCache.Lookup.Hit -> return lookup.value to true
+            VoiceClipCache.Lookup.NegativeCached -> return null to true
+            VoiceClipCache.Lookup.Miss -> Unit
+        }
         var codecName: String? = null
         return try {
-            retryOnceOnCodecFailure { decodeAsset(context, path) { codecName = it } }.also { decoded[path] = it }
+            val pcm = retryOnceOnCodecFailure { decodeAsset(context, path) { codecName = it } }
+            cache.put(key, pcm, pcm.byteSize, critical)
+            pcm to false
         } catch (e: Exception) {
+            cache.recordFailure(key)
             UnexpectedNativeError.report(
                 operation,
                 "audio_decode_failed",
                 e,
                 listOfNotNull("asset" to path, codecName?.let { "codec" to it }).toMap(),
             )
-            null
+            null to false
         }
     }
 
