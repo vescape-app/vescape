@@ -6,6 +6,7 @@ import { ToolboxIcon, VibrateIcon, WarningIcon } from 'phosphor-react-native'
 import { IconHero } from '@/components/settings/IconHero'
 import { theme } from '@/constants/theme'
 import { BoardWarningProbe } from '@/screens/showcase/other/BoardWarningProbe'
+import { BreakersProbe } from '@/screens/showcase/other/BreakersProbe'
 import { HapticsProbe } from '@/screens/showcase/other/HapticsProbe'
 import { RideNoticeProbe } from '@/screens/showcase/other/RideNoticeProbe'
 import type { TrioIcons } from '@/components/base/IconTrio'
@@ -23,6 +24,7 @@ export default function OtherSettingsScreen() {
         <IconHero icons={OTHER_ICONS} description="Small platform probes and local experiments." />
         <BoardWarningProbe />
         <RideNoticeProbe />
+        <BreakersProbe />
         <HapticsProbe />
       </PageScrollView>
     </SafeAreaView>

@@ -41,6 +41,7 @@ import { useRideTogetherStore } from '@/modules/ride-together/store/rideTogether
 import { ReleaseSurfaces } from '@/modules/release/components/ReleaseSurfaces'
 import { startNavigationSync } from '@/modules/map/store/mapStore'
 import { startAppStatusSync } from '@/modules/release/store/appStatusStore'
+import { startBreakersSync } from '@/modules/release/store/breakersStore'
 import { startLegalPoliciesSync } from '@/modules/legal/store/legalPolicyStore'
 import { startMapServicesSync } from '@/modules/map/store/mapServicesStore'
 import { startWeatherSync } from '@/modules/weather/store/weatherStore'
@@ -125,6 +126,7 @@ function RootContent() {
     const stopTuneSnapshotSessionSync = startTuneSnapshotSessionSync()
     const stopAlertsBoardSync = startAlertsBoardSync()
     const stopAppStatusSync = startAppStatusSync()
+    const stopBreakersSync = startBreakersSync()
     const stopMapServicesSync = startMapServicesSync()
     const stopLegalPoliciesSync = startLegalPoliciesSync()
     const stopNavigationSync = startNavigationSync()
@@ -146,6 +148,7 @@ function RootContent() {
       stopTuneSnapshotSessionSync()
       stopAlertsBoardSync()
       stopAppStatusSync()
+      stopBreakersSync()
       stopMapServicesSync()
       stopLegalPoliciesSync()
       stopNavigationSync()

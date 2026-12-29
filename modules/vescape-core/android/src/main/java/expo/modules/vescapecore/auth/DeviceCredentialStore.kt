@@ -134,6 +134,22 @@ class DeviceCredentialStore internal constructor(
     if (changed) notifyChanged()
   }
 
+  /**
+   * @parity /modules/vescape-core/ios/auth/DeviceCredentialStore.swift `updateExpiry(_:ifToken:)`
+   */
+  fun updateExpiryIfToken(expectedToken: String, expiresAt: String): Boolean {
+    var updated = false
+    val changed = synchronized(STORAGE_LOCK) {
+      val (current, cleared) = readLocked()
+      if (current == null || current.token != expectedToken) return@synchronized cleared
+      replaceLocked(encode(current.copy(expiresAt = expiresAt)), DeviceCredentialState.READY, "store")
+      updated = true
+      true
+    }
+    if (changed) notifyChanged()
+    return updated
+  }
+
   private fun encode(credential: DeviceCredential): String {
     val json = JSONObject()
       .put("serverUrl", credential.serverUrl.trimEnd('/'))
@@ -148,6 +164,22 @@ class DeviceCredentialStore internal constructor(
       replaceLocked(null, DeviceCredentialState.REJECTED, "reject")
     }
     notifyChanged()
+  }
+
+  /**
+   * @parity /modules/vescape-core/ios/auth/DeviceCredentialStore.swift `reject(ifToken:)`
+   */
+  fun rejectIfToken(expectedToken: String): Boolean {
+    var rejected = false
+    val changed = synchronized(STORAGE_LOCK) {
+      val (current, cleared) = readLocked()
+      if (current == null || current.token != expectedToken) return@synchronized cleared
+      replaceLocked(null, DeviceCredentialState.REJECTED, "reject")
+      rejected = true
+      true
+    }
+    if (changed) notifyChanged()
+    return rejected
   }
 
   fun clear() {

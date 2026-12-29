@@ -1,5 +1,9 @@
 package expo.modules.vescapecore.appstatus
 
+import expo.modules.vescapecore.auth.CredentialCodec
+import expo.modules.vescapecore.auth.CredentialPersistence
+import expo.modules.vescapecore.auth.DeviceCredential
+import expo.modules.vescapecore.auth.DeviceCredentialStore
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -167,5 +171,75 @@ class AppStatusCoordinatorTest {
     coordinator(transport, installedVersion = "").refresh()
 
     assertTrue(transport.urls.isEmpty())
+  }
+
+  @Test
+  fun `stale revoked response never wipes a newer credential and queues a follow-up refresh`() {
+    val transport = RecordingTransport()
+    val persistence = object : CredentialPersistence {
+      var savedCredential: String? = null
+      var savedState: String? = null
+      override fun credential(): String? = savedCredential
+      override fun state(): String? = savedState
+      override fun replace(credential: String?, state: String): Boolean {
+        savedCredential = credential
+        savedState = state
+        return true
+      }
+    }
+    val store = DeviceCredentialStore(persistence, CredentialCodec { value, _ -> value }) { _, _, _ -> }
+    store.write(DeviceCredential("https://api.vescape.app", "token-a", "acc-1", null))
+    val subject = AppStatusCoordinator(
+      installedVersion = "0.112.0",
+      baseUrl = "https://api.vescape.app",
+      transport = transport,
+      credentialStore = store,
+    )
+
+    subject.refresh()
+    assertEquals(listOf("token-a"), transport.deviceTokens)
+
+    store.write(DeviceCredential("https://api.vescape.app", "token-b", "acc-1", null))
+    subject.refresh()
+    assertEquals(1, transport.inFlight)
+
+    transport.resolveAll(
+      """{"version":{"installed":"0.112.0","latest":"0.112.0","status":"current"},"messages":[],"deviceToken":{"state":"revoked"}}""",
+    )
+
+    assertEquals("token-b", store.read()?.token)
+    assertEquals(listOf("token-a", "token-b"), transport.deviceTokens)
+  }
+
+  @Test
+  fun `queues a follow-up refresh even after a failed fetch when token changed mid-flight`() {
+    val transport = RecordingTransport()
+    var currentToken: String? = "token-a"
+    val subject = AppStatusCoordinator(
+      installedVersion = "0.112.0",
+      baseUrl = "https://api.vescape.app",
+      transport = transport,
+      deviceTokenProvider = { currentToken },
+    )
+
+    subject.refresh()
+    currentToken = "token-b"
+    subject.refresh()
+    transport.resolveAll(null)
+
+    assertEquals(listOf("token-a", "token-b"), transport.deviceTokens)
+  }
+
+  @Test
+  fun `transport request carries version, platform, and optional bearer headers`() {
+    val request = OkHttpAppStatusTransport.buildRequest(
+      url = "https://api.vescape.app/api/app-status",
+      appVersion = "0.112.0",
+      deviceToken = "token-1",
+    )
+
+    assertEquals("0.112.0", request?.header(AppStatusCoordinator.APP_VERSION_HEADER))
+    assertEquals("android", request?.header(AppStatusCoordinator.APP_PLATFORM_HEADER))
+    assertEquals("Bearer token-1", request?.header("Authorization"))
   }
 }

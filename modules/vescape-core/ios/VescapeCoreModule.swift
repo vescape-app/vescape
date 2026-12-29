@@ -59,6 +59,7 @@ public class VescapeCoreModule: VescapeModuleBase, AnyModule {
         self.coordinator.appVisible = UIApplication.shared.applicationState != .background
       }
       _ = LegalPolicyCoordinator.shared
+      _ = BreakerCoordinator.shared
       AppStatusCoordinator.shared.refresh()
       ServiceConfigCoordinator.shared.refresh()
       Task { await RiderStatsSender.shared.foreground() }

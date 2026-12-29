@@ -45,6 +45,8 @@ Use this, or another prefix? Fallback suggestion: [Backup] with `area:backup`.
 
 2. Sketch out the seams at which you're going to test the feature. Existing seams should be preferred to new ones. Use the highest seam possible. If new seams are needed, propose them at the highest point you can. The fewer seams across the codebase, the better - the ideal number is one.
 
+   For large or risky app capabilities that can be gated at one clean seam, ask whether the feature warrants an operator-controlled **Breaker** (default: no; skip asking for simple features or deep cross-cutting changes where gating hurts code quality). If a Breaker is chosen, record its key, single seam, tripped behavior (saved data stays readable, active rides stay uninterrupted), and retirement point in Implementation Decisions.
+
 Check with the user that these seams match their expectations. In the same approval step, ask the user to confirm the spec title prefix using the rules above.
 
 3. Write the spec using the template below, then publish it to the project issue tracker. Apply `--type Spec` (when the repo uses GitHub Issue Types), the `ready-for-agent` triage label, and the matching area label - no need for additional triage. If the confirmed prefix uses a new area label, update `docs/agents/issue-tracker.md` before or alongside publishing.
