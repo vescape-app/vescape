@@ -4,7 +4,9 @@ import android.content.Context
 import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
+import android.util.Log
 import expo.modules.vescapecore.diagnostics.UnexpectedNativeError
+import expo.modules.vescapecore.service.VESC_SESSION_TAG
 import org.json.JSONObject
 import java.nio.ByteOrder
 import java.util.concurrent.ConcurrentHashMap
@@ -292,7 +294,16 @@ internal class VoicePcm(val samples: ShortArray, val sampleRate: Int) {
     val durationMs: Long get() = samples.size * 1000L / sampleRate
 }
 
+internal inline fun <T> retryOnceOnCodecFailure(decode: () -> T): T = try {
+    decode()
+} catch (e: MediaCodec.CodecException) {
+    Log.w(VESC_SESSION_TAG, "Voice clip decode failed with codec error ${e.errorCode}, retrying")
+    decode()
+}
+
 internal object VoicePackAssets {
+    private const val DECODE_FOR_PREWARM = "alert_voice_prewarm"
+    private const val DECODE_FOR_PLAYBACK = "alert_voice_decode"
     private const val ROOT = "alert-packs"
     private val manifests = ConcurrentHashMap<String, VoicePackManifest>()
     private val decoded = ConcurrentHashMap<String, VoicePcm>()
@@ -315,7 +326,7 @@ internal object VoicePackAssets {
     fun prewarm(context: Context, pack: String) {
         val manifest = manifest(context, pack) ?: return
         val id = if (pack in VOICE_PACK_IDS) pack else VOICE_PACK_FALLBACK
-        manifest.lines.values.flatMap { it.files }.forEach { decode(context, id, it) }
+        manifest.lines.values.flatMap { it.files }.forEach { decode(context, id, it, DECODE_FOR_PREWARM) }
     }
 
     fun join(context: Context, pack: String, announcement: VoiceAnnouncement): VoicePcm? {
@@ -326,13 +337,14 @@ internal object VoicePackAssets {
         val pcm = prepared.remove(slot)?.takeIf { it.first == files }?.second ?: concat(context, id, files)
         preparer.execute {
             val next = picker.next(manifest, announcement) ?: return@execute
+            if (next.any { decode(context, id, it, DECODE_FOR_PREWARM) == null }) return@execute
             concat(context, id, next)?.let { prepared[slot] = next to it }
         }
         return pcm
     }
 
     private fun concat(context: Context, pack: String, files: List<String>): VoicePcm? {
-        val clips = files.mapNotNull { decode(context, pack, it) }
+        val clips = files.mapNotNull { decode(context, pack, it, DECODE_FOR_PLAYBACK) }
         if (clips.isEmpty()) return null
         val rate = clips.first().sampleRate
         val joined = ShortArray(clips.sumOf { if (it.sampleRate == rate) it.samples.size else 0 })
@@ -345,18 +357,24 @@ internal object VoicePackAssets {
         return VoicePcm(joined, rate)
     }
 
-    private fun decode(context: Context, pack: String, file: String): VoicePcm? {
+    private fun decode(context: Context, pack: String, file: String, operation: String): VoicePcm? {
         val path = "$ROOT/voice-$pack/$file"
         decoded[path]?.let { return it }
+        var codecName: String? = null
         return try {
-            decodeAsset(context, path).also { decoded[path] = it }
+            retryOnceOnCodecFailure { decodeAsset(context, path) { codecName = it } }.also { decoded[path] = it }
         } catch (e: Exception) {
-            UnexpectedNativeError.report("alert_voice_decode", "audio_decode_failed", e)
+            UnexpectedNativeError.report(
+                operation,
+                "audio_decode_failed",
+                e,
+                listOfNotNull("asset" to path, codecName?.let { "codec" to it }).toMap(),
+            )
             null
         }
     }
 
-    private fun decodeAsset(context: Context, path: String): VoicePcm {
+    private fun decodeAsset(context: Context, path: String, onCodec: (String) -> Unit): VoicePcm {
         val extractor = MediaExtractor()
         try {
             context.assets.openFd(path).use { extractor.setDataSource(it.fileDescriptor, it.startOffset, it.length) }
@@ -370,6 +388,7 @@ internal object VoicePackAssets {
             val codec = MediaCodec.createDecoderByType(format.getString(MediaFormat.KEY_MIME)!!)
             val out = java.io.ByteArrayOutputStream()
             try {
+                onCodec(codec.name)
                 codec.configure(format, null, null, 0)
                 codec.start()
                 val info = MediaCodec.BufferInfo()
