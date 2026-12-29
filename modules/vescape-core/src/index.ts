@@ -905,6 +905,20 @@ export interface RemoteTiltState {
 }
 
 /**
+ * @parity /modules/vescape-core/core/swift/power/BoardPowerOffCoordinator.swift `BoardPowerOffOutcome`
+ * @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/power/BoardPowerOffCoordinator.kt `BoardPowerOffOutcome`
+ */
+export type BoardPowerOffOutcome =
+  | 'powered-off'
+  | 'did-not-power-off'
+  | 'not-connected'
+  | 'not-supported'
+  | 'not-idle'
+  | 'not-trusted'
+  | 'busy'
+  | 'send-failed'
+
+/**
  * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/LiveStateMapper.kt `buildLiveState`
  * @parity /modules/vescape-core/ios/LiveStateMapper.swift `buildLiveState`
  */
@@ -921,11 +935,13 @@ export interface LiveStateEvent {
     error: string | null
     autoConnect: boolean
     linkIntegrity: LinkIntegrity
+    powerOffSupported?: boolean
     remoteTilt: RemoteTiltState | null
   }
   gps: {
     phase: GpsPhase
     mode: GpsPowerMode
+    trailGeneration?: number
     latestFix: LocationEvent | null
     latestApproximateFix?: LocationEvent | null
     latestPreciseFix?: LocationEvent | null
@@ -2414,6 +2430,22 @@ export interface AppStatusEvent {
 }
 
 /**
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/breakers/BreakerCoordinator.kt `BreakersSnapshot`
+ * @parity /modules/vescape-core/ios/breakers/BreakerCoordinator.swift `BreakersSnapshot`
+ */
+export interface BreakersSnapshot {
+  breakers: string[]
+  remote: string[]
+  overrides: Record<string, boolean>
+}
+
+/**
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeSettingsModule.kt `onBreakers`
+ * @parity /modules/vescape-core/ios/VescapeSettingsModule.swift `sendBreakers`
+ */
+export type BreakersEvent = BreakersSnapshot
+
+/**
  * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/serviceconfig/ServiceConfig.kt `ServiceConfig`
  * @parity /modules/vescape-core/ios/serviceconfig/ServiceConfig.swift `ServiceConfig`
  */
@@ -2428,6 +2460,49 @@ export interface ServiceConfig {
  */
 export interface ServiceConfigEvent {
   config: ServiceConfig
+}
+
+export type LegalRoadStatus = 'likelyLegal' | 'restricted' | 'notRoadLegal' | 'unknown'
+
+export interface LegalPolicyDetails {
+  vehicleScope: string
+  where: string
+  equipment: string
+  insurance: string
+  notes: string
+}
+
+export interface LegalPolicy {
+  name: string
+  code: string
+  alpha3: string
+  legalSpeedKmh: number | null
+  warningSpeedKmh: number | null
+  referenceSpeedKmh: number | null
+  status: LegalRoadStatus
+  confidence: 'high' | 'medium' | 'low'
+  labelCoordinate: [number, number]
+  speedLimitBasis: string
+  warningText: string | null
+  sourceUrl: string
+  checkedAt: string
+  details: LegalPolicyDetails
+}
+
+/**
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/location/LegalPolicyDocument.kt `LegalPolicyDocument`
+ * @parity /modules/vescape-core/ios/location/LegalPolicyDocument.swift `LegalPolicyDocument`
+ */
+export interface LegalPolicyDocument {
+  policies: readonly LegalPolicy[]
+}
+
+/**
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeSettingsModule.kt `onLegalPolicies`
+ * @parity /modules/vescape-core/ios/VescapeSettingsModule.swift `sendLegalPolicies`
+ */
+interface LegalPoliciesEvent {
+  json: string
 }
 
 /**
@@ -2615,6 +2690,14 @@ export type CriticalRideNotificationPermissionStatus =
   'not-determined' | 'denied' | 'authorized' | 'provisional' | 'ephemeral' | 'unknown'
 
 /**
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `updateVirtualHeading`
+ * @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `updateVirtualHeading`
+ */
+export interface VirtualHeadingEvent {
+  headingDeg: number | null
+}
+
+/**
  * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `Events`
  * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `Events`
  */
@@ -2629,6 +2712,7 @@ type VescapeCoreEvents = {
   onBms: (event: BmsEvent) => void
   onBmsSeries: (event: NativeBmsSeriesEvent) => void
   onLocation: (event: LocationEvent) => void
+  onVirtualHeading: (event: VirtualHeadingEvent) => void
   onBoardProbeProgress: (event: BoardProbeProgressEvent) => void
   onAppDataChanged: (event: AppDataChangedEvent) => void
 }
@@ -2661,7 +2745,9 @@ type VescapeHistoryEvents = {
  */
 type VescapeSettingsEvents = {
   onAppStatus: (event: AppStatusEvent) => void
+  onBreakers: (event: BreakersEvent) => void
   onServiceConfig: (event: ServiceConfigEvent) => void
+  onLegalPolicies: (event: LegalPoliciesEvent) => void
   onNavigation: (event: NavigationEvent) => void
   onRouteProgress: (event: RouteProgressEvent) => void
   onWeather: (event: WeatherEvent) => void
@@ -2749,6 +2835,7 @@ type VescapeCoreNativeModule = NativeEventEmitter<VescapeCoreEvents> & {
   stopAlertTest(): void
   selectBoard(boardId: string): Promise<void>
   stopBoard(): Promise<void>
+  powerOffBoard(): Promise<BoardPowerOffOutcome>
   probeBoardLink(bleId: string, probeId: string): Promise<BoardProbeResult>
   finalizeBoardLink(
     probeId: string,
@@ -2766,6 +2853,7 @@ type VescapeCoreNativeModule = NativeEventEmitter<VescapeCoreEvents> & {
   getVirtualHubSettings(): VirtualHubSettings
   setVirtualHubMetroHost(host: string | null): VirtualHubSettings
   setVirtualHubOverrideUrl(url: string | null): VirtualHubSettings
+  getVirtualHeading(): number | null
   setWatchRouteSpanM(spanM: number | null): void
   stopDebugReplay(): Promise<void>
   getDebugReplayState(): DebugReplayState | null
@@ -2938,7 +3026,10 @@ type VescapeSettingsNativeModule = NativeEventEmitter<VescapeSettingsEvents> & {
     value: number | boolean | string | string[] | Record<string, unknown> | null,
   ): Promise<void>
   getAppStatus(): AppStatus | null
+  getBreakers(): BreakersSnapshot
+  setBreakerOverride(key: string, enabled: boolean | null): void
   getServiceConfig(): ServiceConfig
+  getLegalPolicies(): string
   getWeather(): Weather | null
   refreshWeather(): void
   getWeatherAlertThresholds(): WeatherAlertThresholds
@@ -3426,6 +3517,14 @@ export async function stopBoard(): Promise<void> {
   return coreNative.stopBoard()
 }
 
+/**
+ * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `powerOffBoard`
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `powerOffBoard`
+ */
+export async function powerOffBoard(): Promise<BoardPowerOffOutcome> {
+  return coreNative.powerOffBoard()
+}
+
 export function hideLaunchSplash(): Promise<void> {
   return coreNative.hideLaunchSplash()
 }
@@ -3491,6 +3590,14 @@ export function setVirtualHubOverrideUrl(url: string | null): VirtualHubSettings
   return coreNative.setVirtualHubOverrideUrl(url)
 }
 
+/**
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `getVirtualHeading`
+ * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `getVirtualHeading`
+ */
+export function getVirtualHeading(): number | null {
+  return coreNative.getVirtualHeading()
+}
+
 export async function stopDebugReplay(): Promise<void> {
   return coreNative.stopDebugReplay()
 }
@@ -3543,8 +3650,20 @@ export function getAppStatus(): AppStatus | null {
   return settingsNative.getAppStatus()
 }
 
+export function getBreakers(): BreakersSnapshot {
+  return settingsNative.getBreakers()
+}
+
+export function setBreakerOverride(key: string, enabled: boolean | null): void {
+  settingsNative.setBreakerOverride(key, enabled)
+}
+
 export function getServiceConfig(): ServiceConfig {
   return settingsNative.getServiceConfig()
+}
+
+export function getLegalPolicies(): LegalPolicyDocument {
+  return JSON.parse(settingsNative.getLegalPolicies()) as LegalPolicyDocument
 }
 
 export function getWeather(): Weather | null {
@@ -4698,10 +4817,22 @@ export function addAppStatusListener(cb: (event: AppStatusEvent) => void): Event
   return settingsNative.addListener('onAppStatus', cb)
 }
 
+export function addBreakersListener(cb: (event: BreakersEvent) => void): EventSubscription {
+  return settingsNative.addListener('onBreakers', cb)
+}
+
 export function addServiceConfigListener(
   cb: (event: ServiceConfigEvent) => void,
 ): EventSubscription {
   return settingsNative.addListener('onServiceConfig', cb)
+}
+
+export function addLegalPoliciesListener(
+  cb: (document: LegalPolicyDocument) => void,
+): EventSubscription {
+  return settingsNative.addListener('onLegalPolicies', (event) =>
+    cb(JSON.parse(event.json) as LegalPolicyDocument),
+  )
 }
 
 export function addWeatherListener(cb: (event: WeatherEvent) => void): EventSubscription {
@@ -4753,6 +4884,12 @@ export function addBmsSeriesListener(cb: (event: BmsSeriesUpdate) => void): Even
 
 export function addLocationListener(cb: (event: LocationEvent) => void): EventSubscription {
   return coreNative.addListener('onLocation', cb)
+}
+
+export function addVirtualHeadingListener(
+  cb: (event: VirtualHeadingEvent) => void,
+): EventSubscription {
+  return coreNative.addListener('onVirtualHeading', cb)
 }
 
 /**

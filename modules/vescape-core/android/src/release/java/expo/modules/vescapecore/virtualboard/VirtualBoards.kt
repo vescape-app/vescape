@@ -24,7 +24,6 @@ internal object VirtualBoards {
         handler: Handler,
         listener: SessionTransportListener,
         dispatchListener: ((() -> Unit) -> Unit),
-        onLocation: (ReplayLocation) -> Unit,
     ): VirtualBoardLink? = null
 
     @Suppress("UNUSED_PARAMETER")
@@ -34,4 +33,13 @@ internal object VirtualBoards {
         onDevice: (VirtualHubDevice) -> Unit,
         onDeviceLost: (String) -> Unit,
     ): VirtualHubScan? = null
+
+    @Suppress("UNUSED_PARAMETER")
+    fun world(
+        context: Context,
+        handler: Handler,
+        onState: (VirtualWorldState) -> Unit,
+        onLocation: (ReplayLocation) -> Unit,
+        onHeading: (Double?) -> Unit,
+    ): VirtualWorldHandle? = null
 }

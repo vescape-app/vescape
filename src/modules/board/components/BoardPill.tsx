@@ -1,4 +1,6 @@
-import { Pressable, StyleSheet, View } from 'react-native'
+import { useEffect, useRef, useState } from 'react'
+import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native'
+import * as Haptics from 'expo-haptics'
 import {
   EngineIcon,
   PowerIcon,
@@ -6,9 +8,12 @@ import {
   WarningDiamondIcon,
   type Icon,
 } from 'phosphor-react-native'
+import { cancelAnimation, Easing, useSharedValue, withTiming } from 'react-native-reanimated'
 import type { BoardWarningSeverity } from 'vescape-core'
 
+import { ProgressRing } from '@/components/base/ProgressRing'
 import { Text } from '@/components/base/Text'
+import { Touchable } from '@/components/base/Touchable'
 import { useAccentColor } from '@/components/controls/accent'
 import { SurfaceProvider, useSurfaceColors } from '@/components/controls/surface'
 import { severityStatus } from '@/modules/board/constants/boardWarnings'
@@ -30,6 +35,8 @@ interface BoardPillProps {
   bleStatus: string
   onOpenSelector: () => void
   onDisconnect: () => void
+  onPowerOff?: () => void
+  poweringOff?: boolean
   onConnect?: () => void
   onStopRecording?: () => void
   warning?: PillAction & { severity: BoardWarningSeverity }
@@ -51,6 +58,8 @@ export function BoardPill({
   bleStatus,
   onOpenSelector,
   onDisconnect,
+  onPowerOff,
+  poweringOff = false,
   onConnect,
   onStopRecording,
   warning,
@@ -92,12 +101,10 @@ export function BoardPill({
           </Text>
         </Pressable>
         {canDisconnect ? (
-          <BoardPillButton
-            icon={PowerIcon}
-            onPress={onDisconnect}
-            label="Disconnect board"
-            testID="board-disconnect-button"
-            color={theme.status.error.color}
+          <BoardPillPowerButton
+            onDisconnect={onDisconnect}
+            onPowerOff={onPowerOff}
+            poweringOff={poweringOff}
           />
         ) : onConnect ? (
           <BoardPillButton
@@ -137,6 +144,134 @@ export function BoardPill({
         )}
       </SurfaceProvider>
     </View>
+  )
+}
+
+const POWER_OFF_HOLD_GRACE_MS = 300
+const POWER_OFF_HOLD_DURATION_MS = 1000
+const POWER_OFF_RING_DIM = 30
+
+function BoardPillPowerButton({
+  onDisconnect,
+  onPowerOff,
+  poweringOff,
+}: {
+  onDisconnect: () => void
+  onPowerOff?: () => void
+  poweringOff: boolean
+}) {
+  const foreground = useAccentColor(theme.status.error.color, 'icon')
+  const holdProgress = useSharedValue(0)
+  const [holding, setHolding] = useState(false)
+  const graceTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const completeTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const swallowNextPress = useRef(false)
+
+  const clearTimers = () => {
+    if (graceTimer.current) {
+      clearTimeout(graceTimer.current)
+      graceTimer.current = null
+    }
+    if (completeTimer.current) {
+      clearTimeout(completeTimer.current)
+      completeTimer.current = null
+    }
+  }
+
+  const activeHolding = holding && Boolean(onPowerOff) && !poweringOff
+
+  useEffect(() => clearTimers, [])
+
+  useEffect(() => {
+    if (!onPowerOff || poweringOff) {
+      clearTimers()
+    }
+  }, [onPowerOff, poweringOff])
+
+  useEffect(() => {
+    if (activeHolding) {
+      holdProgress.set(
+        withTiming(1, {
+          duration: POWER_OFF_HOLD_DURATION_MS,
+          easing: Easing.linear,
+        }),
+      )
+    } else {
+      cancelAnimation(holdProgress)
+      holdProgress.set(0)
+    }
+  }, [activeHolding, holdProgress])
+
+  const handlePressIn = () => {
+    swallowNextPress.current = false
+    if (!onPowerOff || poweringOff) return
+    clearTimers()
+    setHolding(false)
+    graceTimer.current = setTimeout(() => {
+      graceTimer.current = null
+      swallowNextPress.current = true
+      setHolding(true)
+    }, POWER_OFF_HOLD_GRACE_MS)
+    completeTimer.current = setTimeout(() => {
+      completeTimer.current = null
+      swallowNextPress.current = true
+      clearTimers()
+      setHolding(false)
+      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium)
+      onPowerOff()
+    }, POWER_OFF_HOLD_GRACE_MS + POWER_OFF_HOLD_DURATION_MS)
+  }
+
+  const handlePressOut = () => {
+    clearTimers()
+    setHolding(false)
+  }
+
+  const handlePress = () => {
+    if (poweringOff) return
+    if (swallowNextPress.current) {
+      swallowNextPress.current = false
+      return
+    }
+    onDisconnect()
+  }
+
+  return (
+    <>
+      <View style={styles.divider} />
+      <View collapsable={false}>
+        <Touchable
+          style={[styles.button, poweringOff && styles.disabled]}
+          disabled={poweringOff}
+          busy={poweringOff}
+          onPress={handlePress}
+          onPressIn={handlePressIn}
+          onPressOut={handlePressOut}
+          testID="board-disconnect-button"
+          accessibilityLabel="Disconnect board"
+          accessibilityHint={onPowerOff ? 'Hold to power off controller' : undefined}
+          accessibilityActions={
+            onPowerOff ? [{ name: 'powerOff', label: 'Power off controller' }] : undefined
+          }
+          onAccessibilityAction={(event) => {
+            if (event.nativeEvent.actionName === 'powerOff' && onPowerOff && !poweringOff) {
+              onPowerOff()
+            }
+          }}
+        >
+          {activeHolding ? (
+            <View pointerEvents="none" style={styles.holdRing}>
+              <ProgressRing dim={POWER_OFF_RING_DIM} color={foreground} progress={holdProgress} />
+            </View>
+          ) : null}
+          {poweringOff ? (
+            <ActivityIndicator size="small" color={foreground} />
+          ) : (
+            <PowerIcon size={14} color={foreground} weight="bold" />
+          )}
+        </Touchable>
+      </View>
+    </>
   )
 }
 
@@ -220,6 +355,13 @@ const styles = StyleSheet.create({
     backgroundColor: theme.control.divider,
   },
   button: { width: 38, height: 38, alignItems: 'center', justifyContent: 'center' },
+  holdRing: {
+    position: 'absolute',
+    width: POWER_OFF_RING_DIM,
+    height: POWER_OFF_RING_DIM,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   disabled: { opacity: 0.4 },
   pressed: { opacity: 0.7 },
 })

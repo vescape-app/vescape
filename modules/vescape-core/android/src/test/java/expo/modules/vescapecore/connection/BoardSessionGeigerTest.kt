@@ -314,9 +314,9 @@ class BoardSessionGeigerTest {
         val linkCues = mutableListOf<Pair<BoardLinkCue, Boolean>>()
         val singles = mutableListOf<String>()
 
-        override fun prepare(Specs: List<String>) = Unit
+        override fun prepare(Specs: List<String>, criticalTts: Boolean) = Unit
         override fun updateSessionSpeed(speedKmh: Double?) = Unit
-        override fun updateGeiger(ruleId: String, spec: String, rangeDepth: Double) {
+        override fun updateGeiger(ruleId: String, spec: String, rangeDepth: Double, requestedAt: Long) {
             activeGeiger[ruleId] = rangeDepth
         }
 

@@ -10,9 +10,14 @@ import expo.modules.vescapecore.database.AppSettings
 
 internal interface AlertFeedbackSink {
     val presetVoiceEnabled: Boolean
-    fun prepare(Specs: List<String>)
+    fun prepare(Specs: List<String>, criticalTts: Boolean = false)
     fun updateSessionSpeed(speedKmh: Double?)
-    fun updateGeiger(ruleId: String, spec: String, rangeDepth: Double)
+    fun updateGeiger(
+        ruleId: String,
+        spec: String,
+        rangeDepth: Double,
+        requestedAt: Long = SystemClock.uptimeMillis(),
+    )
     fun stopGeiger(ruleId: String)
     fun speakVoice(
         announcement: VoiceAnnouncement,
@@ -63,7 +68,8 @@ internal class AlertCoordinator(
         for (ruleId in stale) feedback().stopGeiger(ruleId)
         activeGeigerRuleIds = activeGeigerRuleIds.intersect(geigerRuleIds) - stale
         rules = value
-        feedback().prepare(value.map { it.spec })
+        val criticalTts = value.any { (it.controlId == "speed" || it.controlId == "duty") && parseTtsAlertSound(it.spec) != null }
+        feedback().prepare(value.map { it.spec }, criticalTts = criticalTts)
         engine.resetAlertState()
     }
 

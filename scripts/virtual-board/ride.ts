@@ -24,8 +24,6 @@ const PACK_RESISTANCE_OHM = 0.12
 const PAD_ADC_V = 3.1
 const MAX_ACCEL_MPS2 = 2
 const MAX_BRAKE_MPS2 = 4.5
-const FIX_INTERVAL_MS = 1000
-const METERS_PER_DEG_LAT = 111_320
 
 export const RUN_STATE = {
   startup: 0,
@@ -123,8 +121,6 @@ export interface RideSnapshot {
   odometerKm: number
   cellVoltages: number[]
   headingDeg: number
-  latitude: number
-  longitude: number
 }
 
 const OCV_CURVE: [number, number][] = [
@@ -198,10 +194,11 @@ export class RideModel {
   private ampHoursCharged = 0
   private wattHours = 0
   private wattHoursCharged = 0
+  private readonly originLatitude: number
+  private readonly originLongitude: number
+  private readonly originHeadingDeg: number
   private headingDeg = 0
-  private latitude: number
-  private longitude: number
-  private fixClockMs = 0
+  private stepDistanceM = 0
   private replayPositionMs = 0
   private replayCursor = 0
   private replayFixCursor = 0
@@ -224,9 +221,40 @@ export class RideModel {
     this.odometerBaseM = this.template[3] >= 2 ? readFloat32Auto(this.template, 35) : 0
     this.coolDown()
     const origin = profile.fixes[0]
-    this.latitude = origin?.latitude ?? 51.1079
-    this.longitude = origin?.longitude ?? 17.0385
-    this.headingDeg = origin?.bearingDeg ?? 0
+    this.originLatitude = origin?.latitude ?? 51.1079
+    this.originLongitude = origin?.longitude ?? 17.0385
+    this.originHeadingDeg = origin?.bearingDeg ?? 0
+    this.headingDeg = this.originHeadingDeg
+  }
+
+  origin(): { latitude: number; longitude: number; headingDeg: number } {
+    return {
+      latitude: this.originLatitude,
+      longitude: this.originLongitude,
+      headingDeg: this.originHeadingDeg,
+    }
+  }
+
+  takeMotion(): {
+    distanceM: number
+    speedMps: number
+    bearingDeg: number
+    moving: boolean
+    replaying: boolean
+    fixes: RecordedFix[]
+  } {
+    const distanceM = this.stepDistanceM
+    this.stepDistanceM = 0
+    const fixes = this.pendingFixes
+    this.pendingFixes = []
+    return {
+      distanceM,
+      speedMps: this.speedMps,
+      bearingDeg: this.headingDeg,
+      moving: Math.abs(this.speedMps) > 0.01 || Math.abs(distanceM) > 1e-6 || this.engaged,
+      replaying: this.mode === 'replay',
+      fixes,
+    }
   }
 
   reset(): void {
@@ -246,6 +274,11 @@ export class RideModel {
     this.motorCurrentA = 0
     this.batteryCurrentA = 0
     this.soc = START_SOC
+    this.stepDistanceM = 0
+    this.replayPositionMs = 0
+    this.replayCursor = 0
+    this.replayFixCursor = 0
+    this.pendingFixes = []
     this.coolDown()
   }
 
@@ -290,10 +323,15 @@ export class RideModel {
     this.replayPositionMs = 0
     this.replayCursor = 0
     this.replayFixCursor = 0
+    this.stepDistanceM = 0
+    this.pendingFixes = []
   }
 
   startLive(): void {
     this.mode = 'live'
+    this.speedMps = 0
+    this.stepDistanceM = 0
+    this.pendingFixes = []
   }
 
   get mounted(): boolean {
@@ -455,24 +493,7 @@ export class RideModel {
     const distance = this.speedMps * dtS
     this.distanceM += distance
     this.distanceAbsM += Math.abs(distance)
-    const headingRad = (this.headingDeg * Math.PI) / 180
-    this.latitude += (distance * Math.cos(headingRad)) / METERS_PER_DEG_LAT
-    this.longitude +=
-      (distance * Math.sin(headingRad)) /
-      (METERS_PER_DEG_LAT * Math.cos((this.latitude * Math.PI) / 180))
-    this.fixClockMs += dtS * 1000
-    if (this.fixClockMs >= FIX_INTERVAL_MS) {
-      this.fixClockMs -= FIX_INTERVAL_MS
-      this.pendingFixes.push({
-        t: 0,
-        latitude: this.latitude,
-        longitude: this.longitude,
-        speedMps: Math.abs(this.speedMps),
-        bearingDeg: this.headingDeg,
-        accuracyM: 4,
-        altitudeM: 120,
-      })
-    }
+    this.stepDistanceM += distance
   }
 
   private stepReplay(dtMs: number): void {
@@ -493,14 +514,10 @@ export class RideModel {
       this.replayFixCursor < fixes.length &&
       fixes[this.replayFixCursor].t <= this.replayPositionMs
     ) {
-      this.pendingFixes.push(fixes[this.replayFixCursor++])
+      const fix = fixes[this.replayFixCursor++]
+      if (fix.bearingDeg != null) this.headingDeg = ((fix.bearingDeg % 360) + 360) % 360
+      this.pendingFixes.push(fix)
     }
-  }
-
-  takeFixes(): RecordedFix[] {
-    const fixes = this.pendingFixes
-    this.pendingFixes = []
-    return fixes
   }
 
   private replayFrame(): Uint8Array | null {
@@ -671,8 +688,6 @@ export class RideModel {
       odometerKm: fault || frame.length < 42 ? 0 : readFloat32Auto(frame, 35) / 1000,
       cellVoltages: this.cellVoltages(),
       headingDeg: this.headingDeg,
-      latitude: this.latitude,
-      longitude: this.longitude,
     }
   }
 }

@@ -3,6 +3,7 @@ import { defaultFaults } from './board.ts'
 import type { BoardHardware } from './profile.ts'
 import type { RideInput, RideOverrides, RideSettings, RideSnapshot } from './ride.ts'
 import { defaultOverrides } from './ride.ts'
+import type { WorldControl, WorldSnapshot } from './world.ts'
 
 export type Control =
   | { type: 'input'; input: Partial<RideInput> }
@@ -15,6 +16,7 @@ export type Control =
   | { type: 'mode'; mode: 'live' | 'replay' }
   | { type: 'soc'; soc: number }
   | { type: 'scenario'; name: ScenarioName }
+  | { type: 'world'; control: WorldControl }
 
 export const SCENARIOS = {
   reset: 'Healthy link, board standing still and cool, default settings',
@@ -48,6 +50,7 @@ export interface VirtualBoardState {
   input: RideInput
   settings: RideSettings
   overrides: RideOverrides
+  world: WorldSnapshot
   scenarios: typeof SCENARIOS
   links: { local: string; lan: string | null }
 }
@@ -115,9 +118,16 @@ function scenario(name: ScenarioName, board: VirtualBoard): void {
   }
 }
 
-export function applyControl(control: Control, board: VirtualBoard): void {
+export function applyControl(
+  control: Control,
+  board: VirtualBoard,
+  applyWorld?: (control: WorldControl) => void,
+): void {
   const { ride } = board
   switch (control.type) {
+    case 'world':
+      applyWorld?.(control.control)
+      return
     case 'input':
       if (control.input.throttle && ride.cruising) ride.setCruise(null)
       Object.assign(ride.input, control.input)

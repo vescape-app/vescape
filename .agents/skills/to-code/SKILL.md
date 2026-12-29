@@ -39,7 +39,7 @@ Extract id. Missing -> ask.
 
 1. **Understand**: Goal, AC, unknowns. Vague/blocked -> stop, ask 1 question. Conflicts `GLOSSARY.md`/ADR -> surface first.
 2. **Plan**: Smallest coherent impl. Name files. Start from ticket `## Likely files`, verify. Match existing conventions.
-3. **Implement**: Focused edits. `bun` for everything. Follow `AGENTS.md` and the repo's architecture docs. When touching shared wire contracts or mirrored schemas, inspect the sibling repos (`../vescape`, `../vescape-server`, `../vescape-web`). Don't drift. No scope creep.
+3. **Implement**: Focused edits. `bun` for everything. Follow `AGENTS.md` and the repo's architecture docs. When touching shared wire contracts or mirrored schemas, inspect the sibling repos (`../vescape`, `../vescape-server`, `../vescape-web`). Never add a Breaker unasked; only wire one if the ticket or spec explicitly names it, strictly at its designated seam. Don't drift. No scope creep.
 4. **Verify**: `bun run typecheck` + focused `bun test <file>` first. Broader if blast radius wide. Can't run -> say why.
 5. **Report**: Ticket id. Files + behavior. Verify cmds + results. Real risks/follow-ups only.
 6. **Commit on request**: Include id. Format: `<summary> #<id>`. Ex: `Expand delta chain in sanitizer #9`. Multi-ticket -> all ids first line.

@@ -3,8 +3,10 @@ package expo.modules.vescapecore
 import expo.modules.kotlin.functions.Coroutine
 import expo.modules.kotlin.modules.ModuleDefinition
 import expo.modules.vescapecore.appstatus.AppStatusCoordinator
+import expo.modules.vescapecore.breakers.BreakerCoordinator
 import expo.modules.vescapecore.connection.BoardSessionLaunch
 import expo.modules.vescapecore.location.LegalModeService
+import expo.modules.vescapecore.location.LegalPolicyCoordinator
 import expo.modules.vescapecore.navigation.NavigationController
 import expo.modules.vescapecore.navigation.NavigationTargetService
 import expo.modules.vescapecore.runtime.FrontendOwner
@@ -22,7 +24,9 @@ import expo.modules.vescapecore.weather.WeatherCoordinator
  */
 class VescapeSettingsModule : VescapeModuleBase() {
   private var appStatusUnsub: (() -> Unit)? = null
+  private var breakersUnsub: (() -> Unit)? = null
   private var serviceConfigUnsub: (() -> Unit)? = null
+  private var legalPoliciesUnsub: (() -> Unit)? = null
   private var weatherUnsub: (() -> Unit)? = null
   private val legalModeService by lazy { LegalModeService(appCtx) }
 
@@ -34,7 +38,12 @@ class VescapeSettingsModule : VescapeModuleBase() {
     observeEvents(*SETTINGS_EVENTS) { event ->
       when (event) {
         "onAppStatus" -> sendEvent("onAppStatus", mapOf("status" to AppStatusCoordinator.get(context).current?.toMap()))
+        "onBreakers" -> sendEvent("onBreakers", BreakerCoordinator.get(context).current.toMap())
         "onServiceConfig" -> sendEvent("onServiceConfig", mapOf("config" to ServiceConfigCoordinator.get(context).current.toMap()))
+        "onLegalPolicies" -> sendEvent(
+          "onLegalPolicies",
+          mapOf("json" to LegalPolicyCoordinator.get(context).current.json),
+        )
         "onNavigation" -> sendEvent(
           "onNavigation",
           mapOf(
@@ -59,11 +68,23 @@ class VescapeSettingsModule : VescapeModuleBase() {
       appStatusUnsub = AppStatusCoordinator.get(context).addChangeListener { status ->
         emitIfObserved("onAppStatus", mapOf("status" to status?.toMap()))
       }
+      // @parity /modules/vescape-core/ios/VescapeSettingsModule.swift `sendBreakers`
+      // @parity /modules/vescape-core/src/index.ts `BreakersEvent`
+      breakersUnsub?.invoke()
+      breakersUnsub = BreakerCoordinator.get(context).addChangeListener { snapshot ->
+        emitIfObserved("onBreakers", snapshot.toMap())
+      }
       // @parity /modules/vescape-core/ios/VescapeSettingsModule.swift `sendServiceConfig`
       // @parity /modules/vescape-core/src/index.ts `ServiceConfigEvent`
       serviceConfigUnsub?.invoke()
       serviceConfigUnsub = ServiceConfigCoordinator.get(context).addChangeListener { config ->
         emitIfObserved("onServiceConfig", mapOf("config" to config.toMap()))
+      }
+      // @parity /modules/vescape-core/ios/VescapeSettingsModule.swift `sendLegalPolicies`
+      // @parity /modules/vescape-core/src/index.ts `LegalPoliciesEvent`
+      legalPoliciesUnsub?.invoke()
+      legalPoliciesUnsub = LegalPolicyCoordinator.get(context).addChangeListener { document ->
+        emitIfObserved("onLegalPolicies", mapOf("json" to document.json))
       }
       // @parity /modules/vescape-core/ios/VescapeSettingsModule.swift `sendWeather`
       // @parity /modules/vescape-core/src/index.ts `WeatherEvent`
@@ -80,8 +101,12 @@ class VescapeSettingsModule : VescapeModuleBase() {
       }
       appStatusUnsub?.invoke()
       appStatusUnsub = null
+      breakersUnsub?.invoke()
+      breakersUnsub = null
       serviceConfigUnsub?.invoke()
       serviceConfigUnsub = null
+      legalPoliciesUnsub?.invoke()
+      legalPoliciesUnsub = null
       weatherUnsub?.invoke()
       weatherUnsub = null
       teardownBase()
@@ -243,8 +268,19 @@ class VescapeSettingsModule : VescapeModuleBase() {
     // @parity /modules/vescape-core/ios/VescapeSettingsModule.swift `getAppStatus`
     Function("getAppStatus") { AppStatusCoordinator.get(context).current?.toMap() }
 
+    // @parity /modules/vescape-core/ios/VescapeSettingsModule.swift `getBreakers`
+    Function("getBreakers") { BreakerCoordinator.get(context).current.toMap() }
+
+    // @parity /modules/vescape-core/ios/VescapeSettingsModule.swift `setBreakerOverride`
+    Function("setBreakerOverride") { key: String, enabled: Boolean? ->
+      BreakerCoordinator.get(context).setOverride(key, enabled)
+    }
+
     // @parity /modules/vescape-core/ios/VescapeSettingsModule.swift `getServiceConfig`
     Function("getServiceConfig") { ServiceConfigCoordinator.get(context).current.toMap() }
+
+    // @parity /modules/vescape-core/ios/VescapeSettingsModule.swift `getLegalPolicies`
+    Function("getLegalPolicies") { LegalPolicyCoordinator.get(context).current.json }
 
     // @parity /modules/vescape-core/ios/VescapeSettingsModule.swift `getWeather`
     Function("getWeather") { WeatherCoordinator.get().current?.toMap() }
@@ -286,7 +322,9 @@ class VescapeSettingsModule : VescapeModuleBase() {
     val frontendOwner = FrontendOwner()
     val SETTINGS_EVENTS = arrayOf(
       "onAppStatus",
+      "onBreakers",
       "onServiceConfig",
+      "onLegalPolicies",
       "onNavigation",
       "onRouteProgress",
       "onWeather",

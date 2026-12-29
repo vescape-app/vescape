@@ -141,6 +141,14 @@ internal object EffectsPackAssets {
         }.toMap().also { cached = it }
     }
 
+    /**
+     * @parity /modules/vescape-core/ios/alerts/EffectsPacks.swift `effectsPackSlotFiles`
+     */
+    fun packSlots(context: Context, pack: String): Map<String, String> {
+        val prefix = "${effectsPackId(pack)}/"
+        return slots(context).filterKeys { it.startsWith(prefix) }
+    }
+
     fun has(context: Context, pack: String, slot: String): Boolean = "${effectsPackId(pack)}/$slot" in slots(context)
 
     fun packSlot(context: Context, pack: String, slot: String): String = lookupSlot(slot, { false }) { has(context, pack, it) }

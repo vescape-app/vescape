@@ -22,6 +22,7 @@ import {
   COMM_GET_MCCONF,
   COMM_PING_CAN,
   COMM_SET_CUSTOM_CONFIG,
+  COMM_SHUTDOWN,
   FrameReassembler,
   REFLOAT_GET_ALLDATA,
   REFLOAT_MAGIC,
@@ -231,6 +232,31 @@ describe('power', () => {
     await settle(350)
     expect(app.messages.at(-1)?.type).toBe('found')
     expect(visibility).toEqual([false, true])
+  })
+
+  test('COMM_SHUTDOWN powers off stationary board and ignores moving board', async () => {
+    const board = await poweredBoard()
+    const app = new FakeApp()
+    board.attach(app)
+    board.handleText({ type: 'connect' })
+    await settle()
+
+    Object.assign(board.ride.input, { leftPad: true, rightPad: true, throttle: 1 })
+    rideFor(2, board.ride)
+    board.handleBinary(request([COMM_SHUTDOWN, 0, 0]))
+    await settle()
+    expect(board.powered).toBe(true)
+
+    Object.assign(board.ride.input, { leftPad: false, rightPad: false, throttle: 0 })
+    rideFor(5, board.ride)
+    board.handleBinary(request([COMM_SHUTDOWN, 0, 0]))
+    await settle()
+    expect(board.powered).toBe(false)
+    expect(app.messages.at(-1)).toEqual({
+      type: 'lost',
+      status: LINK_LOST_STATUS,
+      message: 'board powered off',
+    })
   })
 })
 

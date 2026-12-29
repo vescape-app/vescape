@@ -71,6 +71,20 @@ struct AppStatusVersion: Equatable {
 struct AppStatus: Equatable {
   let version: AppStatusVersion
   let messages: [CommunityMessage]
+  let legalPoliciesVersion: String?
+  let breakers: Set<String>?
+
+  init(
+    version: AppStatusVersion,
+    messages: [CommunityMessage],
+    legalPoliciesVersion: String?,
+    breakers: Set<String>? = nil
+  ) {
+    self.version = version
+    self.messages = messages
+    self.legalPoliciesVersion = legalPoliciesVersion
+    self.breakers = breakers
+  }
 
   func toMap() -> [String: Any?] {
     ["version": version.toMap(), "messages": messages.map { $0.toMap() }]
@@ -86,7 +100,24 @@ func decodeAppStatus(_ body: Data) -> AppStatus? {
   guard let versionJson = root["version"] as? [String: Any],
         let version = decodeVersion(versionJson)
   else { return nil }
-  return AppStatus(version: version, messages: decodeMessages(root["messages"]))
+  return AppStatus(
+    version: version,
+    messages: decodeMessages(root["messages"]),
+    legalPoliciesVersion: root.nonEmptyString("legalPoliciesVersion"),
+    breakers: decodeBreakers(root["breakers"])
+  )
+}
+
+private func decodeBreakers(_ value: Any?) -> Set<String>? {
+  guard let array = value as? [Any] else { return nil }
+  var keys = Set<String>()
+  for entry in array {
+    guard let raw = entry as? String else { return nil }
+    let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmed.isEmpty else { return nil }
+    keys.insert(trimmed)
+  }
+  return keys
 }
 
 private func decodeVersion(_ json: [String: Any]) -> AppStatusVersion? {

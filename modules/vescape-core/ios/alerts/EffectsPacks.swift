@@ -92,15 +92,23 @@ internal func appCueVoiceKey(_ cue: String) -> String? {
 internal func effectsPackSlotFiles(root: URL) -> [String: URL] {
   var files: [String: URL] = [:]
   for pack in effectsPackIds {
-    let dir = root.appendingPathComponent("effects-\(pack)")
-    // intentional-suppression: a missing or corrupt bundled manifest is reported by the player
-    guard
-      let data = try? Data(contentsOf: dir.appendingPathComponent("pack.json")),
-      let manifest = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-      let slots = manifest["slots"] as? [String: String]
-    else { continue }
-    for (slot, file) in slots { files["\(pack)/\(slot)"] = dir.appendingPathComponent(file) }
+    for (key, url) in effectsPackSlotFiles(root: root, pack: pack) { files[key] = url }
   }
+  return files
+}
+
+/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/alerts/EffectsPacks.kt `packSlots`
+internal func effectsPackSlotFiles(root: URL, pack: String) -> [String: URL] {
+  let id = effectsPackId(pack)
+  let dir = root.appendingPathComponent("effects-\(id)")
+  // intentional-suppression: a missing or corrupt bundled manifest is reported by the player
+  guard
+    let data = try? Data(contentsOf: dir.appendingPathComponent("pack.json")),
+    let manifest = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+    let slots = manifest["slots"] as? [String: String]
+  else { return [:] }
+  var files: [String: URL] = [:]
+  for (slot, file) in slots { files["\(id)/\(slot)"] = dir.appendingPathComponent(file) }
   return files
 }
 

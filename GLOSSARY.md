@@ -294,6 +294,10 @@ _Avoid_: Posi switch, dual switch
 The jurisdiction rules currently applicable across Boards, including the Legal Speed Limit, Legal Warning Speed, and Legal Road Status.
 _Avoid_: Legal Mode policy, legal settings
 
+**Legal Policy Document**:
+The published set of **Legal Policies** for all supported countries, with a version that changes with its content. The app downloads it when App Status reports another version and keeps the last one for offline use; the map and **Legal Mode** always use the same active document.
+_Avoid_: Legal catalog, policy file, legal limits data
+
 **Legal Mode**:
 A durable per-Board choice to apply the current Legal Policy through mandatory speed warnings and board-enforced constraints.
 _Avoid_: Legal Policy, Police mode, cop mode, inspection mode
@@ -474,6 +478,10 @@ _Avoid_: Force Update, hard block, kill switch
 A server-authored, rider-facing communication that may inform, warn, or announce without changing capability availability.
 _Avoid_: Release warning, push notification, server error
 
+**Breaker**:
+An operator-controlled switch for one shipped app capability, resolved by the Vescape server on App Status and persisted natively on the phone. Off per platform until turned on for a minimum app version, optionally excluding a blocked SemVer range, and tripped by hand when needed. Never automatic, never deleted once shipped, and turning one off never ends running Board work.
+_Avoid_: Feature flag, kill switch, circuit breaker, open, closed
+
 **Ride Notice**:
 A short-lived, rider-facing card that a native source posts on the phone so the rider can see what needs attention: severity, title, details and, optionally, a location and phone-only actions such as Show on map. Keyed per source, so a re-post updates it in place. It ends when the source clears it or it expires, is never saved, and a dismiss on the phone or the **Watch Mirror** dismisses it on both. The wrist mirrors it as a card with a haptic. It never becomes a system notification, but it shows on the ride notification or Live Activity while one exists. It is not an **Announcement Queue** item (sound), a **Board Warning** (durable Board finding) or a **Community Message** (server-authored).
 _Avoid_: Notification, alert, toast, banner, inbox
@@ -633,7 +641,7 @@ _Avoid_: Hazard signal, warning, POI, map point
 - A **Tune Preview** derives an idealized board-angle response from one **Tune Profile** and never predicts whether the **Board** can physically achieve it.
 - A **Pitch Input** adds pitch error over time without directly commanding speed or motor power.
 - A **Posi Sensor** setting belongs to a **Tune Profile** when the board firmware exposes that Refloat field.
-- One current **Legal Policy** is selected automatically from the first resolvable GPS Fix, changes only on explicit refresh, and applies to every Board without per-Board snapshots.
+- One current **Legal Policy** is selected automatically from the first resolvable GPS Fix, and its country changes only on explicit refresh. It applies to every Board without per-Board snapshots, and its rules follow the active **Legal Policy Document**.
 - **Legal Mode** belongs to one **Board**, requires a resolved **Legal Policy** plus a live **Board Session** with trusted link integrity to enable, and remains enabled until explicitly disabled.
 - **Legal Mode** can always be disabled, even when its Board is disconnected or no **Legal Policy** is available.
 - A **Legal Warning Speed** is lower than its **Legal Speed Limit**; **Legal Road Status** may warn without removing Legal Mode.

@@ -280,7 +280,7 @@ final class RideTogetherObserverTests: XCTestCase {
     h.clock.advance(0)
     h.observer.start("wss://example.com/ws/ride-together")
     h.ready()
-    for expectedDelay: Int64 in [500, 1_000, 2_000, 4_000, 8_000, 15_000, 30_000, 30_000] {
+    for expectedDelay: Int64 in [500, 1_000, 2_000, 3_000, 3_000] {
       let count = h.links.count
       h.drop()
       h.clock.advance(expectedDelay - 1)
@@ -341,8 +341,11 @@ final class RideTogetherObserverTests: XCTestCase {
     h.observer.stop()
   }
 
-  func testServerReplacedRevokedAnd429ClosesJumpPastFastRetriesAndApplyJitter() {
+  func testServerReplacedRevokedAnd429ClosesEscalateOnPenalizedScheduleEvenWhileSharing() {
     let h = RelayHarness()
+    h.observer.loadPublicRide(PublicRideSwitch(on: true, until: nil), accountId: "acc")
+    h.observer.setBoardConnected(true)
+    h.clock.advance(0)
     h.observer.start("wss://example.com/ws/ride-together")
     h.ready()
     h.clock.advance(20_000)
@@ -372,6 +375,13 @@ final class RideTogetherObserverTests: XCTestCase {
     XCTAssertEqual(h.links.count, afterRateLimit)
     h.clock.advance(1)
     XCTAssertEqual(h.links.count, afterRateLimit + 1)
+
+    let beforeSignIn = h.links.count
+    h.drop(closeCode: 4002)
+    h.token = "fresh-token"
+    h.observer.setAccount("acc")
+    XCTAssertEqual(h.links.count, beforeSignIn + 1)
+    XCTAssertEqual(h.links.last!.request.value(forHTTPHeaderField: "Authorization"), "Bearer fresh-token")
     h.observer.stop()
   }
 

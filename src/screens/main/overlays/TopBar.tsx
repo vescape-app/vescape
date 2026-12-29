@@ -1,15 +1,17 @@
-import { useMemo } from 'react'
-import { StyleSheet, useWindowDimensions, View } from 'react-native'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { AccessibilityInfo, Platform, useWindowDimensions, View } from 'react-native'
 import {
   ArrowFatLinesUpIcon,
   ArrowsClockwiseIcon,
   DatabaseIcon,
   GearSixIcon,
+  PowerIcon,
   type Icon,
 } from 'phosphor-react-native'
 import { router } from 'expo-router'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
+import { Text } from '@/components/base/Text'
 import { BoardSelectorSheet } from '@/modules/board/components/BoardSelectorSheet'
 import { EdgeDrawer } from '@/components/overlays/EdgeDrawer'
 import { useOverlay } from '@/components/overlays/useOverlay'
@@ -18,6 +20,9 @@ import { SocialTrigger } from '@/screens/main/overlays/SocialTrigger'
 import { SettingsSheet } from '@/screens/main/overlays/SettingsSheet'
 import { ConnectedBoardPill } from '@/modules/board/components/ConnectedBoardPill'
 import { BoardIssueDrawers } from '@/modules/board/components/BoardIssueDrawers'
+import type { BoardPowerOffFeedback } from '@/modules/board/lib/boardPowerOffFeedback'
+import { useAccentColor } from '@/components/controls/accent'
+import { useSurfaceColors } from '@/components/controls/surface'
 import { BoardSelectorAccessories } from '@/screens/main/overlays/BoardSelectorAccessories'
 import { AccessoryIcon } from '@/modules/accessories/constants/accessoryIcon'
 import {
@@ -40,6 +45,7 @@ import { useBackupSlot } from '@/modules/profile/hooks/useBackupSlot'
 import type { MapSelection } from '@/modules/map/lib/mapSelection'
 import { DASH } from '@/helpers/format'
 import { useFormat } from '@/hooks/useFormat'
+import { createThemedStyles } from '@/hooks/createThemedStyles'
 import { useMapStore } from '@/modules/map/store/mapStore'
 import { useSelectedBoardRailColor } from '@/modules/ride-together/lib/selectedBoardRailColor'
 import { ActiveNavigationTopBar } from '@/screens/main/overlays/ActiveNavigationTopBar'
@@ -82,6 +88,7 @@ export function TopBar({
   onNavigationPress,
   onCancelNavigation,
 }: TopBarProps) {
+  const styles = useStyles()
   const { formatDistance } = useFormat()
   const insets = useSafeAreaInsets()
   const { width } = useWindowDimensions()
@@ -91,6 +98,33 @@ export function TopBar({
   const warningsDrawer = useOverlay()
   const faultsDrawer = useOverlay()
   const settingsDrawer = useOverlay()
+  const [powerOffFeedback, setPowerOffFeedback] = useState<BoardPowerOffFeedback | null>(null)
+  const powerOffTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  const handlePowerOffFeedback = useCallback((feedback: BoardPowerOffFeedback) => {
+    setPowerOffFeedback(feedback)
+    if (Platform.OS === 'ios') {
+      AccessibilityInfo.announceForAccessibility(feedback.message)
+    }
+    if (powerOffTimerRef.current) clearTimeout(powerOffTimerRef.current)
+    powerOffTimerRef.current = setTimeout(() => {
+      powerOffTimerRef.current = null
+      setPowerOffFeedback(null)
+    }, 3000)
+  }, [])
+
+  useEffect(
+    () => () => {
+      if (powerOffTimerRef.current) clearTimeout(powerOffTimerRef.current)
+    },
+    [],
+  )
+  const controlSurface = useSurfaceColors('control')
+  const powerOffIconColor = useAccentColor(
+    powerOffFeedback?.variant === 'error' ? theme.status.error.color : theme.status.success.color,
+    'icon',
+    'control',
+  )
   const riderColor = useSelectedBoardRailColor() ?? theme.palette.green.color
   const routeProgress = useMapStore((s) => s.routeProgress)
 
@@ -170,6 +204,7 @@ export function TopBar({
                 onOpenSelector={openSelector}
                 onDisconnect={onDisconnect}
                 onConnect={onConnect}
+                onPowerOffFeedback={handlePowerOffFeedback}
               />
             }
             maxWidth={Math.min(boardPillMaxWidth, 240)}
@@ -195,6 +230,7 @@ export function TopBar({
             onOpenSelector={openSelector}
             onDisconnect={onDisconnect}
             onConnect={onConnect}
+            onPowerOffFeedback={handlePowerOffFeedback}
           />
         )}
         <View style={styles.iconRight}>
@@ -217,6 +253,20 @@ export function TopBar({
           />
         </View>
       </View>
+      {powerOffFeedback ? (
+        <View pointerEvents="none" style={styles.feedbackWrap}>
+          <View
+            style={styles.feedbackPill}
+            testID="board-power-off-feedback"
+            accessibilityLiveRegion="polite"
+          >
+            <PowerIcon size={13} color={powerOffIconColor} weight="bold" />
+            <Text variant="hint" weight="700" style={{ color: controlSurface.text }}>
+              {powerOffFeedback.message}
+            </Text>
+          </View>
+        </View>
+      ) : null}
       <EdgeDrawer {...settingsDrawer.props} edge="top" backdropTestID="settings-drawer-backdrop">
         <SettingsSheet backup={backup} onNavigate={settingsDrawer.close} />
       </EdgeDrawer>
@@ -272,7 +322,7 @@ export function TopBar({
   )
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((t) => ({
   wrap: {
     position: 'absolute',
     top: 0,
@@ -292,4 +342,19 @@ const styles = StyleSheet.create({
     top: 0,
     right: 10,
   },
-})
+  feedbackWrap: {
+    alignItems: 'center',
+    marginTop: 8,
+  },
+  feedbackPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: t.control.border,
+    backgroundColor: t.control.background,
+  },
+}))
