@@ -330,6 +330,10 @@ internal class VoiceJoinCoordinator(
     }
 }
 
+/**
+ * @parity /modules/vescape-core/ios/alerts/AlertAudioPlayer.swift `retryVoiceDecodeOnce`
+ * @platform-diff Android retries only codec failures, because a missing or malformed asset throws a different exception here; iOS read errors do not tell the two apart, so it retries any failure.
+ */
 internal inline fun <T> retryOnceOnCodecFailure(decode: () -> T): T = try {
     decode()
 } catch (e: MediaCodec.CodecException) {
@@ -338,6 +342,9 @@ internal inline fun <T> retryOnceOnCodecFailure(decode: () -> T): T = try {
 }
 
 internal object VoicePackAssets {
+    /**
+     * @parity /modules/vescape-core/ios/alerts/AlertAudioPlayer.swift `VoiceDecodePurpose`
+     */
     private const val DECODE_FOR_PREWARM = "alert_voice_prewarm"
     private const val DECODE_FOR_PLAYBACK = "alert_voice_decode"
     private const val ROOT = "alert-packs"
@@ -419,6 +426,9 @@ internal object VoicePackAssets {
         return VoiceJoinResult(VoicePcm(joined, rate), cacheHit = allCacheHits)
     }
 
+    /**
+     * @parity /modules/vescape-core/ios/alerts/AlertAudioPlayer.swift `voiceClip`
+     */
     private fun decode(
         context: Context,
         pack: String,

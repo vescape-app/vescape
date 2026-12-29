@@ -11,6 +11,9 @@ final class AlertAudioPlayerTests: XCTestCase {
       .standardizedFileURL
   }
 
+  private let brokenNumberClip = "number/30.m4a"
+  private let healthyNumberClip = "number/31.m4a"
+
   private func makePlayer(
     scheduler: Scheduler? = nil,
     audioSessionPool: AlertAudioSessionLeasePool = AlertAudioSessionLeasePool(controller: SpyAudioSessionController())
@@ -222,6 +225,113 @@ final class AlertAudioPlayerTests: XCTestCase {
     XCTAssertTrue(player.isVoicePackWarm("nova"))
     XCTAssertEqual(player.pinnedVoiceClipCount, 107)
     XCTAssertEqual(player.lazyVoiceClipCount, 0)
+  }
+
+  private final class VoiceFiles {
+    private let lock = NSLock()
+    private var openedCounts: [String: Int] = [:]
+    private var brokenClip: String?
+    private var failsFirstOpen = false
+    private var reportedPurposes: [VoiceDecodePurpose] = []
+
+    var reports: [VoiceDecodePurpose] { lock.withLock { reportedPurposes } }
+    func opened(_ clip: String) -> Int { lock.withLock { openedCounts[clip] ?? 0 } }
+    func failFirstOpenOfEveryClip() { lock.withLock { failsFirstOpen = true } }
+    func setBroken(_ clip: String?) { lock.withLock { brokenClip = clip } }
+
+    func open(_ url: URL) throws -> AVAudioFile {
+      let clip = url.pathComponents.suffix(2).joined(separator: "/")
+      let fails = lock.withLock {
+        openedCounts[clip, default: 0] += 1
+        return clip == brokenClip || (failsFirstOpen && openedCounts[clip] == 1)
+      }
+      if fails { throw CocoaError(.fileReadUnknown) }
+      return try AVAudioFile(forReading: url)
+    }
+
+    func report(_ purpose: VoiceDecodePurpose, _: Error) {
+      lock.withLock { reportedPurposes.append(purpose) }
+    }
+  }
+
+  private func makeVoicePlayer(_ files: VoiceFiles, backgroundVoiceQueue: DispatchQueue) -> AlertAudioPlayer {
+    AlertAudioPlayer(
+      assetsDirectory: assetsDirectory,
+      outputVolume: 0,
+      reportToSentry: false,
+      backgroundVoiceQueue: backgroundVoiceQueue,
+      openVoiceFile: files.open,
+      reportVoiceFailure: files.report,
+      audioSessionPool: AlertAudioSessionLeasePool(controller: SpyAudioSessionController())
+    )
+  }
+
+  private func speakSpeed(_ player: AlertAudioPlayer) {
+    let done = expectation(description: "speed voice finishes")
+    player.speakVoice(
+      VoiceAnnouncement(severity: .warning, key: "speed", values: [VoiceValue(type: "number", value: 30)]),
+      onDone: { _ in done.fulfill() }
+    )
+    wait(for: [done], timeout: 5)
+  }
+
+  func testATransientVoiceDecodeFailureIsRetriedWithoutAReport() {
+    let files = VoiceFiles()
+    files.failFirstOpenOfEveryClip()
+    let bgQueue = DispatchQueue(label: "test.alerts.voice.transient", qos: .utility)
+    let player = makeVoicePlayer(files, backgroundVoiceQueue: bgQueue)
+    defer { player.release() }
+
+    player.applySoundSettings(["soundPack": "arc", "voice": "nova", "voiceLevel": "standard"])
+    player.prepare(Specs: ["geiger:hard"])
+    bgQueue.sync {}
+
+    XCTAssertTrue(player.isVoicePackWarm("nova"))
+    XCTAssertEqual(player.pinnedVoiceClipCount, 107)
+    XCTAssertEqual(files.reports, [])
+  }
+
+  func testAClipThatFailedPrewarmIsDecodedByTheNextPrewarm() {
+    let files = VoiceFiles()
+    files.setBroken(brokenNumberClip)
+    let bgQueue = DispatchQueue(label: "test.alerts.voice.broken", qos: .utility)
+    let player = makeVoicePlayer(files, backgroundVoiceQueue: bgQueue)
+    defer { player.release() }
+
+    player.applySoundSettings(["soundPack": "arc", "voice": "nova", "voiceLevel": "standard"])
+    player.prepare(Specs: ["geiger:hard"])
+    bgQueue.sync {}
+
+    XCTAssertFalse(player.isVoicePackWarm("nova"))
+    XCTAssertEqual(player.pinnedVoiceClipCount, 106)
+    XCTAssertFalse(files.reports.isEmpty)
+    XCTAssertTrue(files.reports.allSatisfy { $0 == .prewarm })
+
+    files.setBroken(nil)
+    player.prepare(Specs: ["geiger:hard"])
+    bgQueue.sync {}
+
+    XCTAssertTrue(player.isVoicePackWarm("nova"))
+    XCTAssertEqual(player.pinnedVoiceClipCount, 107)
+    XCTAssertEqual(files.opened(healthyNumberClip), 1)
+  }
+
+  func testAnIncompleteLineIsReportedAndNeverPreparedAhead() {
+    let files = VoiceFiles()
+    files.setBroken(brokenNumberClip)
+    let bgQueue = DispatchQueue(label: "test.alerts.voice.incomplete", qos: .utility)
+    let player = makeVoicePlayer(files, backgroundVoiceQueue: bgQueue)
+    defer { player.release() }
+
+    speakSpeed(player)
+    bgQueue.sync {}
+    XCTAssertTrue(files.reports.contains(.playback))
+    XCTAssertEqual(player.preparedVoiceLineCount, 0)
+
+    files.setBroken(nil)
+    speakSpeed(player)
+    bgQueue.sync {}
+    XCTAssertEqual(player.preparedVoiceLineCount, 1)
   }
 
   func testStaleLazyVoiceLineIsDroppedInsteadOfPlayingLate() {

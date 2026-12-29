@@ -387,7 +387,9 @@ beep, and voice line play without decode stalls, while non-critical voice conten
   eviction). Non-critical voice lines whose PCM arrives more than 1,500 ms past
   their scheduled post-beep `due` time are dropped instead of playing late (their lead beep still
   plays).
-- **Failed voice decodes:** A failed decode is retried once on the spot. If that fails too, a
+- **Failed voice decodes:** A failed decode is retried once on the spot (Android: only codec
+  failures; iOS: any failure). If that fails too, it is reported as `alert_voice_prewarm` when the
+  clip was being loaded ahead of time or `alert_voice_decode` when a line needed it, and a
   non-critical clip is skipped for 5 s so a broken clip is not decoded over and over. Speed and duty
   cycle clips have no such wait: every alert that needs one tries again, because a late number is
   better than a missing one and the lead beep never waits for it. A line prepared ahead of time is

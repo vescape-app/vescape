@@ -140,6 +140,18 @@ internal final class AlertAudioSessionLeasePool {
     }
   }
 }
+
+/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/alerts/VoicePacks.kt `DECODE_FOR_PREWARM`
+internal enum VoiceDecodePurpose: String {
+  case prewarm = "alert_voice_prewarm"
+  case playback = "alert_voice_decode"
+}
+
+private struct AudioConversionFailure: Error {
+  let operation: String
+  let underlying: Error
+}
+
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/alerts/AlertFeedback.kt `AlertFeedback`
 /// @platform-diff iOS uses `AVAudioEngine` + `AVAudioPlayerNode` with pre-loaded `AVAudioPCMBuffer`s
 /// instead of `SoundPool`; geiger tick scheduling uses a dedicated dispatch-backed scheduler;
@@ -157,6 +169,8 @@ internal final class AlertAudioPlayer {
   private let scheduler: Scheduler
   private let nowMs: () -> Int64
   private let reportToSentry: Bool
+  private let openVoiceFile: (URL) throws -> AVAudioFile
+  private let reportVoiceFailure: (VoiceDecodePurpose, Error) -> Void
   private let synthesizer = AVSpeechSynthesizer()
   private let speechCompletions = SpeechCompletions()
   private let playback: PlaybackTracker
@@ -210,6 +224,10 @@ internal final class AlertAudioPlayer {
     backgroundVoiceQueue: DispatchQueue = DispatchQueue(label: "vescape.alerts.voice.background", qos: .utility),
     scheduler: Scheduler? = nil,
     nowMs: @escaping () -> Int64 = { Int64(DispatchTime.now().uptimeNanoseconds / 1_000_000) },
+    openVoiceFile: @escaping (URL) throws -> AVAudioFile = { try AVAudioFile(forReading: $0) },
+    reportVoiceFailure: @escaping (VoiceDecodePurpose, Error) -> Void = {
+      UnexpectedNativeError.report(operation: $0.rawValue, category: "audio_decode_failed", error: $1)
+    },
     audioSessionPool: AlertAudioSessionLeasePool = .shared
   ) {
     self.assetsDirectory = assetsDirectory
@@ -221,6 +239,8 @@ internal final class AlertAudioPlayer {
     self.backgroundVoiceQueue = backgroundVoiceQueue
     self.scheduler = scheduler ?? DispatchQueueScheduler(queue: geigerQueue)
     self.nowMs = nowMs
+    self.openVoiceFile = openVoiceFile
+    self.reportVoiceFailure = reportVoiceFailure
     self.audioSessionPool = audioSessionPool
     playback = PlaybackTracker(deliver: { geigerQueue.async(execute: $0) })
     synthesizer.delegate = speechCompletions
@@ -398,7 +418,7 @@ internal final class AlertAudioPlayer {
         UnexpectedNativeError.report(operation: "alert_audio_asset_open", category: "audio_decode_failed", error: CocoaError(.fileReadCorruptFile))
         continue
       }
-      guard let buffer = convertToStandard(file: file, standardFormat: targetFormat) else {
+      guard let buffer = convertOrReport(file: file, standardFormat: targetFormat) else {
         Self.log("AlertAudioPlayer: convert failed for \(key) src=\(file.processingFormat)")
         continue
       }
@@ -416,6 +436,7 @@ internal final class AlertAudioPlayer {
   }
 
   internal var pinnedVoiceClipCount: Int { voiceCache.pinnedCount }
+  internal var preparedVoiceLineCount: Int { voiceLock.withLock { preparedVoice.count } }
   internal var lazyVoiceClipCount: Int { voiceCache.lazyCount }
   internal func isVoicePackWarm(_ pack: String) -> Bool { voiceCache.isPackWarm(voicePackIds.contains(pack) ? pack : voicePackFallback) }
 
@@ -439,7 +460,7 @@ internal final class AlertAudioPlayer {
     if let cachedBuffer = myBuffers[key] { return cachedBuffer == nil ? nil : key }
     // intentional-suppression: an undecodable My sound plays the pack slot instead
     let buffer = (try? AVAudioFile(forReading: url)).flatMap {
-      convertToStandard(file: $0, standardFormat: makeStandardFormat())
+      convertOrReport(file: $0, standardFormat: makeStandardFormat())
     }
     myBuffers[key] = .some(buffer)
     return buffer == nil ? nil : key
@@ -465,29 +486,39 @@ internal final class AlertAudioPlayer {
     return AVAudioFormat(standardFormatWithSampleRate: 44100, channels: 1)!
   }
 
-  private func convertToStandard(
-    file: AVAudioFile,
-    standardFormat: AVAudioFormat,
-    reportsFailure: Bool = true
-  ) -> AVAudioPCMBuffer? {
+  private func convertOrReport(file: AVAudioFile, standardFormat: AVAudioFormat) -> AVAudioPCMBuffer? {
+    do {
+      return try convertToStandard(file: file, standardFormat: standardFormat)
+    } catch {
+      let failure = error as? AudioConversionFailure
+      UnexpectedNativeError.report(
+        operation: failure?.operation ?? "alert_audio_asset_convert",
+        category: "audio_decode_failed",
+        error: failure?.underlying ?? error
+      )
+      return nil
+    }
+  }
+
+  private func convertToStandard(file: AVAudioFile, standardFormat: AVAudioFormat) throws -> AVAudioPCMBuffer {
+    func conversionFailure(_ error: Error = CocoaError(.fileReadCorruptFile)) -> AudioConversionFailure {
+      AudioConversionFailure(operation: "alert_audio_asset_convert", underlying: error)
+    }
     let srcFormat = file.processingFormat
     guard
       let srcBuffer = AVAudioPCMBuffer(pcmFormat: srcFormat, frameCapacity: AVAudioFrameCount(file.length))
-    else { return nil }
+    else { throw conversionFailure() }
     do {
       try file.read(into: srcBuffer)
     } catch {
-      if reportsFailure {
-        UnexpectedNativeError.report(operation: "alert_audio_asset_decode", category: "audio_decode_failed", error: error)
-      }
-      return nil
+      throw AudioConversionFailure(operation: "alert_audio_asset_decode", underlying: error)
     }
     if srcFormat == standardFormat { return srcBuffer }
-    guard let converter = AVAudioConverter(from: srcFormat, to: standardFormat) else { return nil }
+    guard let converter = AVAudioConverter(from: srcFormat, to: standardFormat) else { throw conversionFailure() }
     let ratio = standardFormat.sampleRate / srcFormat.sampleRate
     let outFrameCapacity = AVAudioFrameCount(ceil(Double(srcBuffer.frameLength) * ratio))
     guard let outBuffer = AVAudioPCMBuffer(pcmFormat: standardFormat, frameCapacity: outFrameCapacity) else {
-      return nil
+      throw conversionFailure()
     }
     var consumed = false
     let inputBlock: AVAudioConverterInputBlock = { _, outStatus in
@@ -501,12 +532,8 @@ internal final class AlertAudioPlayer {
     }
     var convertError: NSError?
     let status = converter.convert(to: outBuffer, error: &convertError, withInputFrom: inputBlock)
-    guard status != .error, convertError == nil else {
-      if reportsFailure {
-        UnexpectedNativeError.report(operation: "alert_audio_asset_convert", category: "audio_decode_failed", error: convertError ?? CocoaError(.fileReadCorruptFile))
-      }
-      return nil
-    }
+    if let convertError { throw conversionFailure(convertError) }
+    guard status != .error else { throw conversionFailure() }
     return outBuffer
   }
 
@@ -927,30 +954,9 @@ internal final class AlertAudioPlayer {
     return manifest
   }
 
-  private func decodeVoiceFile(_ url: URL, reportsFailure: Bool) -> AVAudioPCMBuffer? {
-    // intentional-suppression: the caller retries once, then backs off and skips the clip
-    guard let audio = try? AVAudioFile(forReading: url) else { return nil }
-    return convertToStandard(
-      file: audio,
-      standardFormat: standardFormat ?? makeStandardFormat(),
-      reportsFailure: reportsFailure
-    )
-  }
-
-  private func voiceClip(_ pack: String, _ file: String, critical: Bool) -> (buffer: AVAudioPCMBuffer?, cacheHit: Bool) {
-    let key = "\(pack)/\(file)"
-    switch voiceCache.get(key, critical: critical) {
-    case .hit(let cached): return (cached, true)
-    case .negativeCached: return (nil, true)
-    case .miss: break
-    }
-    guard let url = packsRoot?.appendingPathComponent("voice-\(pack)/\(file)"),
-      let decoded = decodeVoiceFile(url, reportsFailure: false) ?? decodeVoiceFile(url, reportsFailure: true),
-      let samples = decoded.floatChannelData?[0]
-    else {
-      voiceCache.recordFailure(key)
-      return (nil, false)
-    }
+  private func decodeVoiceFile(_ url: URL) throws -> AVAudioPCMBuffer {
+    let decoded = try convertToStandard(file: openVoiceFile(url), standardFormat: standardFormat ?? makeStandardFormat())
+    guard let samples = decoded.floatChannelData?[0] else { throw CocoaError(.fileReadCorruptFile) }
     let frames = Int(decoded.frameLength)
     let skip = leadingSilenceFrames(
       UnsafeBufferPointer(start: samples, count: frames),
@@ -958,15 +964,47 @@ internal final class AlertAudioPlayer {
     )
     guard let trimmed = AVAudioPCMBuffer(pcmFormat: decoded.format, frameCapacity: AVAudioFrameCount(frames - skip)),
       let target = trimmed.floatChannelData?[0]
-    else {
-      voiceCache.recordFailure(key)
-      return (nil, false)
-    }
+    else { throw CocoaError(.fileReadCorruptFile) }
     target.update(from: samples + skip, count: frames - skip)
     trimmed.frameLength = AVAudioFrameCount(frames - skip)
-    let bytes = Int(trimmed.frameLength) * Int(trimmed.format.streamDescription.pointee.mBytesPerFrame)
-    voiceCache.put(key, value: trimmed, bytes: bytes, critical: critical)
-    return (trimmed, false)
+    return trimmed
+  }
+
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/alerts/VoicePacks.kt `retryOnceOnCodecFailure`
+  /// @platform-diff iOS retries any failure, because its read errors do not separate a transient codec failure from a bad file; Android retries only codec failures.
+  private func retryVoiceDecodeOnce(_ url: URL) throws -> AVAudioPCMBuffer {
+    do {
+      return try decodeVoiceFile(url)
+    } catch {
+      Self.log("AlertAudioPlayer: voice clip decode failed, retrying: \(error)")
+      return try decodeVoiceFile(url)
+    }
+  }
+
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/alerts/VoicePacks.kt `decode`
+  private func voiceClip(
+    _ pack: String,
+    _ file: String,
+    critical: Bool,
+    purpose: VoiceDecodePurpose
+  ) -> (buffer: AVAudioPCMBuffer?, cacheHit: Bool) {
+    let key = "\(pack)/\(file)"
+    switch voiceCache.get(key, critical: critical) {
+    case .hit(let cached): return (cached, true)
+    case .negativeCached: return (nil, true)
+    case .miss: break
+    }
+    guard let url = packsRoot?.appendingPathComponent("voice-\(pack)/\(file)") else { return (nil, false) }
+    do {
+      let clip = try retryVoiceDecodeOnce(url)
+      let bytes = Int(clip.frameLength) * Int(clip.format.streamDescription.pointee.mBytesPerFrame)
+      voiceCache.put(key, value: clip, bytes: bytes, critical: critical)
+      return (clip, false)
+    } catch {
+      voiceCache.recordFailure(key)
+      reportVoiceFailure(purpose, (error as? AudioConversionFailure)?.underlying ?? error)
+      return (nil, false)
+    }
   }
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/alerts/VoicePacks.kt `prewarmCritical`
@@ -979,7 +1017,7 @@ internal final class AlertAudioPlayer {
     var failedCount = 0
     for file in manifest.criticalFiles() {
       if isReleased { return }
-      if voiceClip(id, file, critical: true).buffer == nil { failedCount += 1 }
+      if voiceClip(id, file, critical: true, purpose: .prewarm).buffer == nil { failedCount += 1 }
     }
     allDecoded = failedCount == 0
   }
@@ -1008,7 +1046,7 @@ internal final class AlertAudioPlayer {
     }
     backgroundVoiceQueue.async { [weak self] in
       guard let self, !self.isReleased, let next = self.voicePicker.next(manifest, announcement),
-        next.allSatisfy({ self.voiceClip(id, $0, critical: critical).buffer != nil }),
+        next.allSatisfy({ self.voiceClip(id, $0, critical: critical, purpose: .prewarm).buffer != nil }),
         let joined = self.concatVoice(id, next, critical: critical).buffer
       else { return }
       self.voiceLock.lock()
@@ -1022,7 +1060,7 @@ internal final class AlertAudioPlayer {
     var allCacheHits = true
     var clips: [AVAudioPCMBuffer] = []
     for file in files {
-      let (clip, hit) = voiceClip(pack, file, critical: critical)
+      let (clip, hit) = voiceClip(pack, file, critical: critical, purpose: .playback)
       if !hit { allCacheHits = false }
       if let clip { clips.append(clip) }
     }
