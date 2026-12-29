@@ -73,6 +73,17 @@ final class DeviceCredentialStore {
     try write(credential)
   }
 
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/auth/DeviceCredentialStore.kt `updateExpiryIfToken`
+  @discardableResult
+  func updateExpiry(_ expiresAt: String, ifToken expectedToken: String) throws -> Bool {
+    lock.lock()
+    defer { lock.unlock() }
+    guard var credential = try read(), credential.token == expectedToken else { return false }
+    credential.expiresAt = expiresAt
+    try write(credential)
+    return true
+  }
+
   func reject() throws {
     lock.lock()
     defer { lock.unlock() }
@@ -81,6 +92,20 @@ final class DeviceCredentialStore {
     cachedLoaded = true
     cachedCredential = nil
     notifyChanged()
+  }
+
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/auth/DeviceCredentialStore.kt `rejectIfToken`
+  @discardableResult
+  func reject(ifToken expectedToken: String) throws -> Bool {
+    lock.lock()
+    defer { lock.unlock() }
+    guard let credential = try read(), credential.token == expectedToken else { return false }
+    try deleteCredential()
+    storage.state = DeviceCredentialState.rejected.rawValue
+    cachedLoaded = true
+    cachedCredential = nil
+    notifyChanged()
+    return true
   }
 
   func clear() throws {

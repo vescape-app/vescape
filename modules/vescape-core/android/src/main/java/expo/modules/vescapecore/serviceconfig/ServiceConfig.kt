@@ -8,10 +8,9 @@ import android.util.Log
 import expo.modules.vescapecore.appstatus.AppStatusCoordinator
 import expo.modules.vescapecore.appstatus.AppStatusTransport
 import expo.modules.vescapecore.appstatus.OkHttpAppStatusTransport
+import expo.modules.vescapecore.appstatus.RefreshState
 import org.json.JSONObject
-import java.util.concurrent.CopyOnWriteArrayList
 import androidx.annotation.AnyThread
-import androidx.annotation.MainThread
 
 private const val TAG = "ServiceConfig"
 
@@ -58,7 +57,7 @@ private class SharedPreferencesServiceConfigPersistence(context: Context) : Serv
 /**
  * @parity /modules/vescape-core/ios/serviceconfig/ServiceConfig.swift `ServiceConfigCoordinator`
  */
-@MainThread
+@AnyThread
 class ServiceConfigCoordinator internal constructor(
   private val installedVersion: String,
   private val baseUrl: String,
@@ -66,32 +65,29 @@ class ServiceConfigCoordinator internal constructor(
   private val persistence: ServiceConfigPersistence,
   seed: ServiceConfig,
 ) {
-  @get:AnyThread
-  @Volatile
-  var current: ServiceConfig = persistence.read()?.let(ServiceConfig::parse) ?: seed
-    private set
+  private val state = RefreshState(persistence.read()?.let(ServiceConfig::parse) ?: seed)
 
-  private val listeners = CopyOnWriteArrayList<(ServiceConfig) -> Unit>()
-  private var refreshing = false
+  val current: ServiceConfig
+    get() = state.current
 
-  fun addChangeListener(listener: (ServiceConfig) -> Unit): () -> Unit {
-    listeners.add(listener)
-    return { listeners.remove(listener) }
-  }
+  fun addChangeListener(listener: (ServiceConfig) -> Unit): () -> Unit = state.observe(listener)
 
   fun refresh() {
-    if (refreshing) return
-    refreshing = true
+    if (!state.begin()) return
     transport.fetch("$baseUrl$SERVICE_CONFIG_PATH", installedVersion, null, ::onFetched)
   }
 
   private fun onFetched(body: String?) {
-    refreshing = false
-    val config = body?.let(ServiceConfig::parse) ?: return
+    val config = body?.let(ServiceConfig::parse) ?: run {
+      state.cancel()
+      return
+    }
     persistence.write(body)
-    if (config == current) return
-    current = config
-    listeners.forEach { it(config) }
+    if (config == current) {
+      state.cancel()
+      return
+    }
+    state.publish(config)
   }
 
   companion object {

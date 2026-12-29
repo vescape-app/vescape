@@ -78,6 +78,37 @@ class AppStatusTest {
   }
 
   @Test
+  fun `decodes breakers when present and leaves null when absent or malformed`() {
+    val present = parseAppStatus(
+      """{"version":$currentVersion,"messages":[],"breakers":["crew-map","crew-map","beta"]}""",
+    )
+    assertEquals(setOf("crew-map", "beta"), present?.breakers)
+
+    val empty = parseAppStatus(
+      """{"version":$currentVersion,"messages":[],"breakers":[]}""",
+    )
+    assertEquals(emptySet<String>(), empty?.breakers)
+
+    val absent = parseAppStatus(body(currentVersion))
+    assertNull(absent?.breakers)
+
+    val nonArray = parseAppStatus(
+      """{"version":$currentVersion,"messages":[],"breakers":{"crew-map":true}}""",
+    )
+    assertNull(nonArray?.breakers)
+
+    val malformedElements = parseAppStatus(
+      """{"version":$currentVersion,"messages":[],"breakers":[123,true]}""",
+    )
+    assertNull(malformedElements?.breakers)
+
+    val blankElement = parseAppStatus(
+      """{"version":$currentVersion,"messages":[],"breakers":["crew-map","  "]}""",
+    )
+    assertNull(blankElement?.breakers)
+  }
+
+  @Test
   fun `rejects invalid required shapes`() {
     val invalid = listOf(
       "not json",

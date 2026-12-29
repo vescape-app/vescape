@@ -112,6 +112,7 @@ data class AppStatus(
   val version: AppStatusVersion,
   val messages: List<CommunityMessage>,
   val legalPoliciesVersion: String?,
+  val breakers: Set<String>? = null,
 ) {
   fun toMap(): Map<String, Any?> = mapOf(
     "version" to version.toMap(),
@@ -133,7 +134,20 @@ fun parseAppStatus(body: String): AppStatus? {
     version = version,
     messages = parseMessages(root.opt("messages")),
     legalPoliciesVersion = root.nonEmptyString("legalPoliciesVersion"),
+    breakers = parseBreakers(root.opt("breakers")),
   )
+}
+
+private fun parseBreakers(value: Any?): Set<String>? {
+  val array = value as? JSONArray ?: return null
+  val keys = LinkedHashSet<String>()
+  for (i in 0 until array.length()) {
+    val raw = array.opt(i) as? String ?: return null
+    val entry = raw.trim()
+    if (entry.isEmpty()) return null
+    keys.add(entry)
+  }
+  return keys
 }
 
 private fun parseVersion(json: JSONObject): AppStatusVersion? {

@@ -11,6 +11,7 @@ import expo.modules.kotlin.modules.ModuleDefinition
 import expo.modules.vescapecore.alerts.AlertTestSession
 import expo.modules.vescapecore.alerts.MySounds
 import expo.modules.vescapecore.appstatus.AppStatusCoordinator
+import expo.modules.vescapecore.breakers.BreakerCoordinator
 import expo.modules.vescapecore.connection.BoardDiscovery
 import expo.modules.vescapecore.connection.BoardSessionLaunch
 import expo.modules.vescapecore.connection.buildSessionConfig
@@ -84,6 +85,7 @@ class VescapeCoreModule : VescapeModuleBase() {
     OnCreate {
       FrontendOwner.shared.attach(this@VescapeCoreModule, ::attachSharedCallbacks)
       LegalPolicyCoordinator.get(context)
+      BreakerCoordinator.get(context)
       AppStatusCoordinator.get(context).refresh()
       ServiceConfigCoordinator.get(context).refresh()
       RiderStatsSender.get(context).foreground()

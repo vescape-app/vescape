@@ -8,6 +8,7 @@ public class VescapeSettingsModule: VescapeModuleBase, AnyModule {
   private let appData = AppDataRepository.shared
   private let coordinator = BoardSessionController.shared
   private var appStatusUnsubscribe: (() -> Void)?
+  private var breakersUnsubscribe: (() -> Void)?
   private var serviceConfigUnsubscribe: (() -> Void)?
   private var legalPoliciesUnsubscribe: (() -> Void)?
 
@@ -15,6 +16,8 @@ public class VescapeSettingsModule: VescapeModuleBase, AnyModule {
     switch event {
     case "onAppStatus":
       sendEvent("onAppStatus", ["status": AppStatusCoordinator.shared.current?.toMap()])
+    case "onBreakers":
+      sendEvent("onBreakers", BreakerCoordinator.shared.current.toMap())
     case "onServiceConfig":
       sendEvent("onServiceConfig", ["config": ServiceConfigCoordinator.shared.current.toMap()])
     case "onLegalPolicies":
@@ -41,6 +44,7 @@ public class VescapeSettingsModule: VescapeModuleBase, AnyModule {
     // @parity /modules/vescape-core/src/index.ts `VescapeSettingsEvents`
     Events(
       "onAppStatus",
+      "onBreakers",
       "onServiceConfig",
       "onLegalPolicies",
       "onNavigation",
@@ -53,6 +57,10 @@ public class VescapeSettingsModule: VescapeModuleBase, AnyModule {
       self.appStatusUnsubscribe?()
       self.appStatusUnsubscribe = AppStatusCoordinator.shared.addChangeListener { [weak self] status in
         self?.sendAppStatus(status)
+      }
+      self.breakersUnsubscribe?()
+      self.breakersUnsubscribe = BreakerCoordinator.shared.addChangeListener { [weak self] snapshot in
+        self?.sendBreakers(snapshot)
       }
       self.serviceConfigUnsubscribe?()
       self.serviceConfigUnsubscribe = ServiceConfigCoordinator.shared.addChangeListener { [weak self] config in
@@ -72,6 +80,8 @@ public class VescapeSettingsModule: VescapeModuleBase, AnyModule {
       }
       self.appStatusUnsubscribe?()
       self.appStatusUnsubscribe = nil
+      self.breakersUnsubscribe?()
+      self.breakersUnsubscribe = nil
       self.serviceConfigUnsubscribe?()
       self.serviceConfigUnsubscribe = nil
       self.legalPoliciesUnsubscribe?()
@@ -253,6 +263,16 @@ public class VescapeSettingsModule: VescapeModuleBase, AnyModule {
       AppStatusCoordinator.shared.current?.toMap()
     }
 
+    // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeSettingsModule.kt `getBreakers`
+    Function("getBreakers") { () -> [String: Any] in
+      BreakerCoordinator.shared.current.toMap()
+    }
+
+    // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeSettingsModule.kt `setBreakerOverride`
+    Function("setBreakerOverride") { (key: String, enabled: Bool?) in
+      BreakerCoordinator.shared.setOverride(key, enabled: enabled)
+    }
+
     // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeSettingsModule.kt `getServiceConfig`
     Function("getServiceConfig") { () -> [String: Any?] in
       ServiceConfigCoordinator.shared.current.toMap()
@@ -302,6 +322,12 @@ public class VescapeSettingsModule: VescapeModuleBase, AnyModule {
   /// @parity /modules/vescape-core/src/index.ts `AppStatusEvent`
   private func sendAppStatus(_ status: AppStatus?) {
     emitIfObserved("onAppStatus", ["status": status?.toMap()])
+  }
+
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeSettingsModule.kt `OnCreate`
+  /// @parity /modules/vescape-core/src/index.ts `BreakersEvent`
+  private func sendBreakers(_ snapshot: BreakersSnapshot) {
+    emitIfObserved("onBreakers", snapshot.toMap())
   }
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeSettingsModule.kt `OnCreate`
