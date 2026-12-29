@@ -14,6 +14,7 @@ appId: ${APP_ID}
     element:
       id: speed-scaled-volume-range-slider
     direction: DOWN
+    centerElement: true
 - assertVisible: '40%'
 - assertVisible: '10 – 35 km/h'
 
@@ -71,6 +72,7 @@ appId: ${APP_ID}
     element:
       id: speed-scaled-volume-range-slider
     direction: DOWN
+    centerElement: true
 - assertVisible: '70%'
 - assertVisible: '5 – 7 km/h'
 
