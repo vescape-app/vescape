@@ -542,6 +542,18 @@ class BoardConnectsTest {
         radio.failScan()
     }
 
+    @Test
+    fun `ending a session without GPS drops foreground and stops the idle service`() {
+        connect("A")
+        assertTrue(service.controller.isForeground)
+
+        connects.stop(byRider = true)
+        settle()
+
+        assertFalse(service.controller.isForeground)
+        assertTrue(shadowOf(service).isStoppedBySelf)
+    }
+
     private fun idleFor(ms: Long) = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(ms))
 
     private fun reach(): Map<*, *> = BoardSessionHost.currentLiveState(connects.context)["reach"] as Map<*, *>

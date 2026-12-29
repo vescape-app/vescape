@@ -16,7 +16,7 @@ import {
   type SmokeCase,
   type SmokeContext,
 } from './smokeCore.ts'
-import { AndroidSmokeDevice } from './smokeDevice.ts'
+import { AndroidSmokeDevice, IosSmokeDevice } from './smokeDevice.ts'
 
 const SETTLE_MS = 3_000
 const ACTIVITY_STOP_MS = 3_000
@@ -45,6 +45,11 @@ const selectedBoardId = (ctx: SmokeContext) =>
 
 function android(ctx: SmokeContext): AndroidSmokeDevice {
   assert(ctx.device instanceof AndroidSmokeDevice, 'This case needs an Android device')
+  return ctx.device
+}
+
+function ios(ctx: SmokeContext): IosSmokeDevice {
+  assert(ctx.device instanceof IosSmokeDevice, 'This case needs an iOS Simulator')
   return ctx.device
 }
 
@@ -277,16 +282,28 @@ export const CONNECT_CASES: SmokeCase[] = [
     description:
       'Killed mid-session: launch makes no second session, an expired restore frees connects',
     async run(ctx) {
+      const device = ios(ctx)
       try {
         await updateSetting(ctx, 'autoConnect', true)
         await ensureConnected(ctx.inspector, ctx.boardAId)
-        await relaunch(ctx)
-        await Bun.sleep(16_000)
-        const { board } = await getLiveState(ctx.inspector)
-        await ensureConnected(ctx.inspector, ctx.boardAId)
+        await device.kill()
+        await device.writeSessionResumeMarker(ctx.boardAId, ctx.boardA.id)
+        await ctx.relaunch()
+        const { board: during } = await getLiveState(ctx.inspector)
+        assert(
+          during.phase === 'idle' && during.connectionSeq === 0,
+          `Launch started a session during the restore window: ${JSON.stringify(during)}`,
+        )
+        await expectConnected(ctx, ctx.boardAId, 'after the restore window expired')
+        const { board: after } = await getLiveState(ctx.inspector)
+        assert(
+          after.connectionSeq === 1,
+          `Expected one session after restore expired, got ${JSON.stringify(after)}`,
+        )
         await riderStop(ctx)
-        return `after the restore window phase=${board.phase}, connect ok`
+        return `stayed idle during restore, auto-connected after expiry (seq=${after.connectionSeq})`
       } finally {
+        await device.clearSessionResumeMarker()
         await updateSetting(ctx, 'autoConnect', false)
       }
     },
@@ -339,6 +356,7 @@ export const CONNECT_CASES: SmokeCase[] = [
     description: 'Auto start skips a Board the rider disconnected and keeps the selection',
     run: (ctx) =>
       withCompanion(ctx, async (device, associationId) => {
+        ctx.boardA.setInRange(false)
         await selectOnly(ctx, ctx.boardAId)
         await ensureConnected(ctx.inspector, ctx.boardBId)
         await riderStop(ctx)
@@ -349,7 +367,9 @@ export const CONNECT_CASES: SmokeCase[] = [
         assert(!(await waitForHubLink(ctx.boardB, 6_000)), 'Auto start connected a stopped Board')
         await ctx.relaunch()
         await expectStaysIdle(ctx, 'Auto start after a rider stop')
-        return 'stayed disconnected'
+        const selected = await selectedBoardId(ctx)
+        assert(selected === ctx.boardAId, `Refused Auto start changed selection to ${selected}`)
+        return 'stayed disconnected, kept selection'
       }),
   },
   {

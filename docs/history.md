@@ -221,7 +221,7 @@ and Restore treat it like the rest of the database it describes.
 - It waits only for a recording in progress, not for the active ride gap, so an ingested closed ride
   is summarized at once. A range that had to wait runs when the recording ends.
 - Each window (at most one clock hour) warms up from the stored history before it: free-spin state
-  from the last point where it settles (at once when the Board was silent for more than 15 s before its
+  from the last point where it settles (at once when the Board was silent for more than 10 s before its
   first sample in the window), and the last precise fix. Past the end, the rebuild continues
   until free spin settles and also covers the next first precise fix of each Board. The result equals a
   full rebuild, and buckets outside it are untouched.

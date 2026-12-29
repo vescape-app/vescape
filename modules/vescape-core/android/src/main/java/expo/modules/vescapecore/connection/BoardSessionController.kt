@@ -865,6 +865,7 @@ internal class BoardSessionController(
         }
         if (!isStoppingService) engine.beginDisconnecting()
         stopCurrentBoardSession(emitDisconnected = true)
+        if (!isStoppingService) reassertForeground()
     }
 
     fun onServiceDestroy() {
@@ -875,10 +876,11 @@ internal class BoardSessionController(
         watchMoveRelay.cancel()
         autoCloseHandle?.cancel()
         autoCloseHandle = null
-        if (!isStoppingService) {
+        val hadSession = !isStoppingService
+        isStoppingService = true
+        if (hadSession) {
             stopCurrentBoardSession(emitDisconnected = false)
         }
-        isStoppingService = true
         alertFeedback.release()
         alertAudioThread.quitSafely()
         virtualWorld?.stop(notify = false)
@@ -1142,10 +1144,14 @@ internal class BoardSessionController(
         }
     }
 
+    private fun hasLocationPermission(): Boolean =
+        ContextCompat.checkSelfPermission(service, Manifest.permission.ACCESS_FINE_LOCATION) ==
+            PackageManager.PERMISSION_GRANTED
+
     private fun foregroundServiceType(): Int {
         return foregroundServiceType(
             boardActive = boardConfig != null,
-            gpsActive = gpsMonitor.active,
+            gpsActive = gpsMonitor.active || (virtualWorldGpsActive == true && hasLocationPermission()),
             accessoryActive = AccessorySessionManager.hasSessions(),
         )
     }
@@ -1943,6 +1949,7 @@ internal class BoardSessionController(
         )
         ManualDisconnectAutoStartGate.suppress(service.applicationContext, boardConfig?.appBoardId)
         stopCurrentBoardSession(emitDisconnected = true)
+        if (!isStoppingService) reassertForeground()
         return true
     }
 
@@ -2440,7 +2447,7 @@ internal class BoardSessionController(
         val changed = syncGpsSource()
         if (changed) {
             refreshGpsDemand()
-            if (!beginningSession && !simulatedGpsOwned && !gpsMonitor.active) stopIfIdle()
+            if (!beginningSession && !simulatedGpsOwned && !gpsMonitor.active) reassertForeground()
         }
     }
 
@@ -2672,6 +2679,7 @@ internal class BoardSessionController(
 
     private fun onReplayEnded() {
         stopCurrentBoardSession(emitDisconnected = false)
+        if (!isStoppingService) reassertForeground()
     }
 
     private fun onLocationUpdated(location: Location) {

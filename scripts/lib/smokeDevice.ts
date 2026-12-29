@@ -236,7 +236,7 @@ export class IosSmokeDevice implements SmokeDevice {
     await run(['xcrun', 'simctl', 'openurl', this.udid, devClientUrl(this.metroPort)])
   }
 
-  async manualDisconnectBoardId(): Promise<string | null> {
+  private async preferencesDomain(): Promise<string> {
     const container = await run([
       'xcrun',
       'simctl',
@@ -245,7 +245,51 @@ export class IosSmokeDevice implements SmokeDevice {
       applicationId,
       'data',
     ])
-    const domain = `${container.trim()}/Library/Preferences/${applicationId}`
+    return `${container.trim()}/Library/Preferences/${applicationId}`
+  }
+
+  async writeSessionResumeMarker(appBoardId: string, bleId: string): Promise<void> {
+    const domain = await this.preferencesDomain()
+    await run([
+      'xcrun',
+      'simctl',
+      'spawn',
+      this.udid,
+      'defaults',
+      'write',
+      domain,
+      'vescape.session.resume',
+      '-dict',
+      'appBoardId',
+      appBoardId,
+      'bleId',
+      bleId,
+      'recordingActive',
+      '-bool',
+      'false',
+    ])
+  }
+
+  async clearSessionResumeMarker(): Promise<void> {
+    const domain = await this.preferencesDomain()
+    const proc = Bun.spawn(
+      [
+        'xcrun',
+        'simctl',
+        'spawn',
+        this.udid,
+        'defaults',
+        'delete',
+        domain,
+        'vescape.session.resume',
+      ],
+      { stdout: 'ignore', stderr: 'ignore' },
+    )
+    await proc.exited
+  }
+
+  async manualDisconnectBoardId(): Promise<string | null> {
+    const domain = await this.preferencesDomain()
     const defaults = Bun.spawn(
       [
         'xcrun',
