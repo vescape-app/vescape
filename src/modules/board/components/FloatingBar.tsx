@@ -23,14 +23,17 @@ import {
 import { routes } from '@/navigation/routes'
 import type { Board } from '@/modules/board/store/boardStore'
 import { useBleStore } from '@/modules/board/store/bleStore'
+import { getConnectChoice, type ConnectChoice } from '@/modules/board/lib/connectChoice'
 import { getConnectedLinkIntegrityWarning } from '@/modules/board/lib/boardLinkIntegrity'
 import { theme, type ThemeColor } from '@/constants/theme'
 
 interface FloatingBarProps {
   bleStatus: string
+  boards: Board[]
   activeBoard: Board | undefined
   onStopScan: () => void
   onRetryConnect: () => void
+  onSwitchBoard: (id: string) => void
   bottomOffset?: number
 }
 
@@ -80,8 +83,10 @@ function getStatusPill(
   scanStatus: string,
   linkIntegrity: LinkIntegrity,
   board: Board | undefined,
+  connectChoice: ConnectChoice | null,
   onStopScan: () => void,
   onRetryConnect: () => void,
+  onSwitchBoard: (id: string) => void,
 ): StatusPill | null {
   if (!board)
     return {
@@ -172,14 +177,16 @@ function getStatusPill(
       color: theme.status.error.color,
       onPress: onStopScan,
     }
-  if (status === 'idle')
+  if (status === 'idle' && connectChoice) {
+    const { text, switchBoardId } = connectChoice
     return {
       kind: 'action',
       icon: BluetoothSlashIcon,
-      text: 'Connect to the board',
+      text,
       config: ALERT_CONFIG.warning,
-      onPress: onRetryConnect,
+      onPress: switchBoardId ? () => onSwitchBoard(switchBoardId) : onRetryConnect,
     }
+  }
   if (status === 'error')
     return {
       kind: 'action',
@@ -193,12 +200,14 @@ function getStatusPill(
 
 export function FloatingBar({
   bleStatus,
+  boards,
   activeBoard,
   onStopScan,
   onRetryConnect,
+  onSwitchBoard,
   bottomOffset = 16,
 }: FloatingBarProps) {
-  const { recording, paused, recordingFailure, scanStatus, linkIntegrity, start, stop } =
+  const { recording, paused, recordingFailure, scanStatus, linkIntegrity, reach, start, stop } =
     useBleStore(
       useShallow((s) => ({
         recording: s.telemetryRecordingEnabled,
@@ -206,6 +215,7 @@ export function FloatingBar({
         recordingFailure: s.recordingFailure,
         scanStatus: s.scanStatus,
         linkIntegrity: s.linkIntegrity,
+        reach: s.reach,
         start: s.startTelemetryRecording,
         stop: s.stopTelemetryRecording,
       })),
@@ -225,8 +235,10 @@ export function FloatingBar({
     scanStatus,
     linkIntegrity,
     activeBoard,
+    activeBoard ? getConnectChoice(activeBoard, boards, reach) : null,
     onStopScan,
     onRetryConnect,
+    onSwitchBoard,
   )
   const uiPill: FloatingStatusPillModel | null =
     pill?.kind === 'spinner'

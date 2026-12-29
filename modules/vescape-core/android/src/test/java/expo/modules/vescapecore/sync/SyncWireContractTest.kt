@@ -25,6 +25,7 @@ import expo.modules.vescapecore.database.VescFaultOccurrenceEntity
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -69,12 +70,10 @@ class SyncWireContractTest {
     }
   }
 
-  @Test
-  fun `encodes all tables and deleteActions matching shared sync-batch-contract fixture`() {
-    val fixture = loadFixture()
-    val boardId = "6f1c2b4e-7a1d-4c2e-9b3f-0a1b2c3d4e5f"
+  private val boardId = "6f1c2b4e-7a1d-4c2e-9b3f-0a1b2c3d4e5f"
 
-    val pending = listOf(
+  private fun pendingTables(sendsBase: Boolean): List<SyncPendingTable> {
+    return listOf(
       SyncPendingTable(
         SyncTable.APP_SETTINGS,
         listOf(SyncPendingRow(1, SyncWire.appSetting(AppSettingEntity("units", "\"metric\"", 1000)))),
@@ -266,7 +265,9 @@ class SyncWireContractTest {
                 lastAtMs = 89900,
                 payload = "VESCAPE".toByteArray(Charsets.UTF_8),
                 updatedAt = 90000,
+                baseUpdatedAt = 80000,
               ),
+              sendsBase,
             ),
           ),
         ),
@@ -288,6 +289,7 @@ class SyncWireContractTest {
                 payload = "TRACK".toByteArray(Charsets.UTF_8),
                 updatedAt = 90000,
               ),
+              sendsBase,
             ),
           ),
         ),
@@ -442,8 +444,10 @@ class SyncWireContractTest {
         ),
       ),
     )
+  }
 
-    val built = SyncBatchBuilder.build(pending)
+  private fun assertBatchMatches(fixture: JSONObject, sendsBase: Boolean) {
+    val built = SyncBatchBuilder.build(pendingTables(sendsBase))
     assertTrue(built is SyncBatchBuild.Ready)
     val actual = JSONObject((built as SyncBatchBuild.Ready).body)
 
@@ -452,6 +456,44 @@ class SyncWireContractTest {
       assertJsonEquals(fixture.get(table.wire), actual.get(table.wire), "$.${table.wire}")
     }
     assertEquals(SyncTable.entries.size, actual.length())
+  }
+
+  @Test
+  fun `encodes all tables and deleteActions matching shared sync-batch-contract fixture`() =
+    assertBatchMatches(loadFixture(), sendsBase = true)
+
+  @Test
+  fun `a server without chunkBase receives the batch older apps send`() {
+    val fixture = loadFixture()
+    for (table in listOf(SyncTable.TELEMETRY_CHUNKS, SyncTable.RIDE_TRACK_CHUNKS)) {
+      fixture.getJSONArray(table.wire).getJSONObject(0).remove("baseUpdatedAt")
+    }
+    assertBatchMatches(fixture, sendsBase = false)
+  }
+
+  @Test
+  fun `push reply reads conflicts, tolerates unknown keys and refuses malformed conflicts`() {
+    assertEquals(SyncPushReply(mapOf(SyncTable.BOARDS to 1), emptySet(), chunkBase = false), SyncAccepted.parse("""{"accepted":{"boards":1}}"""))
+    assertEquals(
+      SyncPushReply(
+        mapOf(SyncTable.TELEMETRY_CHUNKS to 2),
+        setOf(SyncChunkKey(SyncTable.TELEMETRY_CHUNKS, "b", 60000), SyncChunkKey(SyncTable.RIDE_TRACK_CHUNKS, "b", 0)),
+        chunkBase = true,
+      ),
+      SyncAccepted.parse(
+        """{"accepted":{"telemetryChunks":2},"chunkBase":true,"future":1,"chunkConflicts":{"futureChunks":7,""" +
+          """"telemetryChunks":[{"boardId":"b","minuteStartMs":60000,"extra":1}],"rideTrackChunks":[{"boardId":"b","minuteStartMs":0}]}}""",
+      ),
+    )
+    val malformed = listOf(
+      "null", "[]", "1", """{"telemetryChunks":{}}""", """{"telemetryChunks":null}""", """{"telemetryChunks":[1]}""",
+      """{"telemetryChunks":[{"boardId":"b"}]}""", """{"telemetryChunks":[{"boardId":1,"minuteStartMs":0}]}""",
+      """{"rideTrackChunks":[{"boardId":"b","minuteStartMs":"0"}]}""", """{"rideTrackChunks":[{"boardId":"b","minuteStartMs":0.5}]}""",
+      """{"rideTrackChunks":[{"boardId":"b","minuteStartMs":true}]}""",
+    )
+    for (conflicts in malformed) {
+      assertNull(conflicts, SyncAccepted.parse("""{"accepted":{},"chunkConflicts":$conflicts}"""))
+    }
   }
 
   @Test

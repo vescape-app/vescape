@@ -590,4 +590,59 @@ class DatabaseMigrationMatrixHostTest {
     assertMatchesSharedSchema("migrated-v61-sync-pull-readable", path)
     Files.deleteIfExists(path)
   }
+
+  private fun SQLiteConnection.seedV62Chunks(bound: Boolean) {
+    if (bound) exec("INSERT INTO sync_binding (id, account_id, server_base_url, bound_at) VALUES (1, 'acct', 'https://sync', 5)")
+    exec("INSERT INTO boards (key, id, name, created_at) VALUES (1, 'board-a', 'A', 1)")
+    exec("INSERT OR REPLACE INTO sync_sequences (name, value) VALUES ('pull_active', 1)")
+    exec("INSERT OR REPLACE INTO sync_sequences (name, value) VALUES ('global', 50)")
+    exec("INSERT INTO sync_pull_cursors (tier, after_seq) VALUES ('rides', 42)")
+    for (table in listOf("telemetry_chunks", "ride_track_chunks")) {
+      exec("INSERT INTO sync_cursors (table_name, uploaded_seq) VALUES ('$table', 20)")
+      for ((minute, boardKey, syncSeq) in listOf(Triple(1, "1", 0), Triple(2, "1", 20), Triple(3, "1", 21), Triple(4, "NULL", 10))) {
+        exec(
+          "INSERT INTO $table (board_key, minute_start_ms, codec_version, sample_count, first_at_ms, last_at_ms, payload, sync_seq, updated_at) " +
+            "VALUES ($boardKey, ${minute * 60_000}, 1, 1, ${minute * 60_000}, ${minute * 60_000}, x'01', $syncSeq, ${minute * 100})",
+        )
+      }
+    }
+    exec("INSERT OR REPLACE INTO sync_sequences (name, value) VALUES ('pull_active', 0)")
+  }
+
+  private fun SQLiteConnection.chunkStates(table: String): List<List<Long?>> = (1..4).map { minute ->
+    listOf("base_updated_at", "sync_seq", "updated_at").map { long("SELECT $it FROM $table WHERE minute_start_ms = ${minute * 60_000}") }
+  }
+
+  @Test fun v62ChunksInSyncGetTheirBaseAndPendingOnesStayPending() {
+    val path = migrateFromExport(62, seed = { seedV62Chunks(bound = true) }) {
+      for (table in listOf("telemetry_chunks", "ride_track_chunks")) {
+        assertEquals(
+          table,
+          listOf(listOf(100L, 0L, 100L), listOf(200L, 20L, 200L), listOf(null, 21L, 300L), listOf(null, 10L, 400L)),
+          chunkStates(table),
+        )
+      }
+      assertEquals(50L, long("SELECT value FROM sync_sequences WHERE name = 'global'"))
+      assertEquals(0L, long("SELECT value FROM sync_sequences WHERE name = 'pull_active'"))
+      assertEquals(42L, long("SELECT after_seq FROM sync_pull_cursors WHERE tier = 'rides'"))
+      assertEquals(0L, long("SELECT has_more FROM sync_pull_cursors WHERE tier = 'rides'"))
+      assertEquals(null, long("SELECT value FROM sync_sequences WHERE name = 'chunk_base'"))
+    }
+    openWithProductionGraph(path.toString())
+    assertMatchesSharedSchema("migrated-v62-chunk-base", path)
+    Files.deleteIfExists(path)
+  }
+
+  @Test fun v62ChunksOfAnEarlierAccountStayOnThePhone() {
+    val path = migrateFromExport(62, seed = { seedV62Chunks(bound = false) }) {
+      for (table in listOf("telemetry_chunks", "ride_track_chunks")) {
+        assertEquals(
+          table,
+          listOf(listOf(null, 0L, 100L), listOf(null, 0L, 200L), listOf(null, 21L, 300L), listOf(null, 0L, 400L)),
+          chunkStates(table),
+        )
+      }
+    }
+    Files.deleteIfExists(path)
+  }
 }

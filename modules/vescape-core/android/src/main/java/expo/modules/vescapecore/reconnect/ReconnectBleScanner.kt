@@ -1,4 +1,5 @@
 package expo.modules.vescapecore.reconnect
+import expo.modules.vescapecore.connection.ScanBudget
 import expo.modules.vescapecore.service.VESC_SESSION_TAG
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
@@ -50,6 +51,7 @@ internal class ReconnectBleScanner(
         } else {
             ScanSettings.SCAN_MODE_BALANCED
         }
+        ScanBudget.shared.recordStart()
         scanner.startScan(
             filters,
             ScanSettings.Builder()

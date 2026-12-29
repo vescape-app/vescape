@@ -56,6 +56,10 @@ _Avoid_: Health check, version check, preflight
 The lifecycle of a single live BLE-bound connection to a Board, from connect attempt through disconnect. Owns the in-flight identity used to discard stale callbacks across reconnects. Distinct from Ride Recording, which is the persisted ride capture.
 _Avoid_: Session, connection, BLE session
 
+**Board in Reach**:
+A linked Board the phone currently hears nearby while the app is visible and has no Board Session. It says nothing about being connected, and the app never switches to one by itself.
+_Avoid_: Nearby device, available board, online board
+
 **Board Transport**:
 The resolved path used to reach a Board's telemetry: Direct (the BLE-connected controller is the data source) or CAN-forwarded to a specific CAN id. A durable per-Board fact, not per-session. Absence means the transport has not been detected yet.
 _Avoid_: Connection path, routing, channel

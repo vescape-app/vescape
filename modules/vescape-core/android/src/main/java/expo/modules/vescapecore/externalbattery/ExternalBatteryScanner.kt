@@ -11,6 +11,7 @@ import androidx.annotation.MainThread
 import app.vescape.core.battery.BmsDriver
 import app.vescape.core.battery.BmsDrivers
 import app.vescape.core.battery.ExternalBatteryScanLog
+import expo.modules.vescapecore.connection.ScanBudget
 import expo.modules.vescapecore.virtualboard.VirtualBatteries
 import expo.modules.vescapecore.virtualboard.VirtualHubDevice
 import expo.modules.vescapecore.virtualboard.VirtualHubScan
@@ -58,6 +59,7 @@ internal class ExternalBatteryScanner(
             override fun onScanFailed(errorCode: Int) {
                 if (active?.second !== this) return
                 active = null
+                ScanBudget.shared.discoveryStopped(this@ExternalBatteryScanner)
                 fail("scan-failed", "scan error $errorCode")
             }
         }
@@ -65,6 +67,7 @@ internal class ExternalBatteryScanner(
         try {
             scanner.startScan(null, settings, callback)
             active = scanner to callback
+            ScanBudget.shared.discoveryStarted(this)
             log.started()
         } catch (error: SecurityException) {
             fail("bluetooth-unavailable", error.toString())
@@ -88,6 +91,7 @@ internal class ExternalBatteryScanner(
         hubScan = null
         val (scanner, callback) = active ?: return
         active = null
+        ScanBudget.shared.discoveryStopped(this)
         log.stopped()
         try {
             scanner.stopScan(callback)

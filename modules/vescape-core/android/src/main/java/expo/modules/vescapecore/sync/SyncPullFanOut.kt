@@ -4,6 +4,7 @@ import android.content.Context
 import expo.modules.vescapecore.externalbattery.EXTERNAL_BATTERY_KEY_PREFIX
 import expo.modules.vescapecore.externalbattery.ExternalBatterySessionManager
 import expo.modules.vescapecore.navigation.NavigationController
+import expo.modules.vescapecore.service.BoardConnects
 import expo.modules.vescapecore.service.BoardSessionHost
 import expo.modules.vescapecore.telemetry.AppDataRepository
 import expo.modules.vescapecore.telemetry.AppDataScope
@@ -72,6 +73,7 @@ internal object SyncPullFanOut {
     if (tables.any { it in BOARD_DATA_TABLES }) {
       BoardSessionHost.reloadAlertRules(appContext)
       BoardSessionHost.reloadBoardData()
+      BoardConnects.get(appContext).linkedBoardsChanged()
     }
     if (SyncTable.PLACES in tables) {
       BoardSessionHost.reloadPrivacyZonesIntoRecorder(appContext)

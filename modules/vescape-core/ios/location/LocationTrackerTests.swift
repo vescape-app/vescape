@@ -1,3 +1,4 @@
+import VescapeCore
 import XCTest
 @testable import VescapeNative
 

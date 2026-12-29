@@ -207,3 +207,30 @@ enum SyncPolicy {
     return error
   }
 }
+
+/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/sync/SyncPolicy.kt `SyncFollowUpBudget`
+final class SyncFollowUpBudget: @unchecked Sendable {
+  static let maxPerWindow = 10
+
+  private let lock = NSLock()
+  private var windowStartMs: Int64 = 0
+  private var taken = 0
+
+  func take(nowMs: Int64) -> Bool {
+    lock.lock()
+    defer { lock.unlock() }
+    if nowMs < windowStartMs || nowMs - windowStartMs >= SyncPolicy.idleIntervalMs {
+      windowStartMs = nowMs
+      taken = 0
+    }
+    if taken >= Self.maxPerWindow { return false }
+    taken += 1
+    return true
+  }
+
+  func reset() {
+    lock.lock()
+    taken = 0
+    lock.unlock()
+  }
+}

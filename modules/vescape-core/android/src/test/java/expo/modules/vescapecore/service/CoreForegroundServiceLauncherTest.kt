@@ -6,33 +6,6 @@ import org.junit.Test
 
 class CoreForegroundServiceLauncherTest {
     @Test
-    fun `auto-connect disabled skips service start`() {
-        assertEquals(
-            ForegroundServiceLaunchSkipReason.AutoConnectDisabled,
-            foregroundServiceLaunchSkipReason(
-                ForegroundServiceLaunchPreflight(
-                    action = ForegroundServiceStartAction.AutoConnectSelectedBoard,
-                    autoConnectEnabled = false,
-                    selectedBoardId = "board-1",
-                ),
-            ),
-        )
-    }
-
-    @Test
-    fun `auto-connect without selected board skips service start`() {
-        assertEquals(
-            ForegroundServiceLaunchSkipReason.SelectedBoardMissing,
-            foregroundServiceLaunchSkipReason(
-                ForegroundServiceLaunchPreflight(
-                    action = ForegroundServiceStartAction.AutoConnectSelectedBoard,
-                    selectedBoardId = null,
-                ),
-            ),
-        )
-    }
-
-    @Test
     fun `connected-device action without bluetooth permission skips service start`() {
         assertEquals(
             ForegroundServiceLaunchSkipReason.BluetoothPermissionMissing,
@@ -82,28 +55,5 @@ class CoreForegroundServiceLauncherTest {
                 ),
             ),
         )
-    }
-
-    @Test
-    fun `auto-connect with selected board and bluetooth permission can start`() {
-        assertNull(
-            foregroundServiceLaunchSkipReason(
-                ForegroundServiceLaunchPreflight(
-                    action = ForegroundServiceStartAction.AutoConnectSelectedBoard,
-                    selectedBoardId = "board-1",
-                ),
-            ),
-        )
-    }
-
-    @Test
-    fun `auto-connect without bluetooth permission requires a virtual board link`() {
-        val preflight = ForegroundServiceLaunchPreflight(
-            action = ForegroundServiceStartAction.AutoConnectSelectedBoard,
-            selectedBoardId = "board-1",
-            bluetoothConnectGranted = false,
-        )
-        assertEquals(ForegroundServiceLaunchSkipReason.BluetoothPermissionMissing, foregroundServiceLaunchSkipReason(preflight))
-        assertNull(foregroundServiceLaunchSkipReason(preflight.copy(virtualBoard = true)))
     }
 }

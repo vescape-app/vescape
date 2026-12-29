@@ -71,6 +71,7 @@ struct TelemetryMaintenancePersistence {
         try db.execute(sql: "DELETE FROM diagnostic_events")
         try db.execute(sql: "DELETE FROM weather_observations")
         try forgetTelemetryStorage(db)
+        try forgetRideSummariesRange(db)
       }
     } else {
       try writer.write { db in
@@ -203,8 +204,8 @@ internal func pruneDiagnosticEvents(
 
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/TelemetryMaintenancePersistence.kt `RideSummariesContext`
 final class RideSummariesContext {
-  fileprivate(set) var previousTrack: RideTrackPoint?
-  fileprivate(set) var freeSpin = FreeSpinCarry()
+  var previousTrack: RideTrackPoint?
+  var freeSpin = FreeSpinCarry()
 }
 
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/TelemetryMaintenancePersistence.kt `RideSummariesChunkResult`
@@ -214,20 +215,18 @@ enum RideSummariesChunkResult: Equatable {
   case activeRide(retryAtMs: Int64)
 }
 
-private func floorTo(_ ms: Int64, _ size: Int64) -> Int64 {
-  let q = ms / size
-  return (ms % size != 0 && ms < 0 ? q - 1 : q) * size
+/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/TelemetryMaintenancePersistence.kt `rideSummariesChunkStart`
+internal func rideSummariesChunkStart(_ ms: Int64) -> Int64 {
+  let q = ms / RIDE_SUMMARIES_CHUNK_MS
+  return (ms % RIDE_SUMMARIES_CHUNK_MS != 0 && ms < 0 ? q - 1 : q) * RIDE_SUMMARIES_CHUNK_MS
 }
-
-private func floorMinute(_ ms: Int64) -> Int64 { floorTo(ms, TELEMETRY_BUCKET_SIZE_MS) }
-private func floorChunk(_ ms: Int64) -> Int64 { floorTo(ms, RIDE_SUMMARIES_CHUNK_MS) }
 
 internal func lastSampleAt(_ db: Database) throws -> Int64? {
   [try lastTelemetrySampleAt(db), try lastRideTrackAt(db)].compactMap { $0 }.max()
 }
 
 internal func rideSummariesStartMs(_ db: Database) throws -> Int64? {
-  [try firstTelemetrySampleAt(db), try firstRideTrackAt(db)].compactMap { $0 }.min().map(floorChunk)
+  [try firstTelemetrySampleAt(db), try firstRideTrackAt(db)].compactMap { $0 }.min().map(rideSummariesChunkStart)
 }
 
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/database/VescapeDao.kt `lastSampleAtOrBefore`
@@ -267,10 +266,10 @@ internal func rebuildRideSummariesChunk(
 ) throws -> RideSummariesChunkResult {
   guard let last = try lastSampleAt(db) else { return .finished }
   let active = try activeRideStartMs(db, nowMs: nowMs, gapMs: gapMs)
-  let dataEnd = floorMinute(last) + TELEMETRY_BUCKET_SIZE_MS
-  let end = active.map { min(floorMinute($0), dataEnd) } ?? dataEnd
+  let dataEnd = telemetryMinuteStart(last) + TELEMETRY_BUCKET_SIZE_MS
+  let end = active.map { min(telemetryMinuteStart($0), dataEnd) } ?? dataEnd
   guard fromMs < end else { return active != nil ? .activeRide(retryAtMs: last + gapMs) : .finished }
-  let toMs = min(floorChunk(fromMs) + RIDE_SUMMARIES_CHUNK_MS, end)
+  let toMs = min(rideSummariesChunkStart(fromMs) + RIDE_SUMMARIES_CHUNK_MS, end)
 
   if let previous = context.previousTrack,
      try !rideTrackPointExists(db, fixAtMs: previous.fixAtMs, boardId: previous.boardId) {
@@ -281,18 +280,28 @@ internal func rebuildRideSummariesChunk(
     return try telemetrySampleExists(db, atMs: previous.capturedAtMs, boardId: previous.boardId)
   }
 
+  let rows = try telemetryFrameRows(db, fromMs: fromMs, toMs: toMs - 1, boardId: nil, allBoards: true)
+  try rebuildRideSummariesWindow(db, fromMs: fromMs, toMs: toMs, trackFromMs: fromMs, rows: rows, context: context, config: config)
+  return .rebuilt(toMs: toMs, endMs: end)
+}
+
+/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/TelemetryMaintenancePersistence.kt `rebuildRideSummariesWindow`
+internal func rebuildRideSummariesWindow(
+  _ db: Database, fromMs: Int64, toMs: Int64, trackFromMs: Int64, rows: [Row], context: RideSummariesContext,
+  config: MetricSanitizerConfig
+) throws {
   try trimExclusions(db, fromMs: fromMs, toMs: toMs)
 
-  let rows = try telemetryFrameRows(db, fromMs: fromMs, toMs: toMs - 1, boardId: nil, allBoards: true)
   let sampled = Set(rows.map {
-    BucketKey(startMs: floorMinute($0["captured_at_ms"]), boardId: $0["board_id"] as String? ?? UNKNOWN_TELEMETRY_BOARD_ID)
+    BucketKey(startMs: telemetryMinuteStart($0["captured_at_ms"]), boardId: $0["board_id"] as String? ?? UNKNOWN_TELEMETRY_BOARD_ID)
   })
   var points = rows.compactMap(bucketPoint)
   var unreadableTrack: Set<BucketKey> = []
-  let track = try rideTrackPage(db, fromMs: fromMs, toMs: toMs - 1, boardId: nil, allBoards: true, onUnreadable: {
+  let track = try rideTrackPage(db, fromMs: trackFromMs, toMs: toMs - 1, boardId: nil, allBoards: true, onUnreadable: {
     unreadableTrack.insert(BucketKey(startMs: $0.minuteStartMs, boardId: $0.boardId ?? UNKNOWN_TELEMETRY_BOARD_ID))
   }).map(rideTrackPoint)
   let locations = rideTrackBucketPoints(track, previous: context.previousTrack, movingThresholdCentiKmh: config.movingSpeedThresholdCentiKmh)
+    .filter { $0.capturedAtMs >= fromMs }
   context.previousTrack = track.last(where: rideTrackFixIsPrecise) ?? context.previousTrack
   let sanitization = sanitizeTelemetrySamples(points, config: config, freeSpinCarry: context.freeSpin)
   context.freeSpin = sanitization.freeSpinCarry
@@ -307,7 +316,6 @@ internal func rebuildRideSummariesChunk(
                                          unreadableTrack: unreadableTrack) {
     try refreshBucketRoutePreview(db, bucketStartMs: bucket.bucketStartMs, boardId: bucket.boardId)
   }
-  return .rebuilt(toMs: toMs, endMs: end)
 }
 
 private struct BucketKey: Hashable {

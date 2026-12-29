@@ -33,6 +33,7 @@ internal class SyncMinuteChunk(
   val lastAtMs: Long,
   val payload: ByteArray,
   val updatedAt: Long,
+  val baseUpdatedAt: Long? = null,
 )
 
 /**
@@ -198,7 +199,7 @@ internal object SyncWire {
       long("updatedAt", requireTimestamp(SyncTable.ACCESSORY_GROUND_CLEARANCE, "updatedAt", row.updatedAt))
     }
 
-  fun minuteChunk(table: SyncTable, row: SyncMinuteChunk): String = encode(table) {
+  fun minuteChunk(table: SyncTable, row: SyncMinuteChunk, sendsBase: Boolean): String = encode(table) {
     string("boardId", requireKey(table, "boardId", row.boardId))
     long("minuteStartMs", requireTimestamp(table, "minuteStartMs", row.minuteStartMs))
     int("codecVersion", row.codecVersion)
@@ -207,6 +208,7 @@ internal object SyncWire {
     long("lastAtMs", requireTimestamp(table, "lastAtMs", row.lastAtMs))
     base64("payload", row.payload)
     long("updatedAt", requireTimestamp(table, "updatedAt", row.updatedAt))
+    if (sendsBase) nullableLong("baseUpdatedAt", row.baseUpdatedAt?.let { requireTimestamp(table, "baseUpdatedAt", it) })
   }
 
   fun rideTrackPoint(row: RideTrackPoint): String = encode(SyncTable.RIDE_TRACK_POINTS) {

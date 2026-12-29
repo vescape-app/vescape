@@ -34,6 +34,9 @@ carry empty history arrays, including storage-failure events. The empty arrays i
 history was omitted, not cleared. JS merges the latest GPS fixes from events and replaces its
 history only from an explicit snapshot. Replay teardown still clears replay fixes.
 
+`reach` names the [Boards in reach](#boards-in-reach) in both, so a JS reload shows them without a new
+advertisement. It is separate from `scan`, which describes only the Add Board scan.
+
 ## Runtime split
 
 Native has separate live runtimes:
@@ -57,7 +60,7 @@ five facts:
 
 | input                | source                                                                                                        |
 | -------------------- | ------------------------------------------------------------------------------------------------------------- |
-| app visible          | activity/app lifecycle, pushed into the controller                                                            |
+| app visible          | native activity/app lifecycle, pushed into `BoardConnects` and the controller                                 |
 | riding               | a Board Session exists, Idle Pause is not holding it, and the link is up or inside the **Ride Dropout Grace** |
 | manual Public Ride   | the rider explicitly started sharing location without a Board Session                                         |
 | watch navigating     | a Watch Mirror is taking frames while Navigation has a drawable route (`WatchMirrorCoordinator.navigating`)   |
@@ -157,29 +160,150 @@ The foreground notification survives a disconnected Board Session as an idle Con
 Exit or auto close. While a session still exists, including during reconnect, the rider can cancel
 it with Disconnect. Live telemetry appears only while Connected.
 
+## Board connect decisions
+
+`BoardConnectArbiter` in the core decides every start and stop of a Board Session, on both platforms.
+Each phone host has one `BoardConnects` around it, which loads the Board, runs the arbiter's effects
+and answers whoever asked. Nothing else may begin or end a session. The scenarios in
+`shared/board-connect-arbiter-contract.json` run against both implementations.
+
+| state       | meaning                                                                                |
+| ----------- | -------------------------------------------------------------------------------------- |
+| `Idle`      | nothing is connecting or connected                                                     |
+| `Waiting`   | auto-connect is allowed, but its Board has not been seen nearby yet                    |
+| `Resolving` | a start was accepted and its Board is loading; a session it will replace keeps running |
+| `Session`   | a Board Session exists, including while it reconnects                                  |
+| `Linking`   | `BoardLinkFlow` owns the radio for a Board Probe, and only it ends this state          |
+
+Which starts are accepted in each state:
+
+| origin         | `Idle` | `Waiting` | `Resolving`                | `Session`                       | `Linking` |
+| -------------- | ------ | --------- | -------------------------- | ------------------------------- | --------- |
+| `launch`       | yes    | no        | no                         | no                              | no        |
+| `autoStart`    | yes    | yes       | only over `launch`         | over a `launch` never connected | no        |
+| `notification` | yes    | yes       | over `launch`, `autoStart` | no                              | no        |
+| `restore`      | yes    | no        | no                         | no                              | no        |
+| `rider`        | yes    | yes       | yes                        | yes                             | no        |
+| `linkFinished` | yes    | yes       | yes                        | yes                             | no        |
+| `replay`       | yes    | yes       | yes                        | yes                             | no        |
+
+- **Automatic starts** are `launch` and `autoStart`. They also need their setting on, no stored manual
+  disconnect for the Board and no open "Don't restart for" window. These are checked when the start
+  is requested, if known, and again when loading finishes.
+- **Loading changes nothing.** The old session, the selected Board and the stored manual disconnect stay
+  as they are until the load is accepted. A failed load leaves a replaced session running. Auto start
+  selects its Board only once accepted. The one exception is the rider choosing a Board: that choice is
+  stored while the Board loads, so a Board without a Board Link stays selected although its connect fails.
+  Choices are stored in the order they were made, so after quick taps the last one stays selected.
+- **Every start has a token.** A result or session end with an outdated token is ignored, and every
+  request is answered: begun, or rejected with an error. JS `selectBoard` resolves when the session begins, not
+  when the Board is connected. A connect failure after that arrives as `onError` and in the live state, while
+  the session keeps retrying if it can.
+- **Any stop** cancels loading and ends the session. Only the rider's stop (app, notification or Live
+  Activity) stores a manual disconnect, also while the Board is still loading. Exit, linking, replay
+  teardown and database restore store nothing.
+- **A manual disconnect is cleared** only by the rider: connecting from the app or the notification,
+  finishing Add Board, or selecting a Board.
+- **Linking** cancels loading and ends the session. During it, a stop ends only the link session.
+- **`launch` waits first.** An accepted `launch` loads its Board and moves to `Waiting`. Seeing that Board
+  loads it again, with every check repeated, and only then begins a session. If the host cannot see scan
+  results, `launch` begins its session directly.
+- **Leaving `Waiting` without a connect** happens when the app is hidden, the rider stops or selects another
+  Board, `autoConnect` is turned off, the Board is deleted or linked again, or the Add Board or
+  Board Link screen opens. The same events cancel a `launch` that is loading. A sighting carries the token
+  of the wait it belongs to, so a late one is ignored.
+- **`launch` is tried again** after another start ends without a session, after linking, and after a Board is
+  selected, deleted or linked again. A stop or a session end does not start it again by itself, but
+  returning to the app does while the state is `Idle`: `appResumed` runs on every activity resume (Android)
+  or `didBecomeActive` (iOS). That is also how a permission granted in a dialog or in Settings takes effect.
+- **Board setup holds `launch` back.** JS reports the Add Board and Board Link screens with
+  `setBoardSetupOpen`, from opening to closing, so the old Board is not connected between linking and saving
+  the new one. Closing them tries `launch` for the Board selected then.
+- **Turning off the setting** behind an automatic start cancels that start while it loads.
+- **Auto start takes over from launch** because it knows which Board is nearby. It replaces a launch that
+  waits or loads. A launch session exists before its Board was seen only when the host cannot see scan
+  results; Auto start replaces it only while it has never connected, and only for another Board. Both are
+  checked when loading finishes. Otherwise the launch session stays.
+- **iOS restoration** is a `Resolving` start that waits for CoreBluetooth. When it expires, fails or is
+  cancelled, its timer and resume marker are cleared, so later connects are free.
+
+On Android an accepted start may have to wait for `CoreForegroundService`: `BoardConnects` keeps it pending
+until the service is in the foreground, and the service stays alive while a start is loading or pending.
+
 ## Auto-connect
 
-Auto-connect is triggered by **process launch on both platforms**, never by the JS
-runtime coming up:
+Auto-connect runs while the app is **visible**, on both platforms, and connects the selected Board once it is
+**seen nearby**. Each time the app is opened, `BoardConnects.launch` starts waiting; hiding the app stops it.
+A process without UI (Auto start, an Accessory relaunch, a wrist command) neither waits nor auto-connects.
 
-- Android: `AutoConnectProvider` (a `ContentProvider`) → `CoreForegroundService.autoConnectSelectedBoard`
-  → `BoardSessionController.autoConnectSelectedBoard`.
-- iOS: `VescapeLaunchSubscriber` in `didFinishLaunchingWithOptions` → `BoardSessionController.autoConnectSelectedBoard`,
-  called right after `prepareForLaunch()`.
+- Android: `AppVisibility`, registered by `AutoConnectProvider`, counts started activities.
+- iOS: `AppVisibility` in `VescapeLaunchSubscriber` observes the application notifications. It is
+  registered right after `prepareForLaunch()`, so CoreBluetooth state restoration (ADR 0034) asks first
+  and the launch start is refused while a session is being resumed. If the restore expires while the app
+  is visible, waiting starts then.
 
-On iOS the order inside the launch hook is fixed: CoreBluetooth state restoration
-(ADR 0034) decides first, and auto-connect starts a session only when no live session
-is being resumed. A JS reload creates a new module but no new process, so it never
-restarts or duplicates a live session.
+While waiting, the Board phase stays `idle`: there is no Board Session, foreground service, notification
+or Live Activity for the Board. Tapping Connect starts the persistent connect as usual. A Board that is
+turned on after the app was hidden is connected only by Android Auto start, or when the app is opened again.
 
-Auto-connect no-ops when the `autoConnect` setting is off, no board is selected, the
-board is unlinked, or the board is gated by a manual-stop tombstone. Starting a Board
-Session clears that tombstone on both platforms, so a manual stop followed by a real
-reconnect auto-connects on the next launch.
+The nearby Board scan below tells auto-connect that its Board appeared.
+
+**Android cannot see scan results** without the scan or precise Location permission or with Location off, so
+auto-connect then connects directly. It does the same after three failed scans in a row. A Virtual Board
+does not need the radio, so auto-connect keeps waiting for it.
+
+Auto-connect no-ops when the `autoConnect` setting is off, no Board is selected, the Board has no
+Board Link, or the rider's manual disconnect of that Board is still stored.
 
 JS never triggers auto-connect. Its only part is writing the `autoConnect` setting and
-prompting for BLE permissions; the launch path reads the persisted setting and connects
+prompting for BLE permissions; native reads the persisted setting and connects
 on its own, with or without a JS runtime.
+
+### Nearby Board scan
+
+`BoardPresenceScanner` looks for all linked Boards while the app is visible and no Board Session exists, also
+with `autoConnect` off or after a manual disconnect. It stops when the app is hidden, a session starts or the
+Add Board or Board Link screen opens. A Board that is still loading does not stop it.
+
+There is one scan for auto-connect and for the connect button. It belongs to `BoardConnects`, so a JS reload
+does not stop it, and it is separate from the Add Board scan and its scan phase. It matches ids in the scan
+callback, and Virtual Boards through `VirtualBoards.scan`. Bluetooth off pauses it and Bluetooth on resumes
+it. It never shows a permission prompt. The list of linked Boards is read again when a Board is selected,
+saved or deleted, after a sync pull and after a database restore.
+
+- **Android** limits scan starts for the whole app (5 per 30 s) and downgrades a scan after 10 minutes.
+  `ScanBudget` leaves starts free for the Add Board, Accessory and External Battery scans, and this scan gives
+  way while one of them runs. A changed list of Boards, or auto-connect starting or stopping to wait, keeps the
+  running scan. It renews itself after 8 minutes, later if no start is free, and the old scan runs until then.
+- **iOS** scans on its own `CBCentralManager` without a restore identifier, created only once Bluetooth is
+  allowed. It asks for duplicate advertisements, because one report per Board cannot show that it left.
+
+### Boards in reach
+
+`BoardReach` in the core turns sightings into the `reach` field: `boardIds`, the linked Boards in reach, and
+`switchBoardId`, the one to offer while the selected Board is not in reach. The host only feeds it sightings
+and the list of linked Boards. It publishes when either value changes, not for each advertisement.
+
+- A Board is in reach from its first advertisement until 30 s after its last one. It leaves at once when
+  Bluetooth goes off, when it is deleted or linked again, and when the scan stops.
+- A Virtual Board announces itself once, so it stays until the Virtual Hub withdraws it.
+- `switchBoardId` is chosen 1 s after the first other Board is seen, so that the strongest signal wins and not
+  the first advertisement. The choice then stays while that Board is in reach, so two Boards never alternate.
+- When Android cannot see scan results, no BLE Board is in reach.
+
+While the phase is `idle`, the main connect button follows it (`getConnectChoice`):
+
+| in reach                               | text                      | tap                             |
+| -------------------------------------- | ------------------------- | ------------------------------- |
+| the selected Board                     | `Connect to <Board Name>` | connects                        |
+| another linked Board, not the selected | `Switch to <Board Name>`  | selects and connects that Board |
+| none                                   | `Connect to the board`    | starts the persistent connect   |
+
+The app never switches Boards by itself. While another Board is offered, auto-connect keeps waiting for the
+selected one. The switch is one native `selectBoard` call; a separate disconnect would store a manual
+disconnect for the Board the rider leaves.
+
+### Connection ownership
 
 Native owns the connection throughout. On Android the foreground service keeps BLE work
 alive while JS is backgrounded or frozen.
@@ -195,7 +319,7 @@ location from a background-started foreground service, so hands-off rides record
 ### Android Auto start
 
 Auto start launches the app when an associated Board appears nearby, and it has two independent
-triggers that both end in `BoardSessionHost.onCompanionDeviceAppeared`:
+triggers that both end in `BoardConnects.autoStart`:
 
 - CompanionDeviceManager presence: `BoardCompanionDeviceService.onDeviceAppeared`, from
   `startObservingDevicePresence` on each associated Board.
@@ -209,21 +333,24 @@ triggers that both end in `BoardSessionHost.onCompanionDeviceAppeared`:
 The scan is re-armed on every process start (`AutoConnectProvider`) and whenever the association
 set or the Auto start setting changes. It is removed when Auto start is turned off. Turning
 Bluetooth off, including airplane mode, drops the scan. While the process is alive, the scan is
-armed again when Bluetooth comes back on. A reboot also drops it. Nothing re-arms it on boot: a boot
-receiver would start the process, and every process start runs launch auto-connect, which would
-leave the service reconnecting to a Board that is not there. Until the app next starts, Auto start
+armed again when Bluetooth comes back on. A reboot also drops it, and nothing re-arms it on boot. Until the app next starts, Auto start
 relies on CompanionDeviceManager presence alone, so on a ROM that skips presence it resumes only
 after the rider opens the app once. The background service start is allowed
-because of the companion association. A second trigger for the same appearance is dropped while a
-companion connect is resolving or a Board Session already exists. Exit honours the "Don't restart
-for" window through `CompanionRestartGate`. Launch auto-connect honours it too, because a presence trigger
-that wakes a dead process also runs launch auto-connect. Opening the app clears the window: the
-first Activity start after Exit runs launch auto-connect again. With the window at zero, the scan relaunches the app
-as soon as the Board advertises again.
+because of the companion association.
+
+A process that Auto start wakes has no UI, so auto-connect does not run in it and only the Board that
+appeared is connected. When the app is visible, Auto start and the auto-connect scan can both notice the same
+appearance. The arbiter gives it one session: Auto start takes over a launch that is waiting or loading, and
+is refused once a session exists, unless that is a direct launch session still trying another Board. A second
+Auto start trigger for the same appearance is refused as well.
+
+Exit honours the "Don't restart for" window through `CompanionRestartGate`. Opening the app clears the window
+before auto-connect starts waiting. With the window at zero, the scan relaunches the app as soon as the Board
+advertises again.
 
 ### Accessories
 
-Enrolled Accessories ride the same two launch triggers and are otherwise independent of the Board:
+Enrolled Accessories come up on process launch and are independent of the Board:
 they come up with no Board selected, with the `autoConnect` setting off, and after a manual Board
 stop, because the rider enrolled the Accessory rather than the Board it happens to ride with.
 

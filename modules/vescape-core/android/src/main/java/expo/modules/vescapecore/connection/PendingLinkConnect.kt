@@ -6,6 +6,9 @@ package expo.modules.vescapecore.connection
 internal object PendingLinkConnect {
     private var boardId: String? = null
 
+    val isArmed: Boolean
+        @Synchronized get() = boardId != null
+
     @Synchronized
     fun arm(boardId: String) {
         this.boardId = boardId

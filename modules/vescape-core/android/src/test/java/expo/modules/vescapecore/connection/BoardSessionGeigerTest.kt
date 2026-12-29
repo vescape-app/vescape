@@ -16,11 +16,16 @@ import expo.modules.vescapecore.alerts.AlertSeverity
 import expo.modules.vescapecore.alerts.PlaybackDone
 import expo.modules.vescapecore.alerts.VoiceAnnouncement
 import expo.modules.vescapecore.database.AppSettings
+import expo.modules.vescapecore.database.VescapeDatabase
 import expo.modules.vescapecore.reconnect.ReconnectBlePort
 import expo.modules.vescapecore.reconnect.ReconnectScanMatch
 import expo.modules.vescapecore.service.CoreForegroundService
 import expo.modules.vescapecore.service.PendingStart
 import expo.modules.vescapecore.service.SessionConfig
+import expo.modules.vescapecore.telemetry.AppDataRepository
+import expo.modules.vescapecore.telemetry.ProfileStatsRepository
+import expo.modules.vescapecore.telemetry.RideHistoryRepository
+import expo.modules.vescapecore.telemetry.TelemetryRepository
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -62,7 +67,8 @@ class BoardSessionGeigerTest {
             .set(service, controller)
 
         controller.beginSession(
-            PendingStart(
+            token = 1L,
+            start = PendingStart(
                 boardConfig = SessionConfig(
                     appBoardId = boardId,
                     deviceId = "AA:BB:CC:DD:EE:FF",
@@ -114,6 +120,11 @@ class BoardSessionGeigerTest {
     @After
     fun tearDown() {
         controller.onServiceDestroy()
+        TelemetryRepository.resetForDatabaseSwap()
+        AppDataRepository.resetForDatabaseSwap()
+        ProfileStatsRepository.resetForDatabaseSwap()
+        RideHistoryRepository.resetForDatabaseSwap()
+        VescapeDatabase.closeAndReset()
     }
 
     @Test

@@ -25,6 +25,7 @@ internal final class RecordingCoordinator {
         self?.gate.storageFailed()
         self?.requestedTelemetryRecordingEnabled = false
         SyncCoordinator.shared.setRidingSamples(false)
+        MaintenanceRunner.shared.onRecordingEnded()
         self?.onFailure?()
       }
     }
@@ -65,7 +66,7 @@ internal final class RecordingCoordinator {
     store.resetSessionState()
     privacyZonesReady = false
     do {
-      store.reloadPrivacyZones(try appData.getEnabledPrivacyZoneEntities())
+      store.reloadPrivacyZones(try appData.getEnabledPrivacyZones())
       privacyZonesReady = true
     }
     catch { RecordingStorageFailure.reportRead(operation: "recording_privacy_zones_read", error: error) }
@@ -92,6 +93,7 @@ internal final class RecordingCoordinator {
     guard let span else { return }
     store.flushBlocking()
     SyncCoordinator.shared.setRidingSamples(false)
+    MaintenanceRunner.shared.onRecordingEnded()
     guard let boardId = span.boardId else { return }
     let throughMs = nowMs()
     Task { await RiderStatsSender.shared.recordingEnded(boardId: boardId, sinceMs: span.startedAtMs, throughMs: throughMs) }

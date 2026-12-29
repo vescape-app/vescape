@@ -17,6 +17,7 @@ import android.util.Log
 import androidx.annotation.AnyThread
 import androidx.annotation.MainThread
 import androidx.core.content.ContextCompat
+import expo.modules.vescapecore.connection.ScanBudget
 
 private const val ACTION_PRESENCE_SCAN_RESULT = "expo.modules.vescapecore.ACTION_PRESENCE_SCAN_RESULT"
 
@@ -43,6 +44,7 @@ internal object CompanionPresenceScan {
                 .setCallbackType(ScanSettings.CALLBACK_TYPE_FIRST_MATCH)
                 .build()
             scanner.stopScan(pendingIntent(context))
+            ScanBudget.shared.recordStart()
             val code = scanner.startScan(filters, settings, pendingIntent(context))
             Log.i(VESC_SESSION_TAG, "Presence scan armed for ${addresses.size} board(s), code=$code")
         } catch (e: Exception) {
@@ -110,6 +112,6 @@ class CompanionPresenceScanReceiver : BroadcastReceiver() {
         }
         val address = results?.firstOrNull()?.device?.address ?: return
         Log.d(VESC_SESSION_TAG, "Presence scan matched: $address")
-        BoardSessionHost.onCompanionDeviceAppeared(context.applicationContext, address)
+        BoardConnects.get(context).autoStart(address)
     }
 }

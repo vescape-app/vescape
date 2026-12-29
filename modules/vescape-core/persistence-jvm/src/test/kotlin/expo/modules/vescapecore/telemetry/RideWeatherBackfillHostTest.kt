@@ -1,5 +1,6 @@
 package expo.modules.vescapecore.telemetry
 
+import app.vescape.core.recording.TELEMETRY_FLAG_KEYFRAME
 import androidx.room.Room
 import expo.modules.vescapecore.database.SyncSchema
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
@@ -12,7 +13,6 @@ import org.junit.Test
 import expo.modules.vescapecore.database.AppSettings
 import expo.modules.vescapecore.database.DatabaseReplacementFence
 import expo.modules.vescapecore.database.RideTrackPoint
-import expo.modules.vescapecore.database.TELEMETRY_FLAG_KEYFRAME
 import expo.modules.vescapecore.database.TelemetryFrameEntity
 import expo.modules.vescapecore.database.VescapeDao
 import expo.modules.vescapecore.database.VescapeRoomDatabase
@@ -122,6 +122,33 @@ class RideWeatherBackfillHostTest {
       .filter { it.observedAtMs >= base + 5 * day }
     assertEquals(listOf(live), rows)
     db.close()
+  }
+
+  @Test fun aRangeRebuiltDuringThePassIsFilledInsteadOfOverwritten(): Unit = runBlocking {
+    for (startMark in listOf(null, base - day)) {
+      val db = db()
+      val dao = db.vescapeDao()
+      startMark?.let { dao.publishMaintenanceFingerprint(RideWeatherJob.id, weatherBackfillWatermarkValue(RideWeatherJob.version, it), now) }
+      dao.ride(base + 10 * day, 30 * minute)
+      dao.summarize()
+      var ingested = false
+      val http = FakeOpenMeteo {
+        if (!ingested) runBlocking {
+          ingested = true
+          dao.ride(base + 2 * day, 30 * minute)
+          dao.widenRideSummariesRange(base + 2 * day, base + 2 * day + 30 * minute, now)
+          val scope = MaintenanceJobScope({ dao }, DatabaseReplacementFence(), 0, { now }, pullHeld = { true })
+          assertEquals(MaintenanceJobOutcome.RangeCompleted, RideSummariesJob.run(scope, AppSettings()))
+        }
+        null
+      }
+      assertEquals(MaintenanceJobOutcome.Completed, RideWeatherJob.run(scope(dao, http), AppSettings()))
+      assertNotNull("the range ingested mid-pass has weather", dao.weather(base + 2 * day, base + 2 * day + 29 * minute))
+      assertNotNull(dao.weather(base + 10 * day, base + 10 * day + 29 * minute))
+      assertEquals("the restarted pass refetches nothing it stored", 2, http.urls.size)
+      assertFalse(RideWeatherJob.hasWork(scope(dao, http), AppSettings()))
+      db.close()
+    }
   }
 
   @Test fun temporaryMissesHoldTheWatermarkAndPermanentMissesSettle(): Unit = runBlocking {

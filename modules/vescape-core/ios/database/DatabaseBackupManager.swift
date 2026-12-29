@@ -2,7 +2,7 @@ import Foundation
 import GRDB
 
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/database/VescapeRoomDatabase.kt `VESCAPE_DATABASE_VERSION`
-internal let VESCAPE_DATABASE_VERSION = 62
+internal let VESCAPE_DATABASE_VERSION = 63
 
 internal let supportedAndroidDatabaseVersions: Set<Int> =
   Set(3...36).union(40...VESCAPE_DATABASE_VERSION)

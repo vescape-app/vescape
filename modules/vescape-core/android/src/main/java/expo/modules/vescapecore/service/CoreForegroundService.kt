@@ -28,21 +28,19 @@ class CoreForegroundService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         controller.promoteConnectedDeviceForeground()
         when (intent?.action) {
-            ACTION_START_SESSION -> controller.consumePendingStart()
-            ACTION_STOP_SESSION -> controller.consumePendingStop()
+            ACTION_START_SESSION, ACTION_COMPANION_DEVICE_APPEARED -> controller.claimPendingBegin()
             ACTION_EXIT_FROM_NOTIFICATION -> controller.exitFromNotification()
-            ACTION_CONNECT_FROM_NOTIFICATION -> controller.connectSelectedBoardFromNotification()
-            ACTION_DISCONNECT_FROM_NOTIFICATION -> controller.disconnectFromNotification()
+            ACTION_CONNECT_FROM_NOTIFICATION -> {
+                BoardConnects.get(this).connectFromNotification()
+                controller.reassertForeground()
+            }
+            ACTION_DISCONNECT_FROM_NOTIFICATION -> BoardConnects.get(this).stop(byRider = true)
             ACTION_START_GPS_MONITORING -> controller.consumePendingGpsStart()
             ACTION_STOP_GPS_MONITORING -> controller.stopGpsMonitoring()
             ACTION_START_RIDE_TOGETHER_OBSERVE -> controller.consumePendingRideTogetherObserve()
-            ACTION_AUTO_CONNECT_SELECTED_BOARD -> controller.autoConnectSelectedBoard()
             ACTION_AUTO_CONNECT_ACCESSORIES -> AccessorySessionManager.start(applicationContext) {
                 controller.reassertForeground()
             }
-            ACTION_COMPANION_DEVICE_APPEARED ->
-                intent.getStringExtra(EXTRA_COMPANION_ADDRESS)?.let(controller::connectCompanionDevice)
-                    ?: controller.reassertForeground()
             else -> controller.reassertForeground()
         }
         return if (controller.isStopping) START_NOT_STICKY else START_STICKY

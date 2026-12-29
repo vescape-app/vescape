@@ -1,7 +1,7 @@
 package app.vescape.core.location
 
 /**
- * @parity /modules/vescape-core/ios/telemetry/TelemetryPipeline.swift `TelemetryLocationCapture`
+ * @parity /modules/vescape-core/core/swift/location/TelemetryLocationCapture.swift `TelemetryLocationCapture`
  * @parity /modules/vescape-core/src/index.ts `LocationEvent`
  */
 data class LocationSnapshot(
@@ -16,6 +16,7 @@ data class LocationSnapshot(
     val courseDeg: Double? = null,
     val courseSourceTimestamp: Long? = null,
 ) {
+    /** @parity /modules/vescape-core/ios/telemetry/TelemetryPipeline.swift `map` */
     fun toMap(): Map<String, Any?> = mapOf(
         "latitude" to latitude,
         "longitude" to longitude,

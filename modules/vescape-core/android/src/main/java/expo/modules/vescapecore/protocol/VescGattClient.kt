@@ -3,6 +3,7 @@ package expo.modules.vescapecore.protocol
 import app.vescape.core.connection.SessionTransport
 import app.vescape.core.connection.SessionTransportListener
 import app.vescape.core.protocol.VescPacketCodec
+import app.vescape.core.protocol.VescWriteQueue
 import expo.modules.vescapecore.recording.SessionRecorder
 import expo.modules.vescapecore.service.VESC_SESSION_TAG
 

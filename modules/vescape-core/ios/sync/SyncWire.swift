@@ -10,6 +10,7 @@ struct SyncMinuteChunk {
   let lastAtMs: Int64
   let payload: Data
   let updatedAt: Int64
+  var baseUpdatedAt: Int64?
 }
 
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/sync/SyncWire.kt `SyncWire`
@@ -459,7 +460,7 @@ enum SyncWire {
     }
   }
 
-  static func minuteChunk(_ table: SyncTable, _ row: SyncMinuteChunk) throws -> String {
+  static func minuteChunk(_ table: SyncTable, _ row: SyncMinuteChunk, sendsBase: Bool) throws -> String {
     try encode(table) { w in
       w.string("boardId", try requireKey(table, "boardId", row.boardId))
       w.int64("minuteStartMs", try requireTimestamp(table, "minuteStartMs", row.minuteStartMs))
@@ -469,6 +470,9 @@ enum SyncWire {
       w.int64("lastAtMs", try requireTimestamp(table, "lastAtMs", row.lastAtMs))
       w.base64("payload", row.payload)
       w.int64("updatedAt", try requireTimestamp(table, "updatedAt", row.updatedAt))
+      if sendsBase {
+        w.nullableInt64("baseUpdatedAt", try row.baseUpdatedAt.map { try requireTimestamp(table, "baseUpdatedAt", $0) })
+      }
     }
   }
 

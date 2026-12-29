@@ -60,6 +60,7 @@ internal class SyncPullPage(
   val hasMore: Boolean,
   val rows: Map<SyncTable, List<List<Any?>>>,
   val deletes: List<SyncPullDelete>,
+  val chunkBase: Boolean,
 ) {
   companion object {
     fun parse(body: String): SyncPullPage? = try {
@@ -89,7 +90,7 @@ internal class SyncPullPage(
         val spec = SYNC_PULL_SPECS_BY_TABLE[table] ?: continue
         rows[table] = objects(items)?.map { decodeRow(spec, it) ?: return null } ?: return null
       }
-      return SyncPullPage(tier, nextSeq, hasMore, rows, deletes)
+      return SyncPullPage(tier, nextSeq, hasMore, rows, deletes, chunkBase = root.opt("chunkBase") == true)
     }
 
     private fun objects(items: JSONArray): List<JSONObject>? =

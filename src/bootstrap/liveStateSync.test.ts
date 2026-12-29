@@ -15,6 +15,8 @@ let focusedMetrics: string[] = []
 let removed = 0
 let scansStopped = 0
 let demandRefreshes = 0
+let boardCalls: string[] = []
+let selectBoardRefused = false
 let onLiveState: (state: LiveStateEvent) => void
 const subscribe = () => ({
   remove() {
@@ -62,8 +64,13 @@ mock.module('vescape-core', () => ({
     scansStopped += 1
   },
   stopBoard: async () => {},
-  selectBoard: async () => {},
-  setSelectedBoard: () => {},
+  selectBoard: async (boardId: string) => {
+    boardCalls.push(`select and connect ${boardId}`)
+    if (selectBoardRefused) throw new Error('No Board Link')
+  },
+  setSelectedBoard: (boardId: string | null) => {
+    boardCalls.push(`select ${boardId}`)
+  },
   refreshLocationDemand: () => {
     demandRefreshes += 1
   },
@@ -105,6 +112,7 @@ beforeEach(() => {
     },
     gps: { phase: 'active', mode: 'map', latestFix: null, recentLocations: [], error: null },
     scan: { phase: 'idle', devices: [], error: null },
+    reach: { boardIds: [], switchBoardId: null },
     recording: { enabled: false, paused: false, activeBoardId: null, startedAt: null },
   }
   stopSync = startLiveStateSync()
@@ -262,6 +270,27 @@ test('board connect, switch, and disconnect do not clear phone location or stop 
   useLocationStore.getState().flushPending()
   expect(useLocationStore.getState().liveLocationHistory).toEqual([...fixes, next])
   expect(useBleStore.getState()).toBe(boardSnapshot)
+})
+
+test('a JS reload shows the Boards already in reach, and equal states keep the same value', () => {
+  state.reach = { boardIds: ['board-2'], switchBoardId: 'board-2' }
+  stopSync = startLiveStateSync()
+  const { reach } = useBleStore.getState()
+  expect(reach).toEqual({ boardIds: ['board-2'], switchBoardId: 'board-2' })
+
+  onLiveState({ ...state, reach: { boardIds: ['board-2'], switchBoardId: 'board-2' } })
+  expect(useBleStore.getState().reach).toBe(reach)
+  onLiveState({ ...state, reach: { boardIds: [], switchBoardId: null } })
+  expect(useBleStore.getState().reach.boardIds).toEqual([])
+})
+
+test('connect selects and connects in one native call and reports a refusal', async () => {
+  boardCalls = []
+  expect(await useBleStore.getState().connect('board-2')).toBe(true)
+  selectBoardRefused = true
+  expect(await useBleStore.getState().connect('board-3')).toBe(false)
+  selectBoardRefused = false
+  expect(boardCalls).toEqual(['select and connect board-2', 'select and connect board-3'])
 })
 
 test('app-root lifecycle restores background fixes and stops scanning', () => {

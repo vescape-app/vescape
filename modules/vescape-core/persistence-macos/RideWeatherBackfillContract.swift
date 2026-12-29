@@ -115,6 +115,33 @@ func runRideWeatherBackfillContract() throws {
     try require(http.urls.count == 1, "second launch: no request")
   }
 
+  for startMark in [nil, base - day] {
+    let queue = try freshQueue()
+    if let startMark {
+      try queue.write {
+        try publishMaintenanceFingerprint(
+          $0, id: job.id, fingerprint: weatherBackfillWatermarkValue(version: job.version, doneThroughMs: startMark), nowMs: now)
+      }
+    }
+    try ride(queue, base + 10 * day, 30 * minute)
+    try summarize(queue)
+    var ingested = false
+    let http = FakeOpenMeteo { _ in
+      guard !ingested else { return nil }
+      ingested = true
+      try ride(queue, base + 2 * day, 30 * minute)
+      try queue.write { try widenRideSummariesRange($0, fromMs: base + 2 * day, toMs: base + 2 * day + 30 * minute, nowMs: now) }
+      let held = MaintenanceJobScope(writer: { queue }, fence: DatabaseReplacementFence(), ticket: 0, nowMs: { now }, pullHeld: { true })
+      _ = try RideSummariesJob().run(held, settings: [:])
+      return nil
+    }
+    try require(try run(queue, http) == .completed, "the restarted pass completes")
+    try require(try weather(queue, base + 2 * day, base + 2 * day + 29 * minute) != nil, "the range ingested mid-pass has weather")
+    try require(try weather(queue, base + 10 * day, base + 10 * day + 29 * minute) != nil, "the first ride has weather")
+    try require(http.urls.count == 2, "the restarted pass refetches nothing it stored")
+    try require(!(try job.hasWork(scope(queue, http), settings: [:])), "the rewound pass settles")
+  }
+
   do {
     let queue = try freshQueue()
     try queue.write { _ = try storeWeatherObservation($0, WeatherObservation(observedAtMs: base + 8 * hour, temperatureC: 5, weatherCode: 0, gustKmh: nil, isDay: true), force: false) }

@@ -1,5 +1,7 @@
 package expo.modules.vescapecore.database
 
+import app.vescape.core.recording.TELEMETRY_MASK_SPEED
+import app.vescape.core.recording.reconstructTelemetryValues
 import androidx.room.Room
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
@@ -21,7 +23,6 @@ import expo.modules.vescapecore.telemetry.storedMaintenanceFingerprint
 import expo.modules.vescapecore.telemetry.bucketPreviewFixes
 import expo.modules.vescapecore.telemetry.buildTelemetryBuckets
 import expo.modules.vescapecore.telemetry.toBucketLocationPoints
-import expo.modules.vescapecore.telemetry.reconstructTelemetryValues
 
 class DatabaseRestoreHostTest {
   private fun open(path: String) =
@@ -122,7 +123,8 @@ class DatabaseRestoreHostTest {
           DatabaseMigrations.MIGRATION_59_60.migrate(connection)
           DatabaseMigrations.MIGRATION_60_61.migrate(connection)
           DatabaseMigrations.MIGRATION_61_62.migrate(connection)
-          connection.execSQL("PRAGMA user_version = 62")
+          DatabaseMigrations.MIGRATION_62_63.migrate(connection)
+          connection.execSQL("PRAGMA user_version = 63")
           connection.execSQL("PRAGMA foreign_keys = ON")
           prepareRestoredDatabase(connection)
         }

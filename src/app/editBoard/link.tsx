@@ -18,6 +18,7 @@ import {
   FloatingAction,
 } from '@/components/controls/FloatingAction'
 import { useBoardLink } from '@/modules/board/hooks/useBoardLink'
+import { useBoardSetup } from '@/modules/board/hooks/useBoardSetup'
 import { routes } from '@/navigation/routes'
 import { useBoardStore } from '@/modules/board/store/boardStore'
 import { theme } from '@/constants/theme'
@@ -45,6 +46,7 @@ export default function BoardLinkScreen() {
   const existingLink = board?.link ?? null
 
   const link = useBoardLink(bleId, boardId)
+  useBoardSetup()
   const save = useAsyncAction()
   const [height, setHeight] = useState(0)
 

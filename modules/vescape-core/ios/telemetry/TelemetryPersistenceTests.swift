@@ -11,8 +11,8 @@ final class TelemetryPersistenceTests: XCTestCase {
     try VescapeDatabase.migrator.migrate(dbQueue)
   }
 
-  private func state(capturedAtMs: Int64 = 1_800_000) -> FullTelemetryState {
-    FullTelemetryState(capture: TelemetryCapture(
+  private func state(capturedAtMs: Int64 = 1_800_000) -> ScaledTelemetry {
+    ScaledTelemetry(TelemetryCapture(
       capturedAtMs: capturedAtMs, elapsedRealtimeMs: 100, boardId: "board-1", canId: nil,
       telemetry: RefloatTelemetry(
         hasFault: false, faultCode: 0, pitch: 0, roll: 0, balancePitch: 0,

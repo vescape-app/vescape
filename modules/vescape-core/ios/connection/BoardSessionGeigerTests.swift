@@ -83,7 +83,7 @@ final class BoardSessionGeigerTests: XCTestCase {
   }
 
   override func tearDown() {
-    _ = controller?.stopBoard()
+    controller?.endSession()
     player?.release()
     controller = nil
     player = nil
@@ -233,7 +233,7 @@ final class BoardSessionGeigerTests: XCTestCase {
     XCTAssertEqual(previewPlayer.activeGeigerStateForTesting(), ["preview": false])
     XCTAssertEqual(sessionSpy.deactivations, 0)
 
-    _ = controller.stopBoard()
+    controller.endSession()
     let sessionIdleDeadline = Date().addingTimeInterval(5)
     while Date() < sessionIdleDeadline, player.isEngineRunningForTesting {
       Thread.sleep(forTimeInterval: 0.02)

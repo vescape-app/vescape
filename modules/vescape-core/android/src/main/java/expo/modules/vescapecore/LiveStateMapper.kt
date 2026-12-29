@@ -1,6 +1,8 @@
 package expo.modules.vescapecore
 
 import app.vescape.core.connection.BoardPhase
+import app.vescape.core.connection.BoardsInReach
+import expo.modules.vescapecore.service.BoardSessionHost
 import expo.modules.vescapecore.service.SessionConfig
 
 import expo.modules.vescapecore.location.GpsPhase
@@ -99,6 +101,7 @@ internal fun buildLiveState(snapshot: VescLiveStateSnapshot): Map<String, Any?> 
             "devices" to emptyList<Map<String, Any?>>(),
             "error" to null,
         ),
+        "reach" to boardsInReachWire(BoardSessionHost.boardsInReach),
         "recording" to mapOf(
             "enabled" to snapshot.recordingEnabled,
             "paused" to snapshot.recordingPaused,
@@ -107,6 +110,9 @@ internal fun buildLiveState(snapshot: VescLiveStateSnapshot): Map<String, Any?> 
             "failure" to RecordingStorageFailure.value()?.let(::recordingFailureState),
         ),
     )
+
+internal fun boardsInReachWire(reach: BoardsInReach): Map<String, Any?> =
+    mapOf("boardIds" to reach.boardIds, "switchBoardId" to reach.switchBoardId)
 
 internal fun liveStateWithStorageFailure(
     state: Map<String, Any?>,

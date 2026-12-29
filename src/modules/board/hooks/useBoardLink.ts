@@ -11,7 +11,6 @@ import {
 
 import { probeReach } from '@/modules/board/lib/boardLinkSteps'
 import { pickDefaultCandidate } from '@/modules/board/lib/boardTransport'
-import { useBleStore } from '@/modules/board/store/bleStore'
 
 export type BoardLinkPhase = 'linking' | 'picking' | 'failed'
 
@@ -46,13 +45,7 @@ export function useBoardLink(bleId: string | null, boardId: string): UseBoardLin
     setCompletedProbeId(null)
     const probeId = `${bleId}:${run}:${Date.now()}`
     activeProbeIdRef.current = probeId
-    void useBleStore
-      .getState()
-      .disconnect()
-      .then(() => {
-        if (run !== runRef.current) throw new Error('Board probe superseded before start')
-        return probeBoardLink(bleId, probeId)
-      })
+    void probeBoardLink(bleId, probeId)
       .then((result) => {
         if (run !== runRef.current) return
         activeProbeIdRef.current = null

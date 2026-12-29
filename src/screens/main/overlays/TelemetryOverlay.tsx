@@ -57,6 +57,7 @@ interface TelemetryOverlayProps {
   onAddBoard: () => void
   onStopScan: () => void
   onRetryConnect: () => void
+  onSwitchBoard: (id: string) => void
   onEnterMapFocus: () => void
   onCancelMapFocus: () => void
   onEnterLegalLimits: () => void
@@ -82,6 +83,7 @@ export function TelemetryOverlay({
   onAddBoard,
   onStopScan,
   onRetryConnect,
+  onSwitchBoard,
   onEnterMapFocus,
   onCancelMapFocus,
   onEnterLegalLimits,
@@ -215,7 +217,9 @@ export function TelemetryOverlay({
               bleStatus={bleStatus}
               activeBoard={activeBoard}
               onStopScan={onStopScan}
+              boards={boards}
               onRetryConnect={onRetryConnect}
+              onSwitchBoard={onSwitchBoard}
               bottomOffset={aboveStripBottom}
             />
             <View

@@ -20,6 +20,11 @@ export const WORKFLOWS = [
     hint: 'component showcase, edge drawer, tune editor',
   },
   {
+    id: 'connect',
+    label: 'Connect lifecycle',
+    hint: 'launch, stop, restore, notification, Auto start and map restart',
+  },
+  {
     id: 'watch',
     label: 'Watch telemetry',
     hint: 'phone replay → Data Layer → changing wrist readouts',
@@ -92,9 +97,12 @@ export function readE2eArgs(argv: string[]): E2eArgs {
       args.suite !== 'core' &&
       args.suite !== 'phone' &&
       args.suite !== 'ui' &&
-      args.suite !== 'smoke'
+      args.suite !== 'smoke' &&
+      args.suite !== 'connect'
     )
-      throw new Error('--flow requires --suite core, --suite phone, --suite ui, or --suite smoke')
+      throw new Error(
+        '--flow requires --suite core, --suite phone, --suite ui, --suite smoke, or --suite connect',
+      )
   }
   return args
 }
@@ -104,9 +112,9 @@ export function workflowPlan(
   platform: 'android' | 'ios' = 'android',
 ): Workflow[] {
   if (platform === 'ios') {
-    if (suite === 'all') return ['core', 'phone']
-    if (suite === 'core' || suite === 'phone') return [suite]
-    throw new Error('iOS E2E supports the core and phone suites on an iOS simulator')
+    if (suite === 'all') return ['core', 'phone', 'connect']
+    if (suite === 'core' || suite === 'phone' || suite === 'connect') return [suite]
+    throw new Error('iOS E2E supports the core, phone, and connect suites on an iOS simulator')
   }
   return suite === 'all' ? WORKFLOWS.map((item) => item.id) : [suite]
 }
@@ -121,6 +129,7 @@ export function workflowCommand(
     smoke: 'e2e:smoke',
     phone: 'scripts/phone-e2e.ts',
     ui: 'scripts/phone-e2e.ts',
+    connect: 'scripts/connect-e2e.ts',
     watch: 'e2e:watch',
     'public-ride': 'e2e:public-ride',
     sync: 'e2e:sync',
@@ -137,14 +146,19 @@ export function workflowCommand(
 }
 
 export function iosWorkflowCommand(
-  suite: 'core' | 'phone',
+  suite: 'core' | 'phone' | 'connect',
   device: string | null,
   flow: string | null,
 ): string[] {
+  const script = {
+    core: 'scripts/core-e2e.ts',
+    phone: 'scripts/phone-e2e.ts',
+    connect: 'scripts/connect-e2e.ts',
+  }[suite]
   return [
     'bun',
     'run',
-    suite === 'core' ? 'scripts/core-e2e.ts' : 'scripts/phone-e2e.ts',
+    script,
     '--platform',
     'ios',
     ...(device ? ['--device', device] : []),

@@ -1,3 +1,4 @@
+import VescapeCore
 import CoreLocation
 import Foundation
 
