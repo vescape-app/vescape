@@ -1,8 +1,9 @@
 import { useState } from 'react'
-import { Pressable, StyleSheet, View } from 'react-native'
+import { StyleSheet, View } from 'react-native'
 
 import { RadioIndicator } from '@/components/controls/RadioIndicator'
 import { Text } from '@/components/base/Text'
+import { Touchable } from '@/components/base/Touchable'
 import { ShowcaseCard } from '@/components/dev/ShowcaseCard'
 import { theme } from '@/constants/theme'
 
@@ -13,21 +14,25 @@ export function RadioIndicatorShowcase() {
 
   return (
     <ShowcaseCard name="RadioIndicator">
-      <Text style={styles.group}>sm: list rows</Text>
+      <Text variant="section" style={styles.group}>
+        sm: list rows
+      </Text>
       {OPTIONS.map((option) => (
-        <Pressable
+        <Touchable
           key={option}
           style={styles.row}
           onPress={() => setSelected(option)}
           accessibilityRole="radio"
-          accessibilityState={{ checked: option === selected }}
+          checked={option === selected}
         >
           <RadioIndicator selected={option === selected} />
-          <Text style={styles.label}>{option}</Text>
-        </Pressable>
+          <Text variant="body">{option}</Text>
+        </Touchable>
       ))}
 
-      <Text style={styles.group}>lg: card trailing edge, accents</Text>
+      <Text variant="section" style={styles.group}>
+        lg: card trailing edge, accents
+      </Text>
       <View style={styles.cells}>
         <RadioIndicator selected={false} size="lg" />
         <RadioIndicator selected size="lg" />
@@ -40,22 +45,12 @@ export function RadioIndicatorShowcase() {
 }
 
 const styles = StyleSheet.create({
-  group: {
-    color: theme.neutral.textMuted,
-    fontSize: 11,
-    fontWeight: '800',
-    textTransform: 'uppercase',
-    marginTop: 8,
-  },
+  group: { marginTop: 8 },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
     paddingVertical: 6,
-  },
-  label: {
-    color: theme.neutral.textPrimary,
-    fontSize: 14,
   },
   cells: {
     flexDirection: 'row',

@@ -29,11 +29,4 @@ export function useResolvedSecondaryWidgetPressed() {
   return { backgroundColor: neutral.surface }
 }
 
-export const presentationWidgetSurface = {
-  backgroundColor: theme.alpha(theme.palette.mono.black, 0),
-  borderColor: theme.alpha(theme.palette.mono.black, 0),
-  borderWidth: 0,
-  borderRadius: 0,
-} as const
-
 export type WidgetSize = 'square' | 'half' | 'full'

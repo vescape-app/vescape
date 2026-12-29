@@ -51,13 +51,13 @@ import { TuneDial } from '@/modules/tune/components/TuneDial'
 
 interface AlertFormSheetProps {
   visible: boolean
-  triggerRef: React.RefObject<View | null>
   controlId: string
   unit: string
   editRule: DraftAlertRule | null
   batteryConfig: DerivedBatteryConfig | null
   error: string | null
-  onClose(): void
+  onRequestClose(): void
+  onClosed(): void
   onSave(draft: AlertRuleDraft): Promise<void>
 }
 
@@ -106,13 +106,13 @@ function buildAlertDialAdapter(
 
 export function AlertFormSheet({
   visible,
-  triggerRef,
   controlId,
   unit,
   editRule,
   batteryConfig,
   error,
-  onClose,
+  onRequestClose,
+  onClosed,
   onSave,
 }: AlertFormSheetProps) {
   const { distanceUnit, temperatureUnit } = useUserPreferences()
@@ -221,10 +221,6 @@ export function AlertFormSheet({
       (cause) => errorMessage(cause, 'Could not save the alert. Try again.'),
     )
   }
-  const close = () => {
-    saveAction.clearError()
-    onClose()
-  }
   const finishEditing = async () => {
     if (!editRule) return !saving
     const initial = getEditFormDefaults(editRule, dialConfig, batteryConfig)
@@ -248,10 +244,13 @@ export function AlertFormSheet({
   return (
     <EdgeDrawer
       visible={visible}
-      triggerRef={triggerRef}
       title={isEditing ? 'Edit Alert' : 'Add Alert'}
       icon={tab === 'geiger' ? RadioactiveIcon : tab === 'message' ? ChatTextIcon : WaveformIcon}
-      onClose={close}
+      onRequestClose={onRequestClose}
+      onClosed={() => {
+        saveAction.clearError()
+        onClosed()
+      }}
       beforeClose={finishEditing}
     >
       <View pointerEvents={saving ? 'none' : 'auto'} style={styles.fields}>
@@ -350,7 +349,7 @@ export function AlertFormSheet({
           <Button
             label={isEditing ? 'Discard changes' : 'Cancel'}
             variant="secondary"
-            onPress={close}
+            onPress={onRequestClose}
             style={styles.actionButton}
           />
           {!isEditing && (
@@ -360,7 +359,7 @@ export function AlertFormSheet({
               icon={PlusIcon}
               variant="accent"
               onPress={async () => {
-                if (await save()) close()
+                if (await save()) onRequestClose()
               }}
               loading={saving}
               style={styles.actionButton}

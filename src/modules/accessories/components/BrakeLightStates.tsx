@@ -1,8 +1,10 @@
-import { Pressable, StyleSheet, View } from 'react-native'
+import { View } from 'react-native'
 import type { BrakeLightMode } from 'vescape-core'
 
 import { Text } from '@/components/base/Text'
+import { Touchable } from '@/components/base/Touchable'
 import { theme, type AlphaLevel } from '@/constants/theme'
+import { createThemedStyles } from '@/hooks/createThemedStyles'
 
 interface LightState {
   mode: BrakeLightMode
@@ -67,45 +69,48 @@ export function BrakeLightStates({
   disabled,
   onPreview,
 }: BrakeLightStatesProps) {
+  const styles = useStyles()
   return (
     <View style={styles.grid}>
       {lightStates(parked).map((state) => {
         const live = state.mode === activeMode
         const held = state.mode === previewMode
         return (
-          <Pressable
+          <Touchable
             key={state.mode}
-            style={({ pressed }) => [
+            style={[
               styles.tile,
               live && styles.tileLive,
               held && styles.tileHeld,
               disabled && styles.tileDisabled,
-              pressed && !disabled && styles.tilePressed,
             ]}
             disabled={disabled}
             onPress={() => onPreview(held ? null : state.mode)}
-            accessibilityRole="button"
-            accessibilityState={{ selected: live, disabled }}
+            selected={live}
             accessibilityLabel={`${state.label}, ${state.appearance}${live ? ', showing now' : ''}`}
             testID={`brake-light-state-${state.mode}`}
           >
             <BeamStrip beam={state.beam} />
-            <Text style={styles.tileLabel} numberOfLines={1}>
+            <Text variant="detail" weight="700" numberOfLines={1}>
               {state.label}
             </Text>
-            <Text style={styles.tileAppearance} numberOfLines={1}>
+            <Text variant="caption" tone="secondary" numberOfLines={1}>
               {state.appearance}
             </Text>
             {held ? (
-              <Text style={styles.tileTag}>
+              <Text variant="micro" tone="red" weight="700" style={styles.tag}>
                 {previewSecondsLeft == null ? 'HELD' : `HELD ${previewSecondsLeft}s`}
               </Text>
             ) : live ? (
-              <Text style={styles.tileTagLive}>NOW</Text>
+              <Text variant="micro" tone="secondary" weight="700" style={styles.tag}>
+                NOW
+              </Text>
             ) : (
-              <Text style={styles.tileTagIdle}>Tap to test</Text>
+              <Text variant="micro" tone="dim">
+                Tap to test
+              </Text>
             )}
-          </Pressable>
+          </Touchable>
         )
       })}
     </View>
@@ -113,6 +118,7 @@ export function BrakeLightStates({
 }
 
 function BeamStrip({ beam }: { beam: Beam }) {
+  const styles = useStyles()
   const color = beam.dark
     ? theme.alpha(theme.neutral.textDim, beam.alpha)
     : theme.alpha(theme.palette.red.light, beam.alpha)
@@ -134,63 +140,37 @@ function BeamStrip({ beam }: { beam: Beam }) {
   )
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((t) => ({
   grid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 8,
+    gap: theme.space.sm,
   },
   tile: {
     flexGrow: 1,
     flexBasis: '46%',
     alignItems: 'center',
-    gap: 4,
+    gap: theme.space.xs,
     paddingVertical: 14,
     paddingHorizontal: 10,
-    borderRadius: 14,
+    borderRadius: theme.radius.md,
     borderWidth: 1,
-    borderColor: theme.neutral.border,
-    backgroundColor: theme.neutral.surface,
+    borderColor: t.neutral.border,
+    backgroundColor: t.neutral.surface,
   },
   tileLive: {
-    borderColor: theme.alpha(theme.palette.red.color, 0.6),
-    backgroundColor: theme.alpha(theme.palette.red.color, 0.1),
+    borderColor: t.alpha(t.palette.red.color, 0.6),
+    backgroundColor: t.alpha(t.palette.red.color, 0.1),
   },
-  tileHeld: { borderColor: theme.palette.red.color },
+  tileHeld: { borderColor: t.palette.red.color },
   tileDisabled: { opacity: 0.45 },
-  tilePressed: { opacity: 0.7 },
   beam: {
     width: 44,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
+    gap: theme.space.xs,
     height: 10,
-    marginBottom: 4,
+    marginBottom: theme.space.xs,
   },
-  tileLabel: {
-    color: theme.neutral.textPrimary,
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  tileAppearance: {
-    color: theme.neutral.textSecondary,
-    fontSize: 11,
-  },
-  tileTag: {
-    color: theme.palette.red.light,
-    fontSize: 9,
-    fontWeight: '700',
-    letterSpacing: 0.4,
-  },
-  tileTagLive: {
-    color: theme.neutral.textSecondary,
-    fontSize: 9,
-    fontWeight: '700',
-    letterSpacing: 0.4,
-  },
-  tileTagIdle: {
-    color: theme.neutral.textDim,
-    fontSize: 9,
-    fontWeight: '600',
-  },
-})
+  tag: { letterSpacing: 0.4 },
+}))

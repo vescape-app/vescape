@@ -1,11 +1,13 @@
-import type { ThemeColor } from '@/constants/theme'
 import type { ReactNode } from 'react'
 import type { MapPoint, MapPointPatch } from 'vescape-core'
 
 import { MapTargetEditBody } from '@/modules/map-points/components/MapTargetSheetEditBody'
 import { MapTargetNavigationBody } from '@/modules/map-points/components/MapTargetSheetNavigationBody'
 import { MapTargetSelectBody } from '@/modules/map-points/components/MapTargetSheetSelectBody'
-import type { MapTargetSheetAction } from '@/modules/map-points/components/mapTargetSheetChrome'
+import type {
+  MapTargetSheetAction,
+  MapTargetSideAction,
+} from '@/modules/map-points/components/mapTargetSheetChrome'
 import { useMapPointMedia } from '@/modules/map-points/hooks/useMapPointMedia'
 import type { MapSelection } from '@/modules/map/lib/mapSelection'
 
@@ -15,8 +17,6 @@ export function MapTargetSheet({
   mode,
   action,
   sideActions,
-  targetColor,
-  targetTextColor,
   notice,
   path,
   computing,
@@ -36,9 +36,7 @@ export function MapTargetSheet({
   bottom: number
   mode: 'select' | 'navigation' | 'edit'
   action: MapTargetSheetAction
-  sideActions?: readonly MapTargetSheetAction[]
-  targetColor?: ThemeColor
-  targetTextColor?: ThemeColor
+  sideActions?: readonly MapTargetSideAction[]
   notice?: string | null
   path?: { distanceMeters: number; durationSeconds: number } | null
   computing?: boolean
@@ -79,8 +77,6 @@ export function MapTargetSheet({
         bottom={bottom}
         action={action}
         sideActions={sideActions}
-        targetColor={targetColor ?? action.color}
-        targetTextColor={targetTextColor ?? action.textColor}
         notice={notice}
         path={path}
         computing={computing}

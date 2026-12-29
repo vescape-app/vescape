@@ -1,5 +1,5 @@
 import { useFormat } from '@/hooks/useFormat'
-import { ActivityIndicator, ScrollView, StyleSheet, View } from 'react-native'
+import { ActivityIndicator, ScrollView, View } from 'react-native'
 import type { VescFaultCaptureDetail } from 'vescape-core'
 
 import { Text } from '@/components/base/Text'
@@ -12,6 +12,7 @@ import {
 } from '@/modules/board/lib/vescFaultCapture'
 import { theme } from '@/constants/theme'
 import { DASH } from '@/helpers/format'
+import { createThemedStyles } from '@/hooks/createThemedStyles'
 
 const VISIBLE_SAMPLES = 40
 
@@ -21,6 +22,7 @@ interface VescFaultCaptureSectionProps {
 }
 
 export function VescFaultCaptureSection({ capture, loading }: VescFaultCaptureSectionProps) {
+  const styles = useStyles()
   const { formatSpeed, speedUnit } = useFormat()
   if (loading) {
     return (
@@ -33,7 +35,9 @@ export function VescFaultCaptureSection({ capture, loading }: VescFaultCaptureSe
   if (capture == null || capture.samples.length === 0) {
     return (
       <View style={styles.state}>
-        <Text style={styles.stateText}>No telemetry capture available for this fault.</Text>
+        <Text variant="hint" tone="muted">
+          No telemetry capture available for this fault.
+        </Text>
       </View>
     )
   }
@@ -53,36 +57,36 @@ export function VescFaultCaptureSection({ capture, loading }: VescFaultCaptureSe
       <ScrollView horizontal showsHorizontalScrollIndicator={false}>
         <View>
           <View style={[styles.row, styles.headerRow]}>
-            <Text style={[styles.cell, styles.headerCell, styles.offsetCell]}>t</Text>
-            <Text style={[styles.cell, styles.headerCell]}>{speedUnit}</Text>
-            <Text style={[styles.cell, styles.headerCell]}>duty</Text>
-            <Text style={[styles.cell, styles.headerCell]}>motor A</Text>
-            <Text style={[styles.cell, styles.headerCell]}>batt A</Text>
-            <Text style={[styles.cell, styles.headerCell]}>volts</Text>
-            <Text style={[styles.cell, styles.headerCell]}>pitch</Text>
+            {['t', speedUnit, 'duty', 'motor A', 'batt A', 'volts', 'pitch'].map((name, index) => (
+              <Text
+                key={name}
+                variant="caption"
+                weight="800"
+                tone="muted"
+                style={[styles.cell, styles.headerCell, index === 0 && styles.offsetCell]}
+              >
+                {name}
+              </Text>
+            ))}
           </View>
-          {shown.map((sample) => {
-            return (
-              <View key={sample.capturedAtMs} style={styles.row}>
-                <Text style={[styles.cell, styles.offsetCell, styles.offsetText]}>
-                  {fmtCaptureOffset(captureOffsetMs(sample, capture))}
-                </Text>
-                <Text style={styles.cell}>
-                  {sample.speed == null ? DASH : formatSpeed(sample.speed, 1)}
-                </Text>
-                <Text style={styles.cell}>{num(sample.dutyCycle, 2)}</Text>
-                <Text style={styles.cell}>{num(sample.motorCurrent, 1)}</Text>
-                <Text style={styles.cell}>{num(sample.batteryCurrent, 1)}</Text>
-                <Text style={styles.cell}>{num(sample.batteryVoltage, 1)}</Text>
-                <Text style={styles.cell}>{num(sample.pitch, 1)}</Text>
-              </View>
-            )
-          })}
+          {shown.map((sample) => (
+            <View key={sample.capturedAtMs} style={styles.row}>
+              <Text variant="caption" tone="muted" style={[styles.cell, styles.offsetCell]}>
+                {fmtCaptureOffset(captureOffsetMs(sample, capture))}
+              </Text>
+              <Cell value={sample.speed == null ? DASH : formatSpeed(sample.speed, 1)} />
+              <Cell value={num(sample.dutyCycle, 2)} />
+              <Cell value={num(sample.motorCurrent, 1)} />
+              <Cell value={num(sample.batteryCurrent, 1)} />
+              <Cell value={num(sample.batteryVoltage, 1)} />
+              <Cell value={num(sample.pitch, 1)} />
+            </View>
+          ))}
         </View>
       </ScrollView>
 
       {omitted > 0 && (
-        <Text style={styles.stateText}>
+        <Text variant="hint" tone="muted">
           Showing {shown.length} samples before detection · {omitted} more retained.
         </Text>
       )}
@@ -90,11 +94,25 @@ export function VescFaultCaptureSection({ capture, loading }: VescFaultCaptureSe
   )
 }
 
+function Cell({ value }: { value: string }) {
+  const styles = useStyles()
+  return (
+    <Text variant="caption" tone="secondary" style={styles.cell}>
+      {value}
+    </Text>
+  )
+}
+
 function Stat({ label, value }: { label: string; value: string }) {
+  const styles = useStyles()
   return (
     <View style={styles.stat}>
-      <Text style={styles.statLabel}>{label}</Text>
-      <Text style={styles.statValue}>{value}</Text>
+      <Text variant="micro" weight="800" tone="muted" style={styles.statLabel}>
+        {label}
+      </Text>
+      <Text variant="body" weight="700">
+        {value}
+      </Text>
     </View>
   )
 }
@@ -103,35 +121,25 @@ function num(value: number | null, digits: number): string {
   return value == null ? DASH : value.toFixed(digits)
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((t) => ({
   container: { gap: 10 },
   state: { paddingVertical: 8 },
-  stateText: { color: theme.neutral.textMuted, fontSize: 12 },
   stats: { flexDirection: 'row', gap: 16 },
   stat: { gap: 2 },
   statLabel: {
-    color: theme.neutral.textMuted,
-    fontSize: 10,
-    fontWeight: '800',
     textTransform: 'uppercase',
     letterSpacing: 0.5,
   },
-  statValue: { color: theme.neutral.textPrimary, fontSize: 14, fontWeight: '700' },
   row: { flexDirection: 'row', paddingVertical: 2 },
-  headerRow: { borderBottomWidth: 1, borderBottomColor: theme.neutral.border, paddingBottom: 4 },
+  headerRow: { borderBottomWidth: 1, borderBottomColor: t.neutral.border, paddingBottom: 4 },
   cell: {
-    color: theme.neutral.textSecondary,
-    fontSize: 11,
     fontVariant: ['tabular-nums'],
     width: 62,
     textAlign: 'right',
   },
   offsetCell: { width: 64, textAlign: 'left' },
-  offsetText: { color: theme.neutral.textMuted },
   headerCell: {
-    color: theme.neutral.textMuted,
-    fontWeight: '800',
     textTransform: 'uppercase',
     letterSpacing: 0.4,
   },
-})
+}))

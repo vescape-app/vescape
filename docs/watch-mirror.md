@@ -430,7 +430,8 @@ Adding a mirrored setting:
    on both platforms (read, write validation, default). On iOS also read it in the settings reload in
    `IOSWatchMirror.swift`, and decode it in Swift `WatchSettings`.
 6. JS: the `AppSettings` field in `modules/vescape-core/src/index.ts` with `@parity`, the settings
-   store defaults and their test fixture, the e2e fake, and the row in `src/app/settings/watch.tsx`.
+   store defaults and their test fixture, the e2e fake, and the row in
+   `src/modules/settings/screens/WatchSettingsScreen.tsx`.
 7. Wrist drawing: watchOS passes it `MirrorScreen` → `FrameLayout` → `WatchMapScene`; Wear OS reads
    `SettingsState`. A rule about what the map draws belongs in `WatchMapSceneState`, tested on both.
 

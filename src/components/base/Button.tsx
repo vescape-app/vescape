@@ -1,17 +1,15 @@
 import type { Icon, IconWeight } from 'phosphor-react-native'
-import {
-  ActivityIndicator,
-  Pressable,
-  StyleSheet,
-  type StyleProp,
-  type ViewStyle,
-} from 'react-native'
+import { ActivityIndicator, StyleSheet, type StyleProp, type ViewStyle } from 'react-native'
 import { Text } from '@/components/base/Text'
+import { Touchable } from '@/components/base/Touchable'
 import { useAccentColor } from '@/components/controls/accent'
-import { SurfaceProvider, useSurfaceColors } from '@/components/controls/surface'
+import { SurfaceProvider, useSurface, useSurfaceColors } from '@/components/controls/surface'
 import { useColoredAction, useDisabledControlColors } from '@/hooks/useTheme'
 
 import { interaction, theme, type AccentName, type ThemeColor } from '@/constants/theme'
+import type { TextVariant } from '@/constants/typography'
+
+type ButtonSize = 'inline' | 'sm' | 'md' | 'lg'
 
 interface ButtonProps {
   label: string
@@ -28,7 +26,8 @@ interface ButtonProps {
     | 'caution'
     | 'destructive'
     | 'rideTogether'
-  size?: 'sm' | 'md' | 'lg'
+    | 'link'
+  size?: ButtonSize
   icon?: Icon
   iconColor?: ThemeColor
   iconWeight?: IconWeight
@@ -62,9 +61,18 @@ function useButtonColors({
   const coloredIcon = useAccentColor(iconColor ?? accentSource, 'icon', 'control')
   const plainForeground = variant === 'secondary' ? controlColors.textMuted : controlColors.text
   const plainIcon = variant === 'secondary' ? controlColors.textMuted : controlColors.icon
+  const linkText = useAccentColor(accent, 'text')
+  const linkIcon = useAccentColor(iconColor ?? accent, 'icon')
   const foreground = isColored ? coloredText : plainForeground
   const iconForeground = iconColor !== undefined ? coloredIcon : isColored ? coloredIcon : plainIcon
 
+  if (variant === 'link') {
+    return {
+      surface: isDisabled && { opacity: interaction.disabledOpacity },
+      foreground: isDisabled ? disabledColors.foreground : linkText,
+      iconForeground: isDisabled ? disabledColors.foreground : linkIcon,
+    }
+  }
   if (isDisabled) {
     return {
       surface: {
@@ -75,7 +83,6 @@ function useButtonColors({
       },
       foreground: disabledColors.foreground,
       iconForeground: disabledColors.foreground,
-      text: disabledColors.foreground,
     }
   }
   return {
@@ -86,7 +93,6 @@ function useButtonColors({
     },
     foreground,
     iconForeground,
-    text: foreground,
   }
 }
 
@@ -97,7 +103,7 @@ export function Button({
   accessibilityLabel,
   accent,
   variant = 'primary',
-  size = 'md',
+  size = variant === 'link' ? 'inline' : 'md',
   icon: IconComponent,
   iconColor,
   iconWeight = 'bold',
@@ -106,57 +112,58 @@ export function Button({
   disabled = false,
   style,
 }: ButtonProps) {
-  const isInert = disabled || loading
   const isDisabled = disabled && !loading
-  const { surface, foreground, iconForeground, text } = useButtonColors({
+  const { surface, foreground, iconForeground } = useButtonColors({
     variant,
     accent,
     iconColor,
     isDisabled,
   })
+  const inheritedSurface = useSurface()
+  const isLink = variant === 'link'
+  const { icon: iconSize, label: labelVariant } = SIZES[size]
   const icon =
     IconComponent && !loading ? (
-      <IconComponent size={ICON_SIZE[size]} color={iconForeground} weight={iconWeight} />
+      <IconComponent size={iconSize} color={iconForeground} weight={iconWeight} />
     ) : null
 
   return (
-    <Pressable
-      style={({ pressed }) => [
-        styles.base,
-        size === 'sm' ? styles.sm : size === 'lg' ? styles.lg : styles.md,
-        surface,
-        pressed && !isInert && { opacity: interaction.pressedOpacity },
-        style,
-      ]}
-      android_ripple={interaction.ripple}
+    <Touchable
+      style={[styles.base, styles[size], isLink && styles.link, surface, style]}
+      feedback={isLink ? 'opacity' : 'control'}
+      hitSlop={size === 'inline' ? theme.space.sm : undefined}
       onPress={() => void onPress()}
-      disabled={isInert}
+      disabled={disabled}
+      busy={loading}
       testID={testID}
       accessibilityLabel={accessibilityLabel ?? label}
     >
-      <SurfaceProvider surface="control">
+      <SurfaceProvider surface={isLink ? inheritedSurface : 'control'}>
         {loading ? (
           <ActivityIndicator size="small" color={foreground} />
         ) : iconPosition === 'left' ? (
           icon
         ) : null}
         <Text
+          variant={labelVariant}
+          weight="700"
           numberOfLines={1}
-          style={[
-            styles.label,
-            size === 'sm' ? styles.labelSm : size === 'lg' ? styles.labelLg : styles.labelMd,
-            { color: text },
-          ]}
+          style={[styles.label, { color: foreground }]}
         >
           {label}
         </Text>
         {!loading && iconPosition === 'right' ? icon : null}
       </SurfaceProvider>
-    </Pressable>
+    </Touchable>
   )
 }
 
-const ICON_SIZE = { sm: 13, md: 15, lg: 17 } as const
+const SIZES = {
+  inline: { icon: 14, label: 'detail' },
+  sm: { icon: 13, label: 'hint' },
+  md: { icon: 15, label: 'detail' },
+  lg: { icon: 17, label: 'body' },
+} as const satisfies Record<ButtonSize, { icon: number; label: TextVariant }>
 
 const VARIANT_HUE: Record<NonNullable<ButtonProps['variant']>, AccentName | undefined> = {
   primary: undefined,
@@ -167,6 +174,7 @@ const VARIANT_HUE: Record<NonNullable<ButtonProps['variant']>, AccentName | unde
   caution: 'yellow',
   destructive: 'red',
   rideTogether: 'mint',
+  link: undefined,
 }
 
 const styles = StyleSheet.create({
@@ -174,7 +182,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    borderRadius: 999,
+    borderRadius: theme.radius.pill,
     gap: 6,
     overflow: 'hidden',
   },
@@ -190,17 +198,14 @@ const styles = StyleSheet.create({
     height: 32,
     paddingHorizontal: 12,
   },
+  inline: {
+    minHeight: 24,
+  },
+  link: {
+    borderRadius: 0,
+    overflow: 'visible',
+  },
   label: {
-    fontWeight: '700',
     flexShrink: 1,
-  },
-  labelMd: {
-    fontSize: 13,
-  },
-  labelLg: {
-    fontSize: 14,
-  },
-  labelSm: {
-    fontSize: 12,
   },
 })

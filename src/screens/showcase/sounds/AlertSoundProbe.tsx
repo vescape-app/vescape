@@ -1,43 +1,25 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Pressable, StyleSheet, View } from 'react-native'
+import { StyleSheet, View } from 'react-native'
 import { PlayIcon, StopIcon } from 'phosphor-react-native'
 import {
   getAlertSounds,
   previewAlertSound,
   startGeigerSimulation,
   stopGeigerSimulation,
-  type AlertSound,
 } from 'vescape-core'
 
+import { Button } from '@/components/base/Button'
+import { Card } from '@/components/base/Card'
 import { Text } from '@/components/base/Text'
+import { SegmentedToggle } from '@/components/controls/SegmentedToggle'
+import { SettingsSectionTitle } from '@/components/settings/SettingsSectionTitle'
 import { theme } from '@/constants/theme'
-import { useResolvedAccentColors } from '@/hooks/useTheme'
+import { ProbeChip, probeStyles } from '@/screens/showcase/sounds/ProbeChip'
 import { TuneDial } from '@/modules/tune/components/TuneDial'
 
 type PlaybackMode = 'single' | 'geiger'
 
-function PresetButton({
-  preset,
-  selected,
-  onPress,
-}: {
-  preset: AlertSound
-  selected: boolean
-  onPress: () => void
-}) {
-  return (
-    <Pressable
-      style={[styles.presetButton, selected && styles.presetButtonActive]}
-      onPress={onPress}
-    >
-      <Text style={[styles.presetName, selected && styles.presetNameActive]}>{preset.name}</Text>
-      <Text style={styles.presetCategory}>{preset.category}</Text>
-    </Pressable>
-  )
-}
-
 export function AlertSoundProbe() {
-  const accents = useResolvedAccentColors()
   const presets = useMemo(() => getAlertSounds(), [])
   const singlePresets = useMemo(
     () => presets.filter((preset) => preset.category === 'single'),
@@ -95,14 +77,14 @@ export function AlertSoundProbe() {
 
   return (
     <>
-      <Text style={styles.sectionTitle}>Sound Preset</Text>
-      <View style={styles.card}>
-        <View style={styles.presetGrid}>
+      <SettingsSectionTitle>Sound Preset</SettingsSectionTitle>
+      <Card raised style={probeStyles.card}>
+        <View style={probeStyles.chips}>
           {visiblePresets.map((preset) => (
-            <PresetButton
+            <ProbeChip
               key={preset.uri}
-              preset={preset}
-              selected={selectedUri === preset.uri}
+              label={preset.name}
+              active={selectedUri === preset.uri}
               onPress={() => {
                 if (geigerActive) handleStopGeiger()
                 setSelectedUri(preset.uri)
@@ -110,53 +92,44 @@ export function AlertSoundProbe() {
             />
           ))}
         </View>
-      </View>
+      </Card>
 
-      <Text style={styles.sectionTitle}>Playback Mode</Text>
-      <View style={styles.card}>
-        <View style={styles.modeRow}>
-          <Pressable
-            style={[styles.modeButton, mode === 'single' && styles.modeButtonActive]}
-            onPress={() => selectMode('single')}
-          >
-            <Text style={[styles.modeText, mode === 'single' && styles.modeTextActive]}>
-              Single Play
-            </Text>
-          </Pressable>
-          <Pressable
-            style={[styles.modeButton, mode === 'geiger' && styles.modeButtonActive]}
-            onPress={() => selectMode('geiger')}
-          >
-            <Text style={[styles.modeText, mode === 'geiger' && styles.modeTextActive]}>
-              Geiger Simulation
-            </Text>
-          </Pressable>
-        </View>
-      </View>
+      <SettingsSectionTitle>Playback Mode</SettingsSectionTitle>
+      <SegmentedToggle
+        fullWidth
+        options={[
+          { value: 'single', label: 'Single Play' },
+          { value: 'geiger', label: 'Geiger Simulation' },
+        ]}
+        value={mode}
+        onChange={selectMode}
+      />
 
       {mode === 'single' ? (
         <>
-          <Text style={styles.sectionTitle}>Play</Text>
-          <View style={styles.card}>
-            <Pressable
-              style={[styles.playButton, { backgroundColor: accents.sky.solid }]}
+          <SettingsSectionTitle>Play</SettingsSectionTitle>
+          <Card raised style={probeStyles.card}>
+            <Button
+              label={`Play ${selectedPreset?.name ?? selectedUri}`}
+              icon={PlayIcon}
+              size="lg"
+              accent={theme.palette.sky.color}
               onPress={handlePlaySingle}
-            >
-              <PlayIcon size={20} color={accents.sky.onSolid} weight="fill" />
-              <Text style={[styles.playButtonText, { color: accents.sky.onSolid }]}>
-                Play {selectedPreset?.name ?? selectedUri}
-              </Text>
-            </Pressable>
-          </View>
+            />
+          </Card>
         </>
       ) : (
         <>
-          <Text style={styles.sectionTitle}>Geiger Simulation</Text>
-          <View style={styles.card}>
-            <View style={styles.dialSection}>
+          <SettingsSectionTitle>Geiger Simulation</SettingsSectionTitle>
+          <Card raised style={probeStyles.card}>
+            <View>
               <View style={styles.dialHeader}>
-                <Text style={styles.dialLabel}>Range Depth</Text>
-                <Text style={styles.dialValue}>{rangeDepth.toFixed(2)}</Text>
+                <Text variant="detail" tone="secondary" weight="600">
+                  Range Depth
+                </Text>
+                <Text variant="heading" tone="sky" style={styles.dialValue}>
+                  {rangeDepth.toFixed(2)}
+                </Text>
               </View>
               <TuneDial
                 value={rangeDepth}
@@ -167,28 +140,15 @@ export function AlertSoundProbe() {
               />
             </View>
 
-            <Pressable
-              style={[
-                styles.playButton,
-                { backgroundColor: geigerActive ? accents.red.solid : accents.sky.solid },
-              ]}
+            <Button
+              label={geigerActive ? 'Stop' : 'Start Geiger'}
+              icon={geigerActive ? StopIcon : PlayIcon}
+              iconWeight="fill"
+              size="lg"
+              accent={geigerActive ? theme.palette.red.color : theme.palette.sky.color}
               onPress={handleToggleGeiger}
-            >
-              {geigerActive ? (
-                <StopIcon size={20} color={accents.red.onSolid} weight="fill" />
-              ) : (
-                <PlayIcon size={20} color={accents.sky.onSolid} weight="fill" />
-              )}
-              <Text
-                style={[
-                  styles.playButtonText,
-                  { color: geigerActive ? accents.red.onSolid : accents.sky.onSolid },
-                ]}
-              >
-                {geigerActive ? 'Stop' : 'Start Geiger'}
-              </Text>
-            </Pressable>
-          </View>
+            />
+          </Card>
         </>
       )}
     </>
@@ -196,113 +156,12 @@ export function AlertSoundProbe() {
 }
 
 const styles = StyleSheet.create({
-  sectionTitle: {
-    color: theme.neutral.textMuted,
-    fontSize: 13,
-    fontWeight: '700',
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
-    marginTop: 8,
-    marginBottom: 4,
-    marginLeft: 4,
-  },
-  card: {
-    backgroundColor: theme.neutral.surface,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: theme.neutral.border,
-    overflow: 'hidden',
-    padding: 14,
-  },
-  presetGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-  },
-  presetButton: {
-    backgroundColor: theme.neutral.surfaceDeep,
-    borderWidth: 1,
-    borderColor: theme.neutral.border,
-    borderRadius: 8,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    gap: 2,
-  },
-  presetButtonActive: {
-    borderColor: theme.palette.sky.color,
-    backgroundColor: theme.palette.sky.bg,
-  },
-  presetName: {
-    color: theme.neutral.textSecondary,
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  presetNameActive: {
-    color: theme.neutral.textPrimary,
-  },
-  presetCategory: {
-    color: theme.neutral.textDim,
-    fontSize: 10,
-    fontWeight: '600',
-    textTransform: 'uppercase',
-  },
-  modeRow: {
-    flexDirection: 'row',
-    gap: 0,
-    borderRadius: 8,
-    overflow: 'hidden',
-    borderWidth: 1,
-    borderColor: theme.neutral.border,
-  },
-  modeButton: {
-    flex: 1,
-    alignItems: 'center',
-    paddingVertical: 10,
-    backgroundColor: theme.neutral.surfaceDeep,
-  },
-  modeButtonActive: {
-    backgroundColor: theme.palette.sky.bg,
-  },
-  modeText: {
-    color: theme.neutral.textMuted,
-    fontSize: 13,
-    fontWeight: '600',
-  },
-  modeTextActive: {
-    color: theme.neutral.textPrimary,
-  },
-  playButton: {
-    backgroundColor: theme.palette.sky.color,
-    borderRadius: 8,
-    paddingVertical: 14,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-  },
-  playButtonText: {
-    color: theme.palette.sky.bg,
-    fontSize: 15,
-    fontWeight: '700',
-  },
-  dialSection: {
-    gap: 8,
-    marginBottom: 14,
-  },
   dialHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
   },
-  dialLabel: {
-    color: theme.neutral.textSecondary,
-    fontSize: 13,
-    fontWeight: '600',
-  },
   dialValue: {
-    color: theme.palette.sky.text,
-    fontSize: 16,
-    fontWeight: '700',
     fontVariant: ['tabular-nums'],
   },
 })

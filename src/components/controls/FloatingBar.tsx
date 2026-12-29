@@ -2,7 +2,6 @@ import { CaretRightIcon, XIcon, type Icon } from 'phosphor-react-native'
 import { useCallback, useState, type ReactNode } from 'react'
 import {
   ActivityIndicator,
-  Pressable,
   StyleSheet,
   View,
   type TextLayoutEvent,
@@ -10,10 +9,11 @@ import {
 } from 'react-native'
 import Animated, { type AnimatedStyle } from 'react-native-reanimated'
 import { Text } from '@/components/base/Text'
+import { Touchable } from '@/components/base/Touchable'
 import { useAccentColor } from '@/components/controls/accent'
 import { SurfaceProvider, useSurfaceColors } from '@/components/controls/surface'
 
-import { interaction, theme, type ThemeColor } from '@/constants/theme'
+import { theme, type ThemeColor } from '@/constants/theme'
 import { useResolvedColor } from '@/hooks/useTheme'
 
 interface FloatingBarFrameProps {
@@ -99,14 +99,10 @@ export function FloatingStatusPill({ pill }: { pill: FloatingStatusPillModel }) 
   const StatusIcon = pill.icon
   const isSpinner = pill.kind === 'spinner'
   const content = (
-    <Pressable
+    <Touchable
       accessibilityLabel={isSpinner ? 'Cancel' : undefined}
-      style={({ pressed }) => [
-        styles.pillContent,
-        !isSpinner && styles.statusActionContent,
-        pressed && styles.statusActionPressed,
-      ]}
-      android_ripple={interaction.ripple}
+      style={[styles.pillContent, !isSpinner && styles.statusActionContent]}
+      feedback="control"
       onPress={pill.onPress}
       testID={isSpinner ? (pill.cancelTestID ?? pill.testID) : pill.testID}
     >
@@ -132,7 +128,7 @@ export function FloatingStatusPill({ pill }: { pill: FloatingStatusPillModel }) 
           <CaretRightIcon size={16} color={resolvedAccent} weight="bold" />
         </View>
       )}
-    </Pressable>
+    </Touchable>
   )
 
   return (
@@ -170,21 +166,21 @@ export function FloatingActionPill({
   const foreground = paused ? controlSurface.textMuted : resolvedStatusText
 
   return (
-    <Pressable
+    <Touchable
       style={[
         styles.actionPill,
         { borderColor: accent },
         filled && { backgroundColor: surface },
         disabled && styles.disabled,
       ]}
-      android_ripple={interaction.ripple}
+      feedback="control"
       disabled={disabled}
       onPress={onPress}
       testID={testID}
     >
       <IconComp size={22} color={foreground} weight="fill" />
       <Text style={[styles.actionPillText, { color: foreground }]}>{label}</Text>
-    </Pressable>
+    </Touchable>
   )
 }
 
@@ -231,9 +227,6 @@ const styles = StyleSheet.create({
   },
   statusActionContent: {
     paddingRight: 34,
-  },
-  statusActionPressed: {
-    opacity: 0.72,
   },
   statusIcon: {
     width: 30,

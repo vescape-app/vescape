@@ -1,17 +1,18 @@
-import { StyleSheet, TouchableOpacity, View } from 'react-native'
+import { View } from 'react-native'
 import { SpeakerHighIcon } from 'phosphor-react-native'
 import { previewAlertSound } from 'vescape-core'
 
 import { Text } from '@/components/base/Text'
 import { IconButton } from '@/components/base/IconButton'
+import { Touchable } from '@/components/base/Touchable'
 import { Input } from '@/components/forms/Input'
 import { Switch } from '@/components/controls/Switch'
 import { theme } from '@/constants/theme'
-import { useResolvedNeutralColors } from '@/hooks/useTheme'
+import { createThemedStyles } from '@/hooks/createThemedStyles'
 import type { DerivedBatteryConfig } from '@/modules/battery/lib/types'
 import type { getAlertDialConfig } from '@/modules/alerts/lib/alertFormDefaults'
 import { getMessagePlaceholders } from '@/modules/alerts/lib/alertFormDefaults'
-import { SeverityField } from '@/modules/alerts/components/AlertFormFields'
+import { FieldLabel, SeverityField } from '@/modules/alerts/components/AlertFormFields'
 import { useAlertMessageFormat } from '@/modules/alerts/hooks/useAlertMessageFormat'
 import {
   type AlertSeverity,
@@ -46,7 +47,7 @@ export function AlertMessageField({
   messageTemplate: string
   onChangeTemplate: (next: string | ((current: string) => string)) => void
 }) {
-  const neutral = useResolvedNeutralColors()
+  const styles = useStyles()
   const formatMessage = useAlertMessageFormat()
   const speaksTts = tts || voiceKey == null
   const preview = (
@@ -80,8 +81,8 @@ export function AlertMessageField({
       {voiceKey != null && (
         <View style={styles.ttsRow}>
           <View style={styles.ttsText}>
-            <Text style={styles.fieldLabel}>TTS</Text>
-            <Text style={styles.ttsHint}>
+            <FieldLabel>TTS</FieldLabel>
+            <Text variant="hint" tone="muted">
               {speaksTts
                 ? 'Your text, spoken by the system voice.'
                 : 'The voice pack line, with the threshold as its value.'}
@@ -93,7 +94,7 @@ export function AlertMessageField({
       )}
       {speaksTts && (
         <>
-          <Text style={styles.fieldLabel}>TEMPLATE</Text>
+          <FieldLabel>TEMPLATE</FieldLabel>
           <Input
             value={messageTemplate}
             onChangeText={onChangeTemplate}
@@ -104,19 +105,15 @@ export function AlertMessageField({
           />
           <View style={styles.placeholderRow}>
             {getMessagePlaceholders(controlId, batteryConfig).map((ph) => (
-              <TouchableOpacity
+              <Touchable
                 key={ph}
-                style={[
-                  styles.placeholderChip,
-                  {
-                    backgroundColor: theme.alpha(neutral.surfaceDeep, 0.85),
-                    borderColor: neutral.border,
-                  },
-                ]}
+                style={styles.placeholderChip}
                 onPress={() => onChangeTemplate((t) => t + ph)}
               >
-                <Text style={styles.placeholderChipText}>{ph}</Text>
-              </TouchableOpacity>
+                <Text variant="hint" tone="secondary" weight="600">
+                  {ph}
+                </Text>
+              </Touchable>
             ))}
             {preview}
           </View>
@@ -126,15 +123,9 @@ export function AlertMessageField({
   )
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((t) => ({
   messageField: {
     gap: 8,
-  },
-  fieldLabel: {
-    color: theme.neutral.textMuted,
-    fontSize: 10,
-    fontWeight: '600',
-    letterSpacing: 0.5,
   },
   templateInput: {
     minHeight: 72,
@@ -158,19 +149,12 @@ const styles = StyleSheet.create({
     flex: 1,
     gap: 2,
   },
-  ttsHint: {
-    color: theme.neutral.textMuted,
-    fontSize: 12,
-  },
   placeholderChip: {
-    borderRadius: 999,
+    borderRadius: theme.radius.pill,
+    backgroundColor: t.alpha(t.neutral.surfaceDeep, 0.85),
+    borderColor: t.neutral.border,
     borderWidth: 1,
     paddingHorizontal: 10,
     paddingVertical: 5,
   },
-  placeholderChipText: {
-    color: theme.neutral.textSecondary,
-    fontSize: 12,
-    fontWeight: '600',
-  },
-})
+}))

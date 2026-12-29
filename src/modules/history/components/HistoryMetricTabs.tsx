@@ -1,9 +1,11 @@
-import { Pressable, StyleSheet, View } from 'react-native'
+import { View } from 'react-native'
 
 import { Text } from '@/components/base/Text'
+import { Touchable } from '@/components/base/Touchable'
 import { theme } from '@/constants/theme'
 import { presentQuantity } from '@/helpers/units'
 import { useUserPreferences } from '@/hooks/useUserPreferences'
+import { createThemedStyles } from '@/hooks/createThemedStyles'
 import {
   OPTIONAL_CHART_METRICS,
   type ChartMetricDef,
@@ -23,6 +25,7 @@ export function HistoryMetricTabs({
   metrics = OPTIONAL_CHART_METRICS,
   columns,
 }: HistoryMetricTabsProps) {
+  const styles = useStyles()
   const preferences = useUserPreferences()
   const perRow = columns ?? metrics.length
   const wrapped = perRow < metrics.length
@@ -37,11 +40,10 @@ export function HistoryMetricTabs({
             ? [`${metric.shortLabel} ${presentQuantity(metric, preferences).unit}`]
             : metric.shortLabel.split(/ (.*)/, 2)
         return (
-          <Pressable
+          <Touchable
             key={metric.key}
             testID={`history-metric-tab-${metric.key}`}
-            accessibilityRole="button"
-            accessibilityState={{ selected: active }}
+            selected={active}
             style={[
               styles.metricTab,
               wrapped ? { width: `${100 / perRow}%` } : styles.metricTabFlex,
@@ -61,6 +63,8 @@ export function HistoryMetricTabs({
               {lines.map((line) => (
                 <Text
                   key={line}
+                  variant="micro"
+                  weight="700"
                   style={[styles.metricTabText, active && styles.metricTabTextActive]}
                   numberOfLines={1}
                   ellipsizeMode="tail"
@@ -69,21 +73,21 @@ export function HistoryMetricTabs({
                 </Text>
               ))}
             </View>
-          </Pressable>
+          </Touchable>
         )
       })}
     </View>
   )
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((t) => ({
   metricTabs: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     borderRadius: 999,
     borderWidth: 1,
-    borderColor: theme.control.border,
-    backgroundColor: theme.control.background,
+    borderColor: t.control.border,
+    backgroundColor: t.control.background,
     overflow: 'hidden',
   },
   metricTabsWrapped: {
@@ -98,21 +102,21 @@ const styles = StyleSheet.create({
     minWidth: 0,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: theme.control.background,
+    backgroundColor: t.control.background,
     paddingHorizontal: 8,
     paddingTop: 10,
     paddingBottom: 10,
   },
   metricTabDivider: {
     borderRightWidth: 1,
-    borderRightColor: theme.control.divider,
+    borderRightColor: t.control.divider,
   },
   metricTabRowDivider: {
     borderTopWidth: 1,
-    borderTopColor: theme.control.divider,
+    borderTopColor: t.control.divider,
   },
   metricTabActive: {
-    backgroundColor: theme.neutral.surface,
+    backgroundColor: t.neutral.surface,
   },
   metricTabLine: {
     width: '60%',
@@ -126,15 +130,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 1,
   },
-  metricTabText: {
-    color: theme.control.textMuted,
-    fontSize: 10,
-    fontWeight: '700',
-    width: '100%',
-    textAlign: 'center',
-    lineHeight: 12,
-  },
+  metricTabText: { color: t.control.textMuted, width: '100%', textAlign: 'center', lineHeight: 12 },
   metricTabTextActive: {
-    color: theme.neutral.textPrimary,
+    color: t.neutral.textPrimary,
   },
-})
+}))

@@ -2,6 +2,7 @@ import { ActivityIndicator, StyleSheet, View } from 'react-native'
 import { WarningDiamondIcon } from 'phosphor-react-native'
 import { readVescFaultLog, setVescFaultDismissed, type VescFaultOccurrence } from 'vescape-core'
 
+import { Card } from '@/components/base/Card'
 import { InlineError } from '@/components/base/InlineError'
 import { Placeholder } from '@/components/base/Placeholder'
 import { Text } from '@/components/base/Text'
@@ -53,8 +54,10 @@ export function VescFaultsSheet({ boardId, faults }: VescFaultsSheetProps) {
         <InlineError message={error ?? readError} />
         <View style={styles.consoleHeader}>
           <View style={styles.consoleCopy}>
-            <Text style={styles.consoleTitle}>Controller fault log</Text>
-            <Text style={styles.consoleHint}>
+            <Text variant="detail" weight="800">
+              Controller fault log
+            </Text>
+            <Text variant="caption" tone="muted">
               Read when opened. Board must be connected and stopped.
             </Text>
           </View>
@@ -66,9 +69,11 @@ export function VescFaultsSheet({ boardId, faults }: VescFaultsSheetProps) {
           }
         />
         {log.value != null && (
-          <View style={styles.consoleOutput}>
-            <Text style={styles.consoleText}>{log.value.trim() || '(no output)'}</Text>
-          </View>
+          <Card style={styles.consoleOutput}>
+            <Text variant="caption" tone="secondary" style={styles.consoleText}>
+              {log.value.trim() || '(no output)'}
+            </Text>
+          </Card>
         )}
       </View>
     </View>
@@ -98,25 +103,10 @@ const styles = StyleSheet.create({
     flex: 1,
     gap: 3,
   },
-  consoleTitle: {
-    color: theme.neutral.textPrimary,
-    fontSize: 13,
-    fontWeight: '800',
-  },
-  consoleHint: {
-    color: theme.neutral.textMuted,
-    fontSize: 11,
-  },
   consoleOutput: {
     padding: 10,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: theme.neutral.border,
-    backgroundColor: theme.neutral.surfaceDeep,
   },
   consoleText: {
-    color: theme.neutral.textSecondary,
     fontFamily: 'monospace',
-    fontSize: 11,
   },
 })

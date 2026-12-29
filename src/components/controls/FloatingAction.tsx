@@ -75,12 +75,17 @@ function StatusLine({ text, detail, icon: StatusIcon, loading, color }: Floating
         ) : StatusIcon ? (
           <StatusIcon size={16} color={color} weight="bold" />
         ) : null}
-        <Text style={[styles.statusText, { color }]} numberOfLines={1}>
+        <Text
+          variant="detail"
+          weight="700"
+          style={[styles.statusText, { color }]}
+          numberOfLines={1}
+        >
           {text}
         </Text>
       </View>
       {detail ? (
-        <Text style={styles.statusDetail} numberOfLines={2}>
+        <Text variant="hint" tone="secondary" style={styles.statusDetail} numberOfLines={2}>
           {detail}
         </Text>
       ) : null}
@@ -108,16 +113,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
   },
-  statusText: {
-    flexShrink: 1,
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  statusDetail: {
-    color: theme.neutral.textSecondary,
-    fontSize: 12,
-    textAlign: 'center',
-  },
+  statusText: { flexShrink: 1 },
+  statusDetail: { textAlign: 'center' },
   actions: {
     flexDirection: 'row',
     flexWrap: 'wrap',

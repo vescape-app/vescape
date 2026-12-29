@@ -53,27 +53,27 @@ export function TuneProfileHero({
             <PillSelectorMenuItem
               icon={PencilSimpleIcon}
               label="Edit"
-              onPress={() => modals.setMetadataModalProfile(profile)}
+              onPress={() => modals.editProfile.open(profile)}
             />
             {modals.otherBoards.length > 0 ? (
               <PillSelectorMenuItem
                 icon={CopyIcon}
                 label="Copy to board"
-                onPress={() => modals.setCopySourceProfile(profile)}
+                onPress={() => modals.copyPicker.open(profile)}
               />
             ) : null}
             {profiles.length > 1 ? (
               <PillSelectorMenuItem
                 icon={TrashIcon}
                 label="Delete"
-                onPress={() => modals.setDeleteConfirmProfile(profile)}
+                onPress={() => modals.deleteConfirm.open(profile)}
                 danger
                 separator
               />
             ) : null}
           </PillSelectorItem>
         ))}
-        <PillSelectorAdd onPress={() => modals.handleCreateProfile(activeProfile.id)} />
+        <PillSelectorAdd onPress={() => modals.createProfile.open(activeProfile.id)} />
       </PillSelector>
     </View>
   )

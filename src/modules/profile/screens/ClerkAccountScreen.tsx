@@ -2,7 +2,7 @@ import { useAuth, useUser } from '@clerk/expo'
 import { useNetworkState } from 'expo-network'
 import { useIsFocused, useRouter } from 'expo-router'
 import { useEffect, useState } from 'react'
-import { ActivityIndicator, StyleSheet, View } from 'react-native'
+import { ActivityIndicator, View } from 'react-native'
 import { LockKeyIcon, UserCircleIcon, WifiSlashIcon } from 'phosphor-react-native'
 import { ConfirmModal } from '@/components/modals/ConfirmModal'
 
@@ -10,6 +10,7 @@ import { Button } from '@/components/base/Button'
 import { InlineError } from '@/components/base/InlineError'
 import { Text } from '@/components/base/Text'
 import { theme } from '@/constants/theme'
+import { createThemedStyles } from '@/hooks/createThemedStyles'
 import { RiderNickForm } from '@/modules/profile/components/RiderNickForm'
 import { useAccountLinkCheck } from '@/modules/profile/hooks/useAccountLinkCheck'
 import { useDeviceAccountId } from '@/modules/profile/hooks/useDeviceAccountReady'
@@ -19,6 +20,7 @@ import { useRiderProfileStore } from '@/modules/profile/store/riderProfileStore'
 import { routes } from '@/navigation/routes'
 
 export function ClerkAccountScreen() {
+  const styles = useStyles()
   const router = useRouter()
   const { isLoaded, isSignedIn } = useAuth({ treatPendingAsSignedOut: false })
   const { user } = useUser()
@@ -74,8 +76,10 @@ export function ClerkAccountScreen() {
     return (
       <View style={styles.container}>
         <UserCircleIcon size={48} color={theme.neutral.textMuted} weight="duotone" />
-        <Text style={styles.title}>You’re signed out</Text>
-        <Text style={styles.message}>Sign in to ride public and see your friends.</Text>
+        <Text variant="title">You’re signed out</Text>
+        <Text variant="paragraph" tone="secondary" style={styles.message}>
+          Sign in to ride public and see your friends.
+        </Text>
         <View style={styles.actions}>
           <Button label="Sign in" variant="primary" onPress={() => router.push(routes.signIn)} />
         </View>
@@ -92,8 +96,8 @@ export function ClerkAccountScreen() {
       ) : (
         <UserCircleIcon size={48} color={theme.neutral.textMuted} weight="duotone" />
       )}
-      <Text style={styles.title}>{user?.fullName ?? 'Vescape account'}</Text>
-      <Text style={styles.detail}>
+      <Text variant="title">{user?.fullName ?? 'Vescape account'}</Text>
+      <Text variant="detail" tone="secondary">
         {clerkSignedIn
           ? (user?.primaryEmailAddress?.emailAddress ?? 'Signed in')
           : 'Linked on this phone'}
@@ -104,7 +108,7 @@ export function ClerkAccountScreen() {
         <InlineError message={profileError} align="center" />
       )}
       {offline && (
-        <Text style={styles.message}>
+        <Text variant="paragraph" tone="secondary" style={styles.message}>
           You need internet to change your login, sign out, or delete your account.
         </Text>
       )}
@@ -147,33 +151,21 @@ export function ClerkAccountScreen() {
   )
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((t) => ({
   container: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 12,
+    gap: theme.space.md,
     padding: 32,
-    backgroundColor: theme.neutral.bg,
-  },
-  title: {
-    color: theme.neutral.textPrimary,
-    fontSize: 18,
-    fontWeight: '700',
-  },
-  detail: {
-    color: theme.neutral.textSecondary,
-    fontSize: 13,
+    backgroundColor: t.neutral.bg,
   },
   message: {
-    color: theme.neutral.textSecondary,
-    fontSize: 13,
-    lineHeight: 19,
     textAlign: 'center',
   },
   actions: {
     alignItems: 'center',
     gap: 28,
-    marginTop: 12,
+    marginTop: theme.space.md,
   },
-})
+}))

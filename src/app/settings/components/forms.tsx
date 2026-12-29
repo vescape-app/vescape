@@ -1,9 +1,8 @@
 import { StyleSheet, View } from 'react-native'
-import { PageScrollView } from '@/components/base/PageScrollView'
+import { Page } from '@/components/base/Page'
 import { Text } from '@/components/base/Text'
 import { useMemo, useState } from 'react'
 
-import { ColorPicker } from '@/components/forms/ColorPicker'
 import { DateField } from '@/components/forms/DateField'
 import { Dropdown, useTriggerRef } from '@/components/forms/Dropdown'
 import { IconHero } from '@/components/settings/IconHero'
@@ -15,7 +14,6 @@ import { SoundPicker } from '@/components/forms/SoundPicker'
 import { ShowcaseCard } from '@/components/dev/ShowcaseCard'
 import { OpenButton } from '@/components/dev/ShowcaseControls'
 
-import { accentColors } from '@/constants/theme'
 import { theme } from '@/constants/theme'
 import type { AlertSound } from 'vescape-core'
 import { SHOWCASE_ICONS } from '@/screens/showcase/showcaseIcons'
@@ -100,7 +98,9 @@ function DropdownShowcase() {
       controls={<OpenButton label="Open Dropdown" onPress={() => setVisible(true)} />}
     >
       <View ref={triggerRef} style={{ alignSelf: 'center' }}>
-        <Text style={styles.previewHint}>Tap &quot;Open Dropdown&quot; below</Text>
+        <Text variant="hint" tone="dim" style={styles.previewHint}>
+          Tap &quot;Open Dropdown&quot; below
+        </Text>
       </View>
       <Dropdown
         visible={visible}
@@ -109,9 +109,19 @@ function DropdownShowcase() {
         minWidth={180}
       >
         <View style={{ padding: 12, gap: 8 }}>
-          <Text style={styles.dropdownItem}>Profile</Text>
-          <Text style={styles.dropdownItem}>Settings</Text>
-          <Text style={[styles.dropdownItem, { color: theme.status.error.color }]}>Logout</Text>
+          <Text variant="detail" weight="700" style={styles.dropdownItem}>
+            Profile
+          </Text>
+          <Text variant="detail" weight="700" style={styles.dropdownItem}>
+            Settings
+          </Text>
+          <Text
+            variant="detail"
+            weight="700"
+            style={[styles.dropdownItem, { color: theme.status.error.color }]}
+          >
+            Logout
+          </Text>
         </View>
       </Dropdown>
     </ShowcaseCard>
@@ -151,21 +161,6 @@ function SoundPickerShowcase() {
   )
 }
 
-function ColorPickerShowcase() {
-  const [color, setColor] = useState<string | null>(
-    Object.values(accentColors.dark).map((accent) => accent.color)[0] ?? null,
-  )
-  return (
-    <ShowcaseCard name="ColorPicker">
-      <ColorPicker
-        value={color}
-        colors={Object.values(accentColors.dark).map((accent) => accent.color)}
-        onChange={setColor}
-      />
-    </ShowcaseCard>
-  )
-}
-
 function SliderShowcase() {
   const [volume, setVolume] = useState(40)
   const [low, setLow] = useState(10)
@@ -173,7 +168,7 @@ function SliderShowcase() {
   return (
     <ShowcaseCard name="Slider & RangeSlider">
       <View style={styles.sliderShowcase}>
-        <Text style={styles.sliderLabel}>{`Single slider: ${volume}%`}</Text>
+        <Text variant="hint" tone="secondary" weight="600">{`Single slider: ${volume}%`}</Text>
         <Slider
           value={volume}
           min={10}
@@ -182,7 +177,11 @@ function SliderShowcase() {
           accent={theme.settingsIcon.sounds}
           onChange={setVolume}
         />
-        <Text style={styles.sliderLabel}>{`Range slider: ${low} – ${high} km/h`}</Text>
+        <Text
+          variant="hint"
+          tone="secondary"
+          weight="600"
+        >{`Range slider: ${low} – ${high} km/h`}</Text>
         <RangeSlider
           low={low}
           high={high}
@@ -196,7 +195,9 @@ function SliderShowcase() {
             setHigh(nextHigh)
           }}
         />
-        <Text style={styles.sliderLabel}>Disabled</Text>
+        <Text variant="hint" tone="secondary" weight="600">
+          Disabled
+        </Text>
         <Slider value={60} min={0} max={100} disabled onChange={() => {}} />
       </View>
     </ShowcaseCard>
@@ -205,10 +206,10 @@ function SliderShowcase() {
 
 export default function FormsPage() {
   return (
-    <PageScrollView style={styles.container} contentContainerStyle={styles.content}>
+    <Page>
       <IconHero
         icons={SHOWCASE_ICONS.forms}
-        description="Select, Dropdown, Slider, ColorPicker, SoundPicker."
+        description="Select, Dropdown, Input, SearchInput, DateField, Slider, SoundPicker."
       />
       <InputShowcase />
       <SearchInputShowcase />
@@ -217,22 +218,13 @@ export default function FormsPage() {
       <SelectShowcase />
       <DropdownShowcase />
       <SliderShowcase />
-      <ColorPickerShowcase />
       <SoundPickerShowcase />
-    </PageScrollView>
+    </Page>
   )
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: theme.neutral.bg },
-  content: { padding: 12, gap: 12, paddingBottom: 40 },
   sliderShowcase: { gap: 8 },
-  sliderLabel: { color: theme.neutral.textSecondary, fontSize: 12, fontWeight: '600' },
-  previewHint: { color: theme.neutral.textDim, fontSize: 12, fontStyle: 'italic' },
-  dropdownItem: {
-    color: theme.neutral.textPrimary,
-    fontSize: 13,
-    fontWeight: '700',
-    paddingVertical: 4,
-  },
+  previewHint: { fontStyle: 'italic' },
+  dropdownItem: { paddingVertical: 4 },
 })

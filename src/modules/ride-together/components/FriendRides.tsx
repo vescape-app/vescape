@@ -27,9 +27,13 @@ export function FriendRides({ accountId }: { accountId: string }) {
         {loading || rides === null ? (
           <ActivityIndicator color={theme.neutral.textSecondary} />
         ) : failed ? (
-          <Text style={styles.notice}>Could not load rides.</Text>
+          <Text variant="hint" tone="secondary">
+            Could not load rides.
+          </Text>
         ) : rides.length === 0 ? (
-          <Text style={styles.notice}>No public rides yet.</Text>
+          <Text variant="hint" tone="secondary">
+            No public rides yet.
+          </Text>
         ) : (
           <View style={styles.list}>
             {rides.map((ride) => (
@@ -52,10 +56,16 @@ export function PublicRideRow({ ride }: { ride: FriendRide }) {
   return (
     <View style={styles.row} accessible accessibilityLabel={`Ride ${day} ${time}, ${minutes} min`}>
       <View style={styles.flex}>
-        <Text style={styles.day}>{day}</Text>
-        <Text style={styles.notice}>{time}</Text>
+        <Text variant="body" weight="600">
+          {day}
+        </Text>
+        <Text variant="hint" tone="secondary">
+          {time}
+        </Text>
       </View>
-      <Text style={styles.notice}>{minutes} min</Text>
+      <Text variant="hint" tone="secondary">
+        {minutes} min
+      </Text>
     </View>
   )
 }
@@ -64,7 +74,6 @@ const styles = StyleSheet.create({
   section: { gap: 10 },
   box: { padding: 16 },
   list: { gap: 8 },
-  notice: { color: theme.neutral.textSecondary, fontSize: 12 },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -72,5 +81,4 @@ const styles = StyleSheet.create({
     paddingVertical: 2,
   },
   flex: { flex: 1, minWidth: 0 },
-  day: { color: theme.neutral.textPrimary, fontSize: 14, fontWeight: '600' },
 })

@@ -1,10 +1,12 @@
 import { CaretLeftIcon, CaretRightIcon } from 'phosphor-react-native'
 import type { ReactNode } from 'react'
-import { Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native'
+import { View, type StyleProp, type ViewStyle } from 'react-native'
 import { Text } from '@/components/base/Text'
+import { Touchable } from '@/components/base/Touchable'
 import { SurfaceProvider, useSurfaceColors } from '@/components/controls/surface'
 
-import { interaction, theme } from '@/constants/theme'
+import { interaction } from '@/constants/theme'
+import { createThemedStyles } from '@/hooks/createThemedStyles'
 
 interface PrevNextSelectorProps {
   label: string
@@ -33,6 +35,7 @@ export function PrevNextSelector({
   previousTestID,
   nextTestID,
 }: PrevNextSelectorProps) {
+  const styles = useStyles()
   const controlSurface = useSurfaceColors('control')
 
   return (
@@ -49,18 +52,17 @@ export function PrevNextSelector({
         {selectControl ? (
           <View style={styles.select}>{selectControl}</View>
         ) : (
-          <Pressable
-            accessibilityRole="button"
+          <Touchable
             accessibilityLabel={accessibilityLabel}
             disabled={!onSelect}
             onPress={onSelect}
-            android_ripple={interaction.ripple}
-            style={({ pressed }) => [styles.select, pressed && onSelect && styles.pressed]}
+            feedback="control"
+            style={styles.select}
           >
-            <Text style={[styles.selectText, { color: controlSurface.text }]} numberOfLines={1}>
+            <Text variant="detail" weight="800" numberOfLines={1}>
               {label}
             </Text>
-          </Pressable>
+          </Touchable>
         )}
         <View style={styles.divider} />
         <NavButton
@@ -88,26 +90,22 @@ function NavButton({
   onPress: () => void
   testID?: string
 }) {
+  const styles = useStyles()
   return (
-    <Pressable
+    <Touchable
       testID={testID}
-      accessibilityRole="button"
       accessibilityLabel={label}
       disabled={disabled}
       onPress={onPress}
       android_ripple={interaction.rippleBorderless}
-      style={({ pressed }) => [
-        styles.navButton,
-        disabled && styles.disabled,
-        pressed && !disabled && styles.pressed,
-      ]}
+      style={[styles.navButton, disabled && styles.disabled]}
     >
       {icon}
-    </Pressable>
+    </Touchable>
   )
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((t) => ({
   container: {
     height: 54,
     minWidth: 220,
@@ -116,8 +114,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     borderRadius: 27,
     borderWidth: 1,
-    borderColor: theme.control.border,
-    backgroundColor: theme.control.background,
+    borderColor: t.control.border,
+    backgroundColor: t.control.background,
     overflow: 'hidden',
   },
   navButton: {
@@ -129,7 +127,7 @@ const styles = StyleSheet.create({
   divider: {
     width: 1,
     height: 24,
-    backgroundColor: theme.control.divider,
+    backgroundColor: t.control.divider,
   },
   select: {
     flex: 1,
@@ -138,14 +136,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingHorizontal: 10,
   },
-  selectText: {
-    fontSize: 13,
-    fontWeight: '800',
-  },
-  pressed: {
-    opacity: interaction.pressedOpacity,
-  },
   disabled: {
     opacity: 0.35,
   },
-})
+}))

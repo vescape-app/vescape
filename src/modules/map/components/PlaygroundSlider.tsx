@@ -30,8 +30,12 @@ export function PlaygroundSlider({
   return (
     <View style={styles.container}>
       <View style={styles.header}>
-        <Text style={styles.label}>{label}</Text>
-        <Text style={[styles.value, { color }]}>{text}</Text>
+        <Text variant="caption" tone="secondary" weight="700" mono>
+          {label}
+        </Text>
+        <Text variant="caption" weight="700" mono style={{ color }}>
+          {text}
+        </Text>
       </View>
       <Slider
         value={value}
@@ -49,11 +53,4 @@ export function PlaygroundSlider({
 const styles = StyleSheet.create({
   container: { gap: 4 },
   header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  label: {
-    color: theme.neutral.textSecondary,
-    fontSize: 11,
-    fontWeight: '700',
-    fontFamily: 'monospace',
-  },
-  value: { fontSize: 11, fontWeight: '700', fontFamily: 'monospace' },
 })

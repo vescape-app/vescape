@@ -9,7 +9,6 @@ import type { MapPoint, NavigationProfile } from 'vescape-core'
 import { IconButton } from '@/components/base/IconButton'
 import { EdgeDrawer } from '@/components/overlays/EdgeDrawer'
 import { GlassBlurScope, GlassBlurTarget, GlassSurface } from '@/components/overlays/GlassSurface'
-import { useTriggerRef } from '@/components/overlays/measureTrigger'
 import { ChipRow, ToggleRow, ValueRow } from '@/components/dev/ShowcaseControls'
 import { RiderSignalPins } from '@/modules/ride-together/components/RiderMapLayers'
 import { MapStyleSwitch } from '@/modules/map/components/MapStyleSwitch'
@@ -101,7 +100,6 @@ export default function MapComponentsShowcase() {
   const [glassVisible, setGlassVisible] = useState(true)
   const [navigationProfile, setNavigationProfile] = useState<NavigationProfile>('walking')
   const cameraRef = useRef<ComponentRef<typeof Camera>>(null)
-  const moreTriggerRef = useTriggerRef()
 
   const handleMapLoaded = useCallback(() => {
     cameraRef.current?.setCamera({
@@ -259,21 +257,18 @@ export default function MapComponentsShowcase() {
               setLastEvent(`Navigation Profile (open): ${profile}`)
             }}
           />
-          <View ref={moreTriggerRef} collapsable={false}>
-            <IconButton
-              icon={SlidersHorizontalIcon}
-              size="md"
-              onPress={() => setSheetVisible(true)}
-              style={styles.floatingButton}
-            />
-          </View>
+          <IconButton
+            icon={SlidersHorizontalIcon}
+            size="md"
+            onPress={() => setSheetVisible(true)}
+            style={styles.floatingButton}
+          />
         </View>
 
         <EdgeDrawer
           visible={sheetVisible}
-          triggerRef={moreTriggerRef}
           title="Map options"
-          onClose={() => setSheetVisible(false)}
+          onRequestClose={() => setSheetVisible(false)}
         >
           <ToggleRow label="Weather radar" value={weatherActive} onToggle={setWeatherActive} />
           <ToggleRow label="Stale puck" value={puckStale} onToggle={setPuckStale} />

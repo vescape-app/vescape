@@ -7,7 +7,7 @@ import {
   useState,
   type ReactNode,
 } from 'react'
-import { Pressable, View, type StyleProp, type ViewStyle } from 'react-native'
+import { View, type StyleProp, type ViewStyle } from 'react-native'
 import { PlusIcon } from 'phosphor-react-native'
 import type { Icon } from 'phosphor-react-native'
 import Animated, {
@@ -18,6 +18,7 @@ import Animated, {
 } from 'react-native-reanimated'
 
 import { Text } from '@/components/base/Text'
+import { Touchable } from '@/components/base/Touchable'
 import { Dropdown, useTriggerRef } from '@/components/forms/Dropdown'
 import { theme } from '@/constants/theme'
 import { useResolvedControlColors, useResolvedNeutralColors, useThemeStore } from '@/hooks/useTheme'
@@ -349,7 +350,7 @@ export function PillSelectorAdd({ testID, onPress, style }: PillSelectorAddProps
   const useLightTabs = variant === 'lightTabs' && resolvedTheme === 'light'
   const restingColor = contained ? control.icon : neutral.textPrimary
   return (
-    <Pressable
+    <Touchable
       ref={addRef}
       testID={testID}
       style={[
@@ -371,7 +372,7 @@ export function PillSelectorAdd({ testID, onPress, style }: PillSelectorAddProps
         color={useLightTabs ? neutral.textSecondary : restingColor}
         weight="bold"
       />
-    </Pressable>
+    </Touchable>
   )
 }
 
@@ -394,7 +395,7 @@ export function PillSelectorMenuItem({
 }: PillSelectorMenuItemProps) {
   const { closeMenu } = usePillSelectorCtx()
   return (
-    <Pressable
+    <Touchable
       testID={testID}
       style={[styles.menuItem, separator && styles.menuItemSeparator]}
       onPress={() => {
@@ -408,7 +409,7 @@ export function PillSelectorMenuItem({
         weight="bold"
       />
       <Text style={[styles.menuItemText, danger && styles.menuItemTextDanger]}>{label}</Text>
-    </Pressable>
+    </Touchable>
   )
 }
 

@@ -1,5 +1,5 @@
 import { useRouter } from 'expo-router'
-import { memo, useCallback, useEffect, useRef, useState, type RefObject } from 'react'
+import { memo, useCallback, useEffect, useRef, useState } from 'react'
 import { StyleSheet, View } from 'react-native'
 import Animated, {
   Easing,
@@ -16,6 +16,7 @@ import { stackChromeHeight } from '@/components/charts/line/chartLayout'
 import { routes } from '@/navigation/routes'
 import type { ChartTimeRange } from '@/components/charts/line/types'
 import { InfoModal } from '@/components/modals/InfoModal'
+import { useOverlay } from '@/components/overlays/useOverlay'
 import { useRenderRateWarning } from '@/hooks/useRenderRateWarning'
 import {
   isHistoryMetricKey,
@@ -68,7 +69,6 @@ interface HistoryTelemetryPanelProps {
   mediaUnmatched: MediaAssetInput[]
   mediaLoading: boolean
   mediaError: string | null
-  listButtonRef: RefObject<View | null>
   onPrevious: () => void
   onNext: () => void
   onOpenList: () => void
@@ -107,7 +107,6 @@ export const HistoryTelemetryPanel = memo(function HistoryTelemetryPanel({
   mediaUnmatched,
   mediaLoading,
   mediaError,
-  listButtonRef,
   onPrevious,
   onNext,
   onOpenList,
@@ -126,8 +125,7 @@ export const HistoryTelemetryPanel = memo(function HistoryTelemetryPanel({
   )
   const [displayedCharts, setDisplayedCharts] = useState(activeCharts)
   const [shareInfoVisible, setShareInfoVisible] = useState(false)
-  const [mediaDrawerVisible, setMediaDrawerVisible] = useState(false)
-  const mediaButtonRef = useRef<View>(null)
+  const mediaDrawer = useOverlay()
   const chartHeightAnimatingRef = useRef(false)
   const pendingPanelHeightRef = useRef<number | null>(null)
   const selection = useSharedValue<ChartTimeRange | null>(null)
@@ -294,12 +292,10 @@ export const HistoryTelemetryPanel = memo(function HistoryTelemetryPanel({
           actionDisabled={actionDisabled}
           mediaCount={mediaAssets.length + mediaUnmatched.length}
           mediaLoading={mediaLoading}
-          mediaButtonRef={mediaButtonRef}
-          listButtonRef={listButtonRef}
           onPrevious={onPrevious}
           onNext={onNext}
           onOpenList={onOpenList}
-          onOpenMediaDrawer={() => setMediaDrawerVisible(true)}
+          onOpenMediaDrawer={() => mediaDrawer.open()}
           onToggleFavorite={onToggleFavorite}
           onOpenShareInfo={() => setShareInfoVisible(true)}
           onOpenCharts={() => router.push(routes.historyCharts)}
@@ -337,13 +333,11 @@ export const HistoryTelemetryPanel = memo(function HistoryTelemetryPanel({
       <HistoryMetricLegend />
       {favoriteMode ? (
         <HistoryRideMediaDrawer
-          visible={mediaDrawerVisible}
-          triggerRef={mediaButtonRef}
+          overlay={mediaDrawer}
           assets={mediaAssets}
           unmatched={mediaUnmatched}
           loading={mediaLoading}
           error={mediaError}
-          onClose={() => setMediaDrawerVisible(false)}
           onAdd={onAddMedia}
           onOpenMedia={onOpenMedia}
         />
@@ -352,7 +346,7 @@ export const HistoryTelemetryPanel = memo(function HistoryTelemetryPanel({
         visible={shareInfoVisible}
         title="Share Ride"
         message="Ride sharing is coming in the future."
-        onDismiss={() => setShareInfoVisible(false)}
+        onRequestClose={() => setShareInfoVisible(false)}
       />
     </View>
   )

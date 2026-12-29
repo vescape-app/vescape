@@ -1,14 +1,16 @@
 import { EyeIcon, QuestionIcon } from 'phosphor-react-native'
 import { Canvas, Text as SkiaText } from '@shopify/react-native-skia'
-import { Pressable, StyleSheet, View } from 'react-native'
+import { View } from 'react-native'
 import { useDerivedValue, type SharedValue } from 'react-native-reanimated'
 import { useFormat } from '@/hooks/useFormat'
 import type { SkFont } from '@shopify/react-native-skia'
 
 import { Switch } from '@/components/controls/Switch'
 import { Text } from '@/components/base/Text'
+import { Touchable } from '@/components/base/Touchable'
 import { theme } from '@/constants/theme'
 import { useResolvedAccentColors, useResolvedTelemetryColors } from '@/hooks/useTheme'
+import { createThemedStyles } from '@/hooks/createThemedStyles'
 import {
   LEGEND_VALUE_WIDTH,
   READOUT_BASELINE,
@@ -42,6 +44,7 @@ export function TunePreviewHeader({
   description: string
 }) {
   'use no memo'
+  const styles = useStyles()
   const { formatSpeed, speedUnit } = useFormat()
   const speedStr = useDerivedValue(() => formatSpeed(speedKmh.value, 1))
   const accents = useResolvedAccentColors()
@@ -53,12 +56,14 @@ export function TunePreviewHeader({
           <EyeIcon size={16} color={theme.tune.color} weight="duotone" />
           <View style={styles.identityText}>
             <View style={styles.titleRow}>
-              <Text style={styles.title}>Tune Preview</Text>
-              <Pressable hitSlop={8} onPress={onHelp}>
+              <Text variant="section">Tune Preview</Text>
+              <Touchable hitSlop={8} onPress={onHelp}>
                 <QuestionIcon size={14} color={theme.neutral.textMuted} weight="bold" />
-              </Pressable>
+              </Touchable>
             </View>
-            <Text style={styles.subtitle}>{description}</Text>
+            <Text variant="micro" tone="muted">
+              {description}
+            </Text>
           </View>
           <View style={styles.speedReadout}>
             <Canvas style={styles.speedCanvas}>
@@ -88,7 +93,9 @@ export function TunePreviewHeader({
         <View style={styles.legend}>
           <View style={styles.legendItem}>
             <View style={styles.boardSwatch} />
-            <Text style={styles.boardLegendText}>Board </Text>
+            <Text variant="micro" tone="sky">
+              Board{' '}
+            </Text>
             <Canvas style={styles.legendValueCanvas}>
               {readoutFont && (
                 <SkiaText
@@ -103,7 +110,9 @@ export function TunePreviewHeader({
           </View>
           <View style={styles.legendItem}>
             <View style={styles.targetSwatch} />
-            <Text style={styles.targetLegendText}>Target </Text>
+            <Text variant="micro" tone="purple">
+              Target{' '}
+            </Text>
             <Canvas style={styles.legendValueCanvas}>
               {readoutFont && (
                 <SkiaText
@@ -118,7 +127,9 @@ export function TunePreviewHeader({
           </View>
         </View>
         <View style={styles.motorReadout}>
-          <Text style={styles.motorLabel}>Motor</Text>
+          <Text variant="micro" style={styles.motorLabel}>
+            Motor
+          </Text>
           <Canvas style={styles.legendValueCanvas}>
             {readoutFont && (
               <SkiaText
@@ -136,7 +147,7 @@ export function TunePreviewHeader({
   )
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((t) => ({
   header: {
     paddingHorizontal: 16,
     paddingTop: 16,
@@ -153,18 +164,6 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  title: {
-    color: theme.neutral.textMuted,
-    fontSize: 12,
-    fontWeight: '700',
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
-  },
-  subtitle: {
-    color: theme.neutral.textMuted,
-    fontSize: 10,
-    fontWeight: '600',
-  },
   speedReadout: {
     alignItems: 'flex-end',
     gap: 1,
@@ -174,27 +173,19 @@ const styles = StyleSheet.create({
     height: SPEED_HEIGHT,
   },
   speedUnit: {
-    color: theme.neutral.textMuted,
+    color: t.neutral.textMuted,
     fontSize: 8,
     fontWeight: '700',
   },
   legend: { alignItems: 'flex-start', gap: 2, marginTop: 14 },
   legendItem: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-  boardSwatch: { width: 18, height: 1, backgroundColor: theme.palette.sky.color },
-  boardLegendText: {
-    color: theme.palette.sky.color,
-    fontSize: 9,
-  },
+  boardSwatch: { width: 18, height: 1, backgroundColor: t.palette.sky.color },
   targetSwatch: {
     width: 18,
     height: 1,
     borderTopWidth: 1,
     borderStyle: 'dashed',
-    borderColor: theme.palette.purple.light,
-  },
-  targetLegendText: {
-    color: theme.palette.purple.light,
-    fontSize: 9,
+    borderColor: t.palette.purple.light,
   },
   legendValueCanvas: {
     width: LEGEND_VALUE_WIDTH,
@@ -205,8 +196,5 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 5,
   },
-  motorLabel: {
-    color: theme.telemetry.motorCurrent,
-    fontSize: 9,
-  },
-})
+  motorLabel: { color: t.telemetry.motorCurrent },
+}))

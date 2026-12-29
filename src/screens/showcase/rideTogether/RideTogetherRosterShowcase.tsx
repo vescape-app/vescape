@@ -1,11 +1,8 @@
 import { useState } from 'react'
 import { Alert } from 'react-native'
-import { BroadcastIcon } from 'phosphor-react-native'
 
 import { ShowcaseCard } from '@/components/dev/ShowcaseCard'
 import { ChipRow, ToggleRow } from '@/components/dev/ShowcaseControls'
-import { CanvasWidget } from '@/components/widgets/CanvasWidget'
-import { theme } from '@/constants/theme'
 import { RosterList } from '@/modules/ride-together/components/RideTogetherRoster'
 import { FIXTURE_OWN_LOCATION, FIXTURE_ROSTER_ROWS } from '@/screens/showcase/mapShowcaseFixtures'
 
@@ -34,21 +31,13 @@ export function RideTogetherRosterShowcase() {
         </>
       }
     >
-      <CanvasWidget
-        icon={BroadcastIcon}
-        title="Sunset cruise"
-        accent={theme.palette.rideTogether.color}
-        surface="secondary"
-        active
-      >
-        <RosterList
-          compact={compact}
-          onOpenRider={compact ? (rider) => Alert.alert(rider.name) : undefined}
-          selfCanOpen
-          rows={rows}
-          ownLocation={located ? FIXTURE_OWN_LOCATION : null}
-        />
-      </CanvasWidget>
+      <RosterList
+        compact={compact}
+        onOpenRider={compact ? (rider) => Alert.alert(rider.name) : undefined}
+        selfCanOpen
+        rows={rows}
+        ownLocation={located ? FIXTURE_OWN_LOCATION : null}
+      />
     </ShowcaseCard>
   )
 }

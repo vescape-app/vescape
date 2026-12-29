@@ -1,6 +1,7 @@
 import { MinusIcon, PlusIcon } from 'phosphor-react-native'
-import { Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native'
+import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native'
 import { Text } from '@/components/base/Text'
+import { Touchable } from '@/components/base/Touchable'
 import { useAccentColor, useInheritedAccent } from '@/components/controls/accent'
 import { SurfaceProvider, useSurfaceColors } from '@/components/controls/surface'
 import { inputBase } from '@/components/forms/Input'
@@ -52,30 +53,32 @@ export function Stepper({
       ]}
     >
       <SurfaceProvider surface="control">
-        <Pressable
+        <Touchable
           style={[styles.stepperBtn, !canDecrement && styles.stepperBtnDisabled]}
           onPress={() => onChange(decrementValue)}
           disabled={!canDecrement}
           testID={testIDPrefix ? `${testIDPrefix}-decrement` : undefined}
         >
           <MinusIcon size={14} color={iconColor} weight="bold" />
-        </Pressable>
+        </Touchable>
         <View style={[styles.valueWrap, fullWidth && styles.fullWidthValueWrap]}>
-          <Text style={[styles.stepperValue, { color: surface.text }]}>
+          <Text variant="label" weight="700" style={styles.stepperValue}>
             {formatValue ? formatValue(value) : value}
           </Text>
           {unit ? (
-            <Text style={[styles.stepperUnit, { color: surface.textMuted }]}>{unit}</Text>
+            <Text variant="caption" tone="secondary" weight="600" style={styles.stepperUnit}>
+              {unit}
+            </Text>
           ) : null}
         </View>
-        <Pressable
+        <Touchable
           style={[styles.stepperBtn, !canIncrement && styles.stepperBtnDisabled]}
           onPress={() => onChange(incrementValue)}
           disabled={!canIncrement}
           testID={testIDPrefix ? `${testIDPrefix}-increment` : undefined}
         >
           <PlusIcon size={14} color={iconColor} weight="bold" />
-        </Pressable>
+        </Touchable>
       </SurfaceProvider>
     </View>
   )
@@ -107,16 +110,6 @@ const styles = StyleSheet.create({
   fullWidthValueWrap: {
     flex: 1,
   },
-  stepperValue: {
-    fontSize: 15,
-    fontWeight: '700',
-    textAlign: 'center',
-  },
-  stepperUnit: {
-    fontSize: 11,
-    fontWeight: '600',
-    marginTop: 0,
-    lineHeight: 12,
-    textAlign: 'center',
-  },
+  stepperValue: { textAlign: 'center' },
+  stepperUnit: { marginTop: 0, lineHeight: 12, textAlign: 'center' },
 })

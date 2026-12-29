@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { StyleSheet, View, type LayoutChangeEvent } from 'react-native'
+import { View, type LayoutChangeEvent } from 'react-native'
 import type { Icon } from 'phosphor-react-native'
 import Animated, {
   cancelAnimation,
@@ -15,6 +15,7 @@ import Animated, {
 import { Text } from '@/components/base/Text'
 import { theme, type ThemeColor } from '@/constants/theme'
 import { useResolvedColor } from '@/hooks/useTheme'
+import { createThemedStyles } from '@/hooks/createThemedStyles'
 
 export interface TransferTone {
   color: ThemeColor
@@ -69,6 +70,7 @@ export function TransferRoute({
   toLit = true,
   testID,
 }: TransferRouteProps) {
+  const styles = useStyles()
   const moving = link === 'forward' || link === 'backward'
   const label = detail ? `${status}, ${detail}` : status
 
@@ -76,7 +78,12 @@ export function TransferRoute({
     <View testID={testID} accessible accessibilityLabel={label} style={styles.row}>
       <Node icon={FromIcon} tone={fromTone} lit={fromLit} />
       <View style={styles.middle}>
-        <Text numberOfLines={1} style={[styles.status, { color: tone.text }]}>
+        <Text
+          numberOfLines={1}
+          variant="detail"
+          weight="700"
+          style={[styles.status, { color: tone.text }]}
+        >
           {status}
         </Text>
         <View style={styles.wire}>
@@ -98,7 +105,7 @@ export function TransferRoute({
             </>
           )}
         </View>
-        <Text numberOfLines={1} style={styles.detail}>
+        <Text numberOfLines={1} variant="hint" tone="secondary" style={styles.detail}>
           {detail ?? ' '}
         </Text>
       </View>
@@ -108,6 +115,7 @@ export function TransferRoute({
 }
 
 function CheckingWire({ tone, icon: MiddleIcon }: { tone: TransferTone; icon: Icon }) {
+  const styles = useStyles()
   const [width, setWidth] = useState(0)
   const reducedMotion = useReducedMotion()
   const spin = useSharedValue(0)
@@ -174,6 +182,7 @@ function Node({
   tone: TransferTone
   lit: boolean
 }) {
+  const styles = useStyles()
   return (
     <View style={[styles.node, { borderColor: lit ? tone.color : theme.neutral.border }]}>
       <NodeIcon size={size} color={lit ? tone.color : theme.neutral.textMuted} weight="duotone" />
@@ -182,6 +191,7 @@ function Node({
 }
 
 function Line({ tone, broken }: { tone: TransferTone; broken: boolean }) {
+  const styles = useStyles()
   const [width, setWidth] = useState(0)
   if (!broken) return <View style={[styles.line, { backgroundColor: tone.color }]} />
   const dashes = Math.ceil(width / (DASH + DASH_GAP))
@@ -198,6 +208,7 @@ function Line({ tone, broken }: { tone: TransferTone; broken: boolean }) {
 }
 
 function MovingDots({ tone, backward }: { tone: TransferTone; backward: boolean }) {
+  const styles = useStyles()
   const [width, setWidth] = useState(0)
   const reducedMotion = useReducedMotion()
   const phase = useSharedValue(0)
@@ -245,6 +256,7 @@ function Dot({
   backward: boolean
   color: string
 }) {
+  const styles = useStyles()
   const style = useAnimatedStyle(() => {
     const t = (phase.value + offset) % 1
     const along = backward ? 1 - t : t
@@ -254,7 +266,7 @@ function Dot({
   return <Animated.View style={[styles.dot, { backgroundColor: color }, style]} />
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((t) => ({
   row: {
     width: '100%',
     maxWidth: MAX_WIDTH,
@@ -278,12 +290,7 @@ const styles = StyleSheet.create({
     alignItems: 'stretch',
     gap: 6,
   },
-  status: {
-    fontSize: 13,
-    fontWeight: '700',
-    lineHeight: 22,
-    textAlign: 'center',
-  },
+  status: { lineHeight: 22, textAlign: 'center' },
   wire: {
     height: MIDDLE,
     flexDirection: 'row',
@@ -305,10 +312,10 @@ const styles = StyleSheet.create({
     width: DASH,
     height: 2,
     borderRadius: 1,
-    backgroundColor: theme.neutral.border,
+    backgroundColor: t.neutral.border,
   },
   mutedLine: {
-    backgroundColor: theme.neutral.border,
+    backgroundColor: t.neutral.border,
   },
   checkingWire: {
     flex: 1,
@@ -335,7 +342,7 @@ const styles = StyleSheet.create({
   trackLine: {
     height: 2,
     borderRadius: 1,
-    backgroundColor: theme.neutral.border,
+    backgroundColor: t.neutral.border,
   },
   dot: {
     position: 'absolute',
@@ -344,12 +351,5 @@ const styles = StyleSheet.create({
     height: DOT,
     borderRadius: DOT / 2,
   },
-  detail: {
-    fontSize: 12,
-    fontWeight: '500',
-    lineHeight: 22,
-    textAlign: 'center',
-    color: theme.neutral.textSecondary,
-    fontVariant: ['tabular-nums'],
-  },
-})
+  detail: { lineHeight: 22, textAlign: 'center', fontVariant: ['tabular-nums'] },
+}))

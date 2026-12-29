@@ -62,9 +62,11 @@ export function ThemePicker() {
             const option = THEME_OPTIONS.find((o) => o.mode === to)!
             return (
               <View key={to} style={styles.switch}>
-                <option.Icon size={16} color={option.hue.color} weight="duotone" />
-                <Text style={styles.hintText}>{option.label} at</Text>
-                <Text style={[styles.hintText, styles.hintTime]}>
+                <option.Icon size={theme.iconSize.md} color={option.hue.color} weight="duotone" />
+                <Text variant="hint" tone="muted">
+                  {option.label} at
+                </Text>
+                <Text variant="hint" weight="600">
                   {formatClock(at.getTime(), false, timeFormat)}
                 </Text>
               </View>
@@ -79,17 +81,15 @@ export function ThemePicker() {
 const styles = StyleSheet.create({
   container: {
     alignItems: 'center',
-    gap: 8,
+    gap: theme.space.sm,
   },
   tabs: { maxWidth: '100%' },
   switches: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     justifyContent: 'center',
-    columnGap: 16,
-    rowGap: 4,
+    columnGap: theme.space.lg,
+    rowGap: theme.space.xs,
   },
   switch: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  hintText: { color: theme.neutral.textMuted, fontSize: 12, textAlign: 'center' },
-  hintTime: { color: theme.neutral.textPrimary, fontWeight: '600' },
 })

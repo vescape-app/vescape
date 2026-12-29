@@ -5,7 +5,6 @@ import { Button } from '@/components/base/Button'
 import { IconTrio, type TrioIcons } from '@/components/base/IconTrio'
 import { Text } from '@/components/base/Text'
 import { theme } from '@/constants/theme'
-import { useResolvedNeutralColors } from '@/hooks/useTheme'
 
 export interface EmptyStateAction {
   label: string
@@ -22,14 +21,16 @@ interface EmptyStateProps {
 }
 
 export function EmptyState({ icons, title, description, action }: EmptyStateProps) {
-  const neutral = useResolvedNeutralColors()
-
   return (
     <View style={styles.container}>
       <IconTrio icons={icons} />
       <View style={styles.text}>
-        <Text style={[styles.title, { color: neutral.textPrimary }]}>{title}</Text>
-        <Text style={[styles.description, { color: neutral.textMuted }]}>{description}</Text>
+        <Text variant="title" style={styles.title}>
+          {title}
+        </Text>
+        <Text variant="body" tone="muted" style={styles.description}>
+          {description}
+        </Text>
       </View>
       {action ? (
         <Button
@@ -58,14 +59,10 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   title: {
-    fontSize: 22,
-    fontWeight: '700',
     lineHeight: 28,
     textAlign: 'center',
   },
   description: {
-    fontSize: 14,
-    fontWeight: '500',
     lineHeight: 20,
     textAlign: 'center',
   },

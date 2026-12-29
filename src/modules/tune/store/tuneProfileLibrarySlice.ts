@@ -303,103 +303,81 @@ export const createTuneProfileLibrarySlice: SliceFactory = (set, get) => ({
       sourceFields = fieldsFromBoardConfig(cachedConfig)
     }
     set({ error: null })
-    try {
-      const profile = await createNativeProfileWithMetadata(
-        state.activeBoardId,
-        name,
-        icon || DEFAULT_TUNE_PROFILE_ICON,
-        color || DEFAULT_TUNE_PROFILE_COLOR,
-        sourceFields,
-        state.refloatBaseVersion,
+    const profile = await createNativeProfileWithMetadata(
+      state.activeBoardId,
+      name,
+      icon || DEFAULT_TUNE_PROFILE_ICON,
+      color || DEFAULT_TUNE_PROFILE_COLOR,
+      sourceFields,
+      state.refloatBaseVersion,
+    )
+    set((prevState) => {
+      const diff = boardDiff(
+        profile,
+        prevState.boardFields,
+        schemaFieldMap(useBoardConfigValuesStore.getState().values?.schema),
       )
-      set((prevState) => {
-        const diff = boardDiff(
-          profile,
-          prevState.boardFields,
-          schemaFieldMap(useBoardConfigValuesStore.getState().values?.schema),
-        )
-        return {
-          profiles: [...prevState.profiles, profile],
-          activeProfile: profile,
-          draftFields: {},
-          hasDirtyFields: false,
-          pendingBoardChangeset: null,
-          boardDiff: diff,
-          hasBoardDiff: diff.length > 0,
-          error: null,
-        }
-      })
-      return profile
-    } catch (error) {
-      set({ error: errorMessage(error, 'Unable to create tune profile.') })
-      throw error
-    }
+      return {
+        profiles: [...prevState.profiles, profile],
+        activeProfile: profile,
+        draftFields: {},
+        hasDirtyFields: false,
+        pendingBoardChangeset: null,
+        boardDiff: diff,
+        hasBoardDiff: diff.length > 0,
+        error: null,
+      }
+    })
+    return profile
   },
 
   async renameProfile(profileId, name, icon, color) {
     set({ error: null })
-    try {
-      const updated = await renameNativeProfileWithMetadata(
-        profileId,
-        name,
-        icon || DEFAULT_TUNE_PROFILE_ICON,
-        color || DEFAULT_TUNE_PROFILE_COLOR,
-      )
-      set((state) => ({
-        profiles: state.profiles.map((p) => (p.id === updated.id ? updated : p)),
-        activeProfile: state.activeProfile?.id === updated.id ? updated : state.activeProfile,
-        error: null,
-      }))
-      return updated
-    } catch (error) {
-      set({ error: errorMessage(error, 'Unable to rename tune profile.') })
-      throw error
-    }
+    const updated = await renameNativeProfileWithMetadata(
+      profileId,
+      name,
+      icon || DEFAULT_TUNE_PROFILE_ICON,
+      color || DEFAULT_TUNE_PROFILE_COLOR,
+    )
+    set((state) => ({
+      profiles: state.profiles.map((p) => (p.id === updated.id ? updated : p)),
+      activeProfile: state.activeProfile?.id === updated.id ? updated : state.activeProfile,
+      error: null,
+    }))
+    return updated
   },
 
   async deleteProfile(profileId) {
     set({ error: null })
-    try {
-      await nativeDeleteProfile(profileId)
-      set((state) => {
-        const remaining = state.profiles.filter((p) => p.id !== profileId)
-        const needSwitch = state.activeProfile?.id === profileId
-        const nextActive = needSwitch ? (remaining[0] ?? null) : state.activeProfile
-        const diff = boardDiff(
-          nextActive,
-          state.boardFields,
-          schemaFieldMap(useBoardConfigValuesStore.getState().values?.schema),
-        )
-        return {
-          profiles: remaining,
-          activeProfile: nextActive,
-          draftFields: needSwitch ? {} : state.draftFields,
-          hasDirtyFields: needSwitch ? false : state.hasDirtyFields,
-          pendingBoardChangeset:
-            needSwitch || state.pendingBoardChangeset?.profileId === profileId
-              ? null
-              : state.pendingBoardChangeset,
-          boardDiff: diff,
-          hasBoardDiff: diff.length > 0,
-          error: null,
-        }
-      })
-    } catch (error) {
-      set({ error: errorMessage(error, 'Unable to delete tune profile.') })
-      throw error
-    }
+    await nativeDeleteProfile(profileId)
+    set((state) => {
+      const remaining = state.profiles.filter((p) => p.id !== profileId)
+      const needSwitch = state.activeProfile?.id === profileId
+      const nextActive = needSwitch ? (remaining[0] ?? null) : state.activeProfile
+      const diff = boardDiff(
+        nextActive,
+        state.boardFields,
+        schemaFieldMap(useBoardConfigValuesStore.getState().values?.schema),
+      )
+      return {
+        profiles: remaining,
+        activeProfile: nextActive,
+        draftFields: needSwitch ? {} : state.draftFields,
+        hasDirtyFields: needSwitch ? false : state.hasDirtyFields,
+        pendingBoardChangeset:
+          needSwitch || state.pendingBoardChangeset?.profileId === profileId
+            ? null
+            : state.pendingBoardChangeset,
+        boardDiff: diff,
+        hasBoardDiff: diff.length > 0,
+        error: null,
+      }
+    })
   },
 
   async copyProfileToBoard(profileId, targetBoardId, newName) {
     set({ error: null })
-    try {
-      const copied = await nativeCopyProfileToBoard(profileId, targetBoardId, newName)
-      set({ error: null })
-      return copied
-    } catch (error) {
-      set({ error: errorMessage(error, 'Unable to copy tune profile.') })
-      throw error
-    }
+    return nativeCopyProfileToBoard(profileId, targetBoardId, newName)
   },
 
   clear() {

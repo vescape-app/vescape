@@ -17,6 +17,7 @@
     "theme:android": "bun run scripts/generate-android-theme.ts",
     "theme:android:check": "bun run scripts/generate-android-theme.ts --check",
     "theme:colors:check": "bun run scripts/check-theme-colors.ts",
+    "ui:check": "bun run scripts/check-ui-kit.ts",
     "android": "bun run scripts/android.ts",
     "pair": "bun run scripts/adb-pair.ts",
     "android:emulator": "bun run scripts/android-emulator.ts",
@@ -78,8 +79,8 @@
     "release-notes:author": "bun run scripts/release-notes/author.ts",
     "release-notes:build": "bun run scripts/release-notes/generate.ts",
     "release-notes:check": "bun run scripts/release-notes/generate.ts --check",
-    "check": "bun run release-notes:check && bun run theme:android:check && bun run theme:colors:check && bun run comments:check && bun run ts && bun run lint && bun run format:check && bun run knip && bun run test",
-    "check:ci": "bun run release-notes:check && bun run theme:android:check && bun run theme:colors:check && bun run comments:check && bun run ts && bun run lint && bun run format:check && bun run knip && bun run test:ci",
+    "check": "bun run release-notes:check && bun run theme:android:check && bun run theme:colors:check && bun run ui:check && bun run comments:check && bun run ts && bun run lint && bun run format:check && bun run knip && bun run test",
+    "check:ci": "bun run release-notes:check && bun run theme:android:check && bun run theme:colors:check && bun run ui:check && bun run comments:check && bun run ts && bun run lint && bun run format:check && bun run knip && bun run test:ci",
     "knip": "knip"
   },
   "dependencies": {

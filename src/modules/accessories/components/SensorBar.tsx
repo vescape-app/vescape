@@ -1,7 +1,9 @@
-import { StyleSheet, View } from 'react-native'
+import { View } from 'react-native'
 import Animated, { useAnimatedStyle, type SharedValue } from 'react-native-reanimated'
 
-import { theme, type ThemeColor } from '@/constants/theme'
+import type { ThemeColor } from '@/constants/theme'
+import { createThemedStyles } from '@/hooks/createThemedStyles'
+
 interface ReadingRange {
   min: number
   max: number
@@ -16,6 +18,7 @@ interface SensorBarProps {
 const HEIGHT = 4
 
 export function SensorBar({ value, range, color }: SensorBarProps) {
+  const styles = useStyles()
   const span = range.max - range.min
   const style = useAnimatedStyle(() => {
     const current = value.value
@@ -32,11 +35,11 @@ export function SensorBar({ value, range, color }: SensorBarProps) {
   )
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((t) => ({
   track: {
     height: HEIGHT,
     borderRadius: HEIGHT / 2,
-    backgroundColor: theme.neutral.border,
+    backgroundColor: t.neutral.border,
     overflow: 'hidden',
   },
   fill: {
@@ -44,4 +47,4 @@ const styles = StyleSheet.create({
     transformOrigin: 'left',
     width: '100%',
   },
-})
+}))

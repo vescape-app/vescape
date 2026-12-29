@@ -1,6 +1,4 @@
-import { PageScrollView } from '@/components/base/PageScrollView'
-import { StyleSheet } from 'react-native'
-import { SafeAreaView } from 'react-native-safe-area-context'
+import { Page } from '@/components/base/Page'
 
 import { AlertPresetControlShowcase } from '@/screens/showcase/controls/AlertPresetControlShowcase'
 import {
@@ -17,35 +15,27 @@ import { SwipeTabPagerShowcase } from '@/screens/showcase/controls/SwipeTabPager
 import { SwitchShowcase } from '@/screens/showcase/controls/SwitchShowcase'
 import { ZonePillsShowcase } from '@/screens/showcase/controls/ZonePillsShowcase'
 import { IconHero } from '@/components/settings/IconHero'
-import { theme } from '@/constants/theme'
 import { SHOWCASE_ICONS } from '@/screens/showcase/showcaseIcons'
 
 export default function ControlsPage() {
   return (
-    <SafeAreaView style={styles.container} edges={[]}>
-      <PageScrollView contentContainerStyle={styles.content}>
-        <IconHero
-          icons={SHOWCASE_ICONS.controls}
-          description="Switch, RadioIndicator, ExpandableCircleMenu, FloatingBar, PrevNextSelector, SegmentedToggle, PillSelector, AlertPresetControl, MetricAlerts."
-        />
-        <SwitchShowcase />
-        <RadioIndicatorShowcase />
-        <AlertPresetControlShowcase />
-        <MetricAlertsShowcase />
-        <NavigationTopBarShowcase />
-        <FloatingBarShowcase />
-        <FloatingActionPillShowcase />
-        <PrevNextSelectorShowcase />
-        <SegmentedToggleShowcase />
-        <ZonePillsShowcase />
-        <SwipeTabPagerShowcase />
-        <ExpandableCircleMenuShowcase />
-      </PageScrollView>
-    </SafeAreaView>
+    <Page>
+      <IconHero
+        icons={SHOWCASE_ICONS.controls}
+        description="Switch, RadioIndicator, ExpandableCircleMenu, FloatingBar, PrevNextSelector, SegmentedToggle, PillSelector, AlertPresetControl, MetricAlerts."
+      />
+      <SwitchShowcase />
+      <RadioIndicatorShowcase />
+      <AlertPresetControlShowcase />
+      <MetricAlertsShowcase />
+      <NavigationTopBarShowcase />
+      <FloatingBarShowcase />
+      <FloatingActionPillShowcase />
+      <PrevNextSelectorShowcase />
+      <SegmentedToggleShowcase />
+      <ZonePillsShowcase />
+      <SwipeTabPagerShowcase />
+      <ExpandableCircleMenuShowcase />
+    </Page>
   )
 }
-
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: theme.neutral.bg },
-  content: { padding: 12, gap: 12, paddingBottom: 40 },
-})

@@ -1,12 +1,13 @@
-import { StyleSheet, View } from 'react-native'
+import { View } from 'react-native'
 
 import { Banner } from '@/components/base/Banner'
-import { theme } from '@/constants/theme'
+import { createThemedStyles } from '@/hooks/createThemedStyles'
 import { useBleStore } from '@/modules/board/store/bleStore'
 import { useBoardStore } from '@/modules/board/store/boardStore'
 import { useSettingsStore } from '@/modules/settings/store/settingsStore'
 
 export function AppStorageFailureBanner({ top }: { top: number }) {
+  const styles = useStyles()
   const failure = useBleStore((state) => state.recordingFailure)
   const settingsError = useSettingsStore((state) => state.loadError ?? state.writeError)
   const boardError = useBoardStore((state) => state.loadError)
@@ -27,7 +28,7 @@ export function AppStorageFailureBanner({ top }: { top: number }) {
   )
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((t) => ({
   container: {
     position: 'absolute',
     left: 12,
@@ -35,6 +36,6 @@ const styles = StyleSheet.create({
     zIndex: 200,
     padding: 12,
     borderRadius: 8,
-    backgroundColor: theme.neutral.surface,
+    backgroundColor: t.neutral.surface,
   },
-})
+}))

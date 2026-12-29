@@ -1,10 +1,11 @@
 import { useState } from 'react'
-import { StyleSheet, View } from 'react-native'
+import { View } from 'react-native'
 import Svg, { Polyline } from 'react-native-svg'
 
 import { Text } from '@/components/base/Text'
 import { theme } from '@/constants/theme'
 import { DASH } from '@/helpers/format'
+import { createThemedStyles } from '@/hooks/createThemedStyles'
 import { useResolvedNeutralColors } from '@/hooks/useTheme'
 
 export interface SpringTraceSample {
@@ -32,6 +33,7 @@ export function SpringTraceChart({
   height = DEFAULT_HEIGHT,
   format = (v) => v.toFixed(4),
 }: SpringTraceChartProps) {
+  const styles = useStyles()
   const neutral = useResolvedNeutralColors()
   const [width, setWidth] = useState(0)
   const last = samples[samples.length - 1]
@@ -63,11 +65,17 @@ export function SpringTraceChart({
   return (
     <View style={styles.container}>
       <View style={styles.header}>
-        <Text style={styles.label}>{label}</Text>
-        <Text style={styles.readout}>
-          <Text style={styles.position}>{last ? format(last.position) : DASH}</Text>
-          <Text style={styles.separator}> / </Text>
-          <Text style={styles.target}>{last ? format(last.target) : DASH}</Text>
+        <Text variant="caption" tone="secondary" weight="700" mono>
+          {label}
+        </Text>
+        <Text variant="micro" tone="dim" weight="500" mono>
+          <Text variant="micro" tone="sky" weight="500" mono>
+            {last ? format(last.position) : DASH}
+          </Text>
+          {' / '}
+          <Text variant="micro" tone="muted" weight="500" mono>
+            {last ? format(last.target) : DASH}
+          </Text>
         </Text>
       </View>
       <View
@@ -94,24 +102,14 @@ export function SpringTraceChart({
   )
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((t) => ({
   container: { gap: 4 },
   header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  label: {
-    color: theme.neutral.textSecondary,
-    fontSize: 11,
-    fontWeight: '700',
-    fontFamily: 'monospace',
-  },
-  readout: { fontSize: 10, fontFamily: 'monospace' },
-  position: { color: theme.palette.sky.color },
-  separator: { color: theme.neutral.textDim },
-  target: { color: theme.neutral.textMuted },
   plot: {
-    backgroundColor: theme.neutral.surfaceDeep,
+    backgroundColor: t.neutral.surfaceDeep,
     borderRadius: 6,
     borderWidth: 1,
-    borderColor: theme.neutral.border,
+    borderColor: t.neutral.border,
     overflow: 'hidden',
   },
-})
+}))

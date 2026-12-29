@@ -1,12 +1,14 @@
 import { useState } from 'react'
-import { Pressable, StyleSheet, View } from 'react-native'
+import { StyleSheet, View } from 'react-native'
 import { ShuffleIcon, SpeakerHighIcon } from 'phosphor-react-native'
 import { previewAlertSound, previewWeatherAlert, type WeatherAlertPreviewKind } from 'vescape-core'
 
 import { Button } from '@/components/base/Button'
+import { Card } from '@/components/base/Card'
 import { Text } from '@/components/base/Text'
 import { SegmentedToggle } from '@/components/controls/SegmentedToggle'
 import { Input } from '@/components/forms/Input'
+import { SettingsSectionTitle } from '@/components/settings/SettingsSectionTitle'
 import { theme } from '@/constants/theme'
 import {
   ALERT_SEVERITIES,
@@ -15,6 +17,7 @@ import {
 } from '@/modules/alerts/lib/alertSoundString'
 import { resolvedVoiceId, VOICE_PACKS } from '@/modules/settings/lib/appSounds'
 import { useSettingsStore } from '@/modules/settings/store/settingsStore'
+import { ProbeChip, probeStyles } from '@/screens/showcase/sounds/ProbeChip'
 import catalog from '../../../../scripts/alert-packs/catalog.json'
 
 const VOICE_KEYS = (Object.entries(catalog.voiceKeys) as [string, string | null][]).filter(
@@ -32,14 +35,6 @@ const VALUE_RANGES: Record<string, { min: number; max: number }> = Object.fromEn
 
 const randomInt = (min: number, max: number) => min + Math.floor(Math.random() * (max - min + 1))
 const pick = <T,>(items: readonly T[]) => items[randomInt(0, items.length - 1)]
-
-function Chip({ label, active, onPress }: { label: string; active: boolean; onPress: () => void }) {
-  return (
-    <Pressable style={[styles.chip, active && styles.chipActive]} onPress={onPress}>
-      <Text style={[styles.chipText, active && styles.chipTextActive]}>{label}</Text>
-    </Pressable>
-  )
-}
 
 export function VoiceProbe() {
   const voice = useSettingsStore((state) => state.voice)
@@ -76,17 +71,17 @@ export function VoiceProbe() {
 
   return (
     <>
-      <Text style={styles.sectionTitle}>Voice lines</Text>
-      <View style={styles.card}>
+      <SettingsSectionTitle>Voice lines</SettingsSectionTitle>
+      <Card raised style={probeStyles.card}>
         <SegmentedToggle
           options={VOICE_PACKS.map((pack) => ({ value: pack.id, label: pack.name }))}
           value={resolvedVoiceId(voice, soundPack)}
           onChange={(next) => void set('voice', next)}
           accent={theme.settingsIcon.sounds}
         />
-        <View style={styles.keys}>
+        <View style={probeStyles.chips}>
           {VOICE_KEYS.map(([it]) => (
-            <Chip
+            <ProbeChip
               key={it}
               label={it}
               active={key === it}
@@ -126,14 +121,14 @@ export function VoiceProbe() {
             style={styles.action}
           />
         </View>
-        <Text style={styles.hint}>
+        <Text variant="hint" tone="dim" style={styles.hint}>
           {formatVoiceAlertSound(
             severity,
             key,
             range && value.trim() !== '' ? Number(value) : null,
           )}
         </Text>
-      </View>
+      </Card>
     </>
   )
 }
@@ -158,11 +153,11 @@ export function WeatherProbe() {
 
   return (
     <>
-      <Text style={styles.sectionTitle}>Weather lines</Text>
-      <View style={styles.card}>
-        <View style={styles.keys}>
+      <SettingsSectionTitle>Weather lines</SettingsSectionTitle>
+      <Card raised style={probeStyles.card}>
+        <View style={probeStyles.chips}>
           {WEATHER_KINDS.map((it) => (
-            <Chip
+            <ProbeChip
               key={it}
               label={it}
               active={kind === it}
@@ -173,9 +168,9 @@ export function WeatherProbe() {
             />
           ))}
         </View>
-        <View style={styles.keys}>
+        <View style={probeStyles.chips}>
           {WEATHER_LEADS.map((it) => (
-            <Chip
+            <ProbeChip
               key={it}
               label={it === 0 ? 'now' : `${it} min`}
               active={lead === it}
@@ -187,9 +182,9 @@ export function WeatherProbe() {
           ))}
         </View>
         {speaksPercent(kind) && (
-          <View style={styles.keys}>
+          <View style={probeStyles.chips}>
             {WEATHER_PERCENTS.map((it) => (
-              <Chip
+              <ProbeChip
                 key={it}
                 label={`${it}%`}
                 active={percent === it}
@@ -216,53 +211,12 @@ export function WeatherProbe() {
             style={styles.action}
           />
         </View>
-      </View>
+      </Card>
     </>
   )
 }
 
 const styles = StyleSheet.create({
-  sectionTitle: {
-    color: theme.neutral.textMuted,
-    fontSize: 13,
-    fontWeight: '700',
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
-    marginTop: 8,
-    marginBottom: 4,
-    marginLeft: 4,
-  },
-  card: {
-    backgroundColor: theme.neutral.surface,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: theme.neutral.border,
-    padding: 14,
-    gap: 12,
-  },
-  keys: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-  },
-  chip: {
-    backgroundColor: theme.neutral.surfaceDeep,
-    borderWidth: 1,
-    borderColor: theme.neutral.border,
-    borderRadius: 8,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-  },
-  chipActive: {
-    borderColor: theme.palette.sky.color,
-  },
-  chipText: {
-    color: theme.neutral.textMuted,
-    fontSize: 12,
-  },
-  chipTextActive: {
-    color: theme.neutral.textPrimary,
-  },
   actions: {
     flexDirection: 'row',
     gap: 8,
@@ -271,8 +225,6 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   hint: {
-    color: theme.neutral.textDim,
-    fontSize: 12,
     fontFamily: 'monospace',
   },
 })

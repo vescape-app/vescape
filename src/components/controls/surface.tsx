@@ -1,6 +1,12 @@
 import { createContext, useContext, type ReactNode } from 'react'
 
-import { resolveSurfaceColors, type Surface, type SurfaceColors } from '@/constants/surfaceColors'
+import {
+  resolveSurfaceColors,
+  resolveTextTone,
+  type Surface,
+  type SurfaceColors,
+  type TextTone,
+} from '@/constants/surfaceColors'
 import { useThemeStore } from '@/hooks/useTheme'
 
 const SurfaceContext = createContext<Surface>('neutral')
@@ -24,4 +30,10 @@ export function useSurfaceColors(override?: Surface): SurfaceColors {
   const resolvedTheme = useThemeStore((state) => state.resolvedTheme)
   const surface = useSurface(override)
   return resolveSurfaceColors(surface, resolvedTheme)
+}
+
+export function useToneColor(tone: TextTone, override?: Surface): string {
+  const resolvedTheme = useThemeStore((state) => state.resolvedTheme)
+  const surface = useSurface(override)
+  return resolveTextTone(tone, surface, resolvedTheme)
 }

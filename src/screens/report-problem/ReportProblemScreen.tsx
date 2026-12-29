@@ -1,14 +1,7 @@
 import { useRouter } from 'expo-router'
 import { ArrowLeftIcon, ArrowRightIcon, PaperPlaneTiltIcon } from 'phosphor-react-native'
 import { useEffect, useRef } from 'react'
-import {
-  BackHandler,
-  KeyboardAvoidingView,
-  Platform,
-  type ScrollView,
-  StyleSheet,
-  View,
-} from 'react-native'
+import { BackHandler, KeyboardAvoidingView, Platform, type ScrollView, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 
 import { Button } from '@/components/base/Button'
@@ -16,6 +9,7 @@ import { PageScrollView } from '@/components/base/PageScrollView'
 import { Text } from '@/components/base/Text'
 import { WizardProgress } from '@/components/base/WizardProgress'
 import { theme } from '@/constants/theme'
+import { createThemedStyles } from '@/hooks/createThemedStyles'
 import { DetailsStep } from '@/screens/report-problem/DetailsStep'
 import { IncludeStep } from '@/screens/report-problem/IncludeStep'
 import { ProblemStep } from '@/screens/report-problem/ProblemStep'
@@ -44,6 +38,7 @@ const STEP_COPY: Record<ReportStep, { title: string; lead: string | null; blocke
 }
 
 export function ReportProblemScreen() {
+  const styles = useStyles()
   const router = useRouter()
   const report = useProblemReport()
   const scrollRef = useRef<ScrollView>(null)
@@ -99,7 +94,11 @@ export function ReportProblemScreen() {
             <>
               <View style={styles.heading}>
                 <Text style={styles.title}>{copy.title}</Text>
-                {copy.lead ? <Text style={styles.lead}>{copy.lead}</Text> : null}
+                {copy.lead ? (
+                  <Text variant="body" tone="secondary" style={styles.lead}>
+                    {copy.lead}
+                  </Text>
+                ) : null}
               </View>
               {step === 0 ? <ProblemStep report={report} /> : null}
               {step === 1 ? <DetailsStep report={report} /> : null}
@@ -117,7 +116,11 @@ export function ReportProblemScreen() {
         </PageScrollView>
         {phase.kind === 'form' ? (
           <View style={styles.footer}>
-            {!canContinue ? <Text style={styles.hint}>{copy.blocked}</Text> : null}
+            {!canContinue ? (
+              <Text variant="hint" tone="muted" style={styles.hint}>
+                {copy.blocked}
+              </Text>
+            ) : null}
             <View style={styles.footerRow}>
               {step > 0 ? (
                 <Button
@@ -147,37 +150,32 @@ export function ReportProblemScreen() {
   )
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((t) => ({
   flex: {
     flex: 1,
-    backgroundColor: theme.neutral.bg,
+    backgroundColor: t.neutral.bg,
   },
   content: {
-    padding: 16,
-    gap: 16,
+    padding: theme.space.lg,
+    gap: theme.space.lg,
   },
   heading: {
     gap: 6,
   },
   title: {
-    color: theme.neutral.textPrimary,
     fontSize: 22,
     fontWeight: '800',
   },
   lead: {
-    color: theme.neutral.textSecondary,
-    fontSize: 14,
     lineHeight: 20,
   },
   footer: {
-    paddingHorizontal: 16,
-    paddingTop: 8,
-    paddingBottom: 12,
-    gap: 8,
+    paddingHorizontal: theme.space.lg,
+    paddingTop: theme.space.sm,
+    paddingBottom: theme.space.md,
+    gap: theme.space.sm,
   },
   hint: {
-    color: theme.neutral.textMuted,
-    fontSize: 12,
     textAlign: 'center',
   },
   footerRow: {
@@ -187,4 +185,4 @@ const styles = StyleSheet.create({
   footerButton: {
     flex: 1,
   },
-})
+}))

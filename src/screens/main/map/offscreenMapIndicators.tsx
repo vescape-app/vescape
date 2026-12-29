@@ -1,13 +1,15 @@
 import { ArrowUpIcon, type Icon } from 'phosphor-react-native'
-import { Pressable, StyleSheet, View } from 'react-native'
+import { View } from 'react-native'
 import Reanimated, {
   makeMutable,
   useAnimatedStyle,
   type SharedValue,
 } from 'react-native-reanimated'
 
+import { Touchable } from '@/components/base/Touchable'
 import { accentColors, theme } from '@/constants/theme'
 import { isPointOutsideVisibleMapArea } from '@/helpers/mapGeometry'
+import { createThemedStyles } from '@/hooks/createThemedStyles'
 
 import type { CameraSnapshot } from '@/screens/main/map/useCameraControls'
 
@@ -217,6 +219,7 @@ export function OffscreenMapIndicator({
   indicator: OffscreenMapIndicatorState
   onPress: () => void
 }) {
+  const styles = useStyles()
   const IconComponent = indicator.icon
   const x = indicator.x
   const y = indicator.y
@@ -231,8 +234,7 @@ export function OffscreenMapIndicator({
 
   return (
     <Reanimated.View style={[styles.offscreenMapPosition, indicatorStyle]}>
-      <Pressable
-        accessibilityRole="button"
+      <Touchable
         accessibilityLabel={
           indicator.type === 'gps'
             ? 'Recenter map on current position'
@@ -245,10 +247,7 @@ export function OffscreenMapIndicator({
                   : 'Show selected map point'
         }
         onPress={onPress}
-        style={({ pressed }) => [
-          styles.offscreenMapIndicator,
-          pressed && styles.offscreenMapIndicatorPressed,
-        ]}
+        style={styles.offscreenMapIndicator}
       >
         <Reanimated.View pointerEvents="none" style={[styles.offscreenMapArrowOrbit, arrowStyle]}>
           <ArrowUpIcon size={22} color={indicator.textColor} weight="bold" />
@@ -259,12 +258,12 @@ export function OffscreenMapIndicator({
         >
           <IconComponent size={24} color={indicator.textColor} weight="bold" />
         </View>
-      </Pressable>
+      </Touchable>
     </Reanimated.View>
   )
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((t) => ({
   offscreenMapIndicator: {
     width: OFFSCREEN_GPS_INDICATOR_SIZE,
     height: OFFSCREEN_GPS_INDICATOR_SIZE,
@@ -278,9 +277,6 @@ const styles = StyleSheet.create({
     height: OFFSCREEN_GPS_INDICATOR_SIZE,
     zIndex: 6,
   },
-  offscreenMapIndicatorPressed: {
-    opacity: 0.55,
-  },
   offscreenMapIcon: {
     width: 34,
     height: 34,
@@ -288,8 +284,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 2,
-    borderColor: GPS_POINT_COLOR,
-    backgroundColor: theme.neutral.surfaceDeep,
+    backgroundColor: t.neutral.surfaceDeep,
   },
   offscreenMapArrowOrbit: {
     position: 'absolute',
@@ -297,4 +292,4 @@ const styles = StyleSheet.create({
     height: OFFSCREEN_GPS_INDICATOR_SIZE,
     alignItems: 'center',
   },
-})
+}))

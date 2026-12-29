@@ -4,7 +4,6 @@ import { XIcon } from 'phosphor-react-native'
 import { Button } from '@/components/base/Button'
 import { IconButton } from '@/components/base/IconButton'
 import { Text } from '@/components/base/Text'
-import { theme } from '@/constants/theme'
 import { useRideSelectStore } from '@/modules/history/store/rideSelectStore'
 
 interface RideSelectHeaderProps {
@@ -23,7 +22,7 @@ export function RideSelectHeader({ selectedCount, matchingTotal }: RideSelectHea
         testID="ride-select-exit"
         onPress={exit}
       />
-      <Text style={styles.title}>{`${selectedCount} selected`}</Text>
+      <Text variant="heading" style={styles.title}>{`${selectedCount} selected`}</Text>
       <Button
         label={allTicked ? 'Select none' : `Select all (${matchingTotal})`}
         size="sm"
@@ -38,5 +37,5 @@ export function RideSelectHeader({ selectedCount, matchingTotal }: RideSelectHea
 
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: 10, alignSelf: 'stretch' },
-  title: { flex: 1, color: theme.neutral.textPrimary, fontSize: 16, fontWeight: '700' },
+  title: { flex: 1 },
 })

@@ -63,7 +63,7 @@ export function RiderProfileCard({
       <View style={styles.identity}>
         <UserCircleIcon size={46} color={neutral.textSecondary} weight="thin" />
         <View style={styles.flex}>
-          <Text numberOfLines={1} style={styles.nick}>
+          <Text variant="title" numberOfLines={1}>
             {rider?.nick ??
               (!signedIn
                 ? 'Rider'
@@ -73,7 +73,11 @@ export function RiderProfileCard({
                     ? 'Loading rider…'
                     : 'Rider not found')}
           </Text>
-          {caption ? <Text style={styles.caption}>{caption}</Text> : null}
+          {caption ? (
+            <Text variant="caption" tone="secondary" style={styles.caption}>
+              {caption}
+            </Text>
+          ) : null}
         </View>
         {friend ? (
           <Button
@@ -128,7 +132,9 @@ function PublicRiderStats({
           {failed ? (
             <InlineError message="Couldn’t load ride stats." />
           ) : !loading && !stats?.total && !stats?.months.length ? (
-            <Text style={styles.caption}>No public ride stats available.</Text>
+            <Text variant="caption" tone="secondary" style={styles.caption}>
+              No public ride stats available.
+            </Text>
           ) : null}
           <ProfileStatsDetails
             total={stats?.total ?? null}
@@ -173,11 +179,10 @@ function SignedOutRiderStats() {
 const styles = StyleSheet.create({
   card: { gap: 14 },
   section: { gap: 10 },
-  identity: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  identity: { flexDirection: 'row', alignItems: 'center', gap: theme.space.md },
   flex: { flex: 1, minWidth: 0 },
-  nick: { color: theme.neutral.textPrimary, fontSize: 20, fontWeight: '700' },
-  caption: { color: theme.neutral.textSecondary, fontSize: 11, lineHeight: 17, flexShrink: 1 },
-  signedOutBox: { padding: 16 },
+  caption: { lineHeight: 17, flexShrink: 1 },
+  signedOutBox: { padding: theme.space.lg },
   covered: { opacity: 0.25 },
   overlay: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center' },
 })

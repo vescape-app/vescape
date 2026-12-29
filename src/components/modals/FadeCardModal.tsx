@@ -1,8 +1,7 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import {
   Animated,
   Modal,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -13,8 +12,11 @@ import {
 import { XIcon, type Icon } from 'phosphor-react-native'
 
 import { Text } from '@/components/base/Text'
+import { Touchable } from '@/components/base/Touchable'
 import { SurfaceProvider } from '@/components/controls/surface'
+import { useModalClosed } from '@/components/overlays/useModalClosed'
 import { theme, type ThemeColor } from '@/constants/theme'
+import { createThemedStyles } from '@/hooks/createThemedStyles'
 
 const FADE_DURATION = 120
 
@@ -22,7 +24,8 @@ const DEFAULT_BODY_MAX_HEIGHT = 320
 
 interface FadeCardModalProps {
   visible: boolean
-  onDismiss?: () => void
+  onRequestClose?: () => void
+  onClosed?: () => void
   dismissDisabled?: boolean
   title?: string
   titleIcon?: Icon
@@ -35,13 +38,12 @@ interface FadeCardModalProps {
   bodyMaxHeight?: number
   cardStyle?: StyleProp<ViewStyle>
   children: ReactNode
-  onExited?: () => void
-  onDismissed?: () => void
 }
 
 export function FadeCardModal({
   visible,
-  onDismiss,
+  onRequestClose,
+  onClosed,
   dismissDisabled = false,
   title,
   titleIcon: TitleIcon,
@@ -54,17 +56,13 @@ export function FadeCardModal({
   bodyMaxHeight = DEFAULT_BODY_MAX_HEIGHT,
   cardStyle,
   children,
-  onExited,
-  onDismissed,
 }: FadeCardModalProps) {
+  const styles = useStyles()
   const [opacity] = useState(() => new Animated.Value(0))
   const [scale] = useState(() => new Animated.Value(0.92))
   const [mounted, setMounted] = useState(false)
   const [prevVisible, setPrevVisible] = useState(false)
-  const onExitedRef = useRef(onExited)
-  useEffect(() => {
-    onExitedRef.current = onExited
-  })
+  const reportClosed = useModalClosed(mounted, onClosed)
 
   if (visible !== prevVisible) {
     setPrevVisible(visible)
@@ -82,20 +80,12 @@ export function FadeCardModal({
         Animated.timing(opacity, { toValue: 0, duration: FADE_DURATION, useNativeDriver: true }),
         Animated.timing(scale, { toValue: 0.92, duration: FADE_DURATION, useNativeDriver: true }),
       ]).start(({ finished }) => {
-        if (!finished) return
-        setMounted(false)
-        onExitedRef.current?.()
+        if (finished) setMounted(false)
       })
     }
   }, [visible, mounted, opacity, scale])
 
-  const wasMounted = useRef(false)
-  useEffect(() => {
-    if (wasMounted.current && !mounted && Platform.OS !== 'ios') onDismissed?.()
-    wasMounted.current = mounted
-  }, [mounted, onDismissed])
-
-  const dismiss = onDismiss && !dismissDisabled ? onDismiss : undefined
+  const dismiss = visible && !dismissDisabled ? onRequestClose : undefined
   const header =
     title !== undefined ? (
       <View style={styles.header}>
@@ -104,6 +94,8 @@ export function FadeCardModal({
             <TitleIcon size={16} color={titleIconColor} weight={titleIconWeight} />
           ) : null}
           <Text
+            variant="heading"
+            weight="800"
             style={[styles.title, titleColor ? { color: titleColor } : null]}
             textBreakStrategy="balanced"
             lineBreakStrategyIOS="standard"
@@ -111,16 +103,15 @@ export function FadeCardModal({
             {title}
           </Text>
         </View>
-        {onDismiss && showClose ? (
-          <Pressable
+        {onRequestClose && showClose ? (
+          <Touchable
             style={styles.closeButton}
             onPress={dismiss}
             disabled={dismissDisabled}
-            accessibilityRole="button"
             accessibilityLabel="Close"
           >
             <XIcon size={15} color={theme.neutral.textSecondary} weight="bold" />
-          </Pressable>
+          </Touchable>
         ) : null}
       </View>
     ) : null
@@ -128,20 +119,27 @@ export function FadeCardModal({
   return (
     <Modal
       visible={mounted}
-      onDismiss={onDismissed}
+      onDismiss={reportClosed}
       transparent
       animationType="none"
       onRequestClose={() => dismiss?.()}
     >
       <SurfaceProvider surface="neutral">
-        <Animated.View style={[styles.overlay, { opacity }]}>
-          {onDismiss ? (
+        <Animated.View
+          pointerEvents={visible ? 'auto' : 'none'}
+          style={[styles.overlay, { opacity }]}
+        >
+          {onRequestClose ? (
             <Pressable style={styles.backdrop} onPress={dismiss} disabled={dismissDisabled} />
           ) : null}
           <Animated.View style={[styles.card, cardStyle, { transform: [{ scale }] }]}>
             {header}
             {scrollable ? (
-              <ScrollView style={{ maxHeight: bodyMaxHeight }} contentContainerStyle={styles.body}>
+              <ScrollView
+                style={{ maxHeight: bodyMaxHeight }}
+                contentContainerStyle={styles.body}
+                keyboardShouldPersistTaps="handled"
+              >
                 {children}
               </ScrollView>
             ) : (
@@ -155,10 +153,10 @@ export function FadeCardModal({
   )
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((t) => ({
   overlay: {
     flex: 1,
-    backgroundColor: theme.alpha(theme.palette.mono.black, 0.6),
+    backgroundColor: t.alpha(theme.palette.mono.black, 0.6),
     alignItems: 'center',
     justifyContent: 'center',
     padding: 32,
@@ -170,10 +168,10 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 340,
     maxHeight: '78%',
-    backgroundColor: theme.neutral.surfaceDeep,
+    backgroundColor: t.neutral.surfaceDeep,
     borderRadius: 16,
     borderWidth: 1,
-    borderColor: theme.neutral.border,
+    borderColor: t.neutral.border,
     padding: 18,
     gap: 14,
   },
@@ -191,9 +189,6 @@ const styles = StyleSheet.create({
   },
   title: {
     flex: 1,
-    color: theme.neutral.textPrimary,
-    fontSize: 16,
-    fontWeight: '800',
   },
   closeButton: {
     width: 30,
@@ -201,9 +196,9 @@ const styles = StyleSheet.create({
     borderRadius: 15,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: theme.neutral.surface,
+    backgroundColor: t.neutral.surface,
   },
   body: {
     paddingRight: 2,
   },
-})
+}))

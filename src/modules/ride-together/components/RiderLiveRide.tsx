@@ -75,7 +75,7 @@ export function RiderLiveRide({
     <View style={styles.section}>
       <SectionHeader title="Live ride" icon={BroadcastIcon} color={theme.palette.green.color} />
       <View style={[surface, styles.box]}>
-        {boardName ? <Text style={styles.board}>{boardName}</Text> : null}
+        {boardName ? <Text variant="heading">{boardName}</Text> : null}
         {items.length > 0 ? <ProfileStatsGrid columns={4} items={items} /> : null}
         {!boardConnected || phone.value || onShowOnMap ? (
           <View style={styles.footer}>
@@ -101,7 +101,6 @@ export function RiderLiveRide({
 const styles = StyleSheet.create({
   section: { gap: 10 },
   box: { padding: 16, gap: 6 },
-  board: { fontSize: 16, fontWeight: '700' },
   footer: {
     flexDirection: 'row',
     alignItems: 'center',

@@ -1,57 +1,30 @@
-import { PageScrollView } from '@/components/base/PageScrollView'
 import { StyleSheet, View } from 'react-native'
-import { SafeAreaView } from 'react-native-safe-area-context'
 
+import { Card } from '@/components/base/Card'
+import { Page } from '@/components/base/Page'
 import { IconHero } from '@/components/settings/IconHero'
 import { ShowcaseCard } from '@/components/dev/ShowcaseCard'
 import { Text } from '@/components/base/Text'
+import { SurfaceProvider } from '@/components/controls/surface'
+import type { TextTone } from '@/constants/surfaceColors'
 import { theme } from '@/constants/theme'
+import { textVariants, type TextVariant } from '@/constants/typography'
 import { SHOWCASE_ICONS } from '@/screens/showcase/showcaseIcons'
 
-const ROLES = [
-  {
-    role: 'Screen title',
-    sample: 'Dashboard',
-    size: 20,
-    weight: '700',
-    color: theme.neutral.textPrimary,
-  },
-  {
-    role: 'Row label',
-    sample: 'Board name',
-    size: 15,
-    weight: '600',
-    color: theme.neutral.textPrimary,
-  },
-  {
-    role: 'Row hint',
-    sample: 'Tap to edit',
-    size: 12,
-    weight: '500',
-    color: theme.neutral.textMuted,
-  },
-  {
-    role: 'Section title',
-    sample: 'GENERAL',
-    size: 13,
-    weight: '700',
-    color: theme.neutral.textMuted,
-  },
-  {
-    role: 'Metadata',
-    sample: 'v0.76.0',
-    size: 12,
-    weight: '500',
-    color: theme.neutral.textSecondary,
-  },
-  {
-    role: 'Stepper value',
-    sample: '12.5',
-    size: 15,
-    weight: '700',
-    color: theme.neutral.textPrimary,
-  },
-] as const
+const VARIANTS = Object.keys(textVariants) as TextVariant[]
+
+const TONES: TextTone[] = [
+  'primary',
+  'secondary',
+  'muted',
+  'dim',
+  'info',
+  'success',
+  'caution',
+  'warning',
+  'error',
+  'sky',
+]
 
 const WEIGHTS = [
   { label: '400', sample: 'The quick brown fox', weight: '400' },
@@ -65,103 +38,104 @@ const TABULAR_ROWS = ['12.345', '6.789', '123.0']
 
 export default function TypographyComponentsPage() {
   return (
-    <SafeAreaView style={styles.container} edges={[]}>
-      <PageScrollView contentContainerStyle={styles.content}>
-        <IconHero
-          icons={SHOWCASE_ICONS.typography}
-          description="Raleway across every UI text role. Weights, tokens, and tabular-nums sanity check."
-        />
+    <Page>
+      <IconHero
+        icons={SHOWCASE_ICONS.typography}
+        description="Raleway across every UI text role. Weights, tokens, and tabular-nums sanity check."
+      />
 
-        <ShowcaseCard name="Typography roles">
-          <View style={styles.col}>
-            {ROLES.map((r) => (
-              <View key={r.role} style={styles.roleRow}>
-                <Text style={styles.roleName}>{r.role}</Text>
-                <Text
-                  style={{
-                    color: r.color,
-                    fontSize: r.size,
-                    fontWeight: r.weight,
-                  }}
-                >
-                  {r.sample}
-                </Text>
-              </View>
-            ))}
-          </View>
-        </ShowcaseCard>
-
-        <ShowcaseCard name="Font weights">
-          <View style={styles.col}>
-            {WEIGHTS.map((w) => (
-              <View key={w.label} style={styles.weightRow}>
-                <Text style={styles.weightLabel}>{w.label}</Text>
-                <Text style={{ fontSize: 16, fontWeight: w.weight }}>{w.sample}</Text>
-              </View>
-            ))}
-          </View>
-        </ShowcaseCard>
-
-        <ShowcaseCard name="Tabular nums">
-          <View style={styles.col}>
-            {TABULAR_ROWS.map((row) => (
-              <Text
-                key={row}
-                style={{
-                  color: theme.neutral.textPrimary,
-                  fontSize: 24,
-                  fontWeight: '700',
-                  fontVariant: ['tabular-nums'],
-                }}
-              >
-                {row}
+      <ShowcaseCard name="Typography roles">
+        <View style={styles.col}>
+          {VARIANTS.map((variant) => (
+            <View key={variant} style={styles.roleRow}>
+              <Text variant="hint" tone="secondary">
+                {variant}
               </Text>
-            ))}
-          </View>
-          <Text style={styles.hint}>Raleway UI font with fontVariant tabular-nums.</Text>
-        </ShowcaseCard>
+              <Text variant={variant}>Board name</Text>
+            </View>
+          ))}
+        </View>
+      </ShowcaseCard>
 
-        <ShowcaseCard name="Monospace">
-          <View style={styles.col}>
-            <Text style={{ fontSize: 14, fontFamily: 'monospace' }}>event_log: boot ok</Text>
-            <Text style={{ fontSize: 14, fontFamily: 'monospace' }}>imu: 0.0123 0.0045 1.0</Text>
-          </View>
-          <Text style={styles.hint}>
-            Readouts opt out of Raleway via fontFamily: &apos;monospace&apos;.
+      <ShowcaseCard name="Text tones">
+        <View style={styles.surfaces}>
+          {(['neutral', 'control'] as const).map((surface) => (
+            <SurfaceProvider key={surface} surface={surface}>
+              <Card
+                style={[
+                  styles.surface,
+                  surface === 'control' && { backgroundColor: theme.control.background },
+                ]}
+              >
+                {TONES.map((tone) => (
+                  <Text key={tone} variant="detail" tone={tone}>
+                    {tone}
+                  </Text>
+                ))}
+              </Card>
+            </SurfaceProvider>
+          ))}
+        </View>
+      </ShowcaseCard>
+
+      <ShowcaseCard name="Font weights">
+        <View style={styles.col}>
+          {WEIGHTS.map((w) => (
+            <View key={w.label} style={styles.weightRow}>
+              <Text variant="hint" tone="muted" weight="600" style={styles.weightLabel}>
+                {w.label}
+              </Text>
+              <Text variant="heading" weight={w.weight}>
+                {w.sample}
+              </Text>
+            </View>
+          ))}
+        </View>
+      </ShowcaseCard>
+
+      <ShowcaseCard name="Tabular nums">
+        <View style={styles.col}>
+          {TABULAR_ROWS.map((row) => (
+            <Text key={row} variant="title" style={{ fontVariant: ['tabular-nums'] }}>
+              {row}
+            </Text>
+          ))}
+        </View>
+        <Text variant="hint" tone="muted">
+          Raleway UI font with fontVariant tabular-nums.
+        </Text>
+      </ShowcaseCard>
+
+      <ShowcaseCard name="Monospace">
+        <View style={styles.col}>
+          <Text variant="body" mono>
+            event_log: boot ok
           </Text>
-        </ShowcaseCard>
-      </PageScrollView>
-    </SafeAreaView>
+          <Text variant="body" mono>
+            imu: 0.0123 0.0045 1.0
+          </Text>
+        </View>
+        <Text variant="hint" tone="muted">
+          The mono prop uses JetBrains Mono in the resolved weight.
+        </Text>
+      </ShowcaseCard>
+    </Page>
   )
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: theme.neutral.bg },
-  content: { padding: 12, gap: 12, paddingBottom: 40 },
-  col: { gap: 8 },
+  col: { gap: theme.space.sm },
   roleRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
   },
-  roleName: {
-    fontSize: 12,
-    fontWeight: '500',
-    color: theme.neutral.textSecondary,
-  },
+  surfaces: { flexDirection: 'row', gap: theme.space.sm },
+  surface: { flex: 1, padding: theme.space.md, gap: theme.space.xs },
   weightRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
+    gap: theme.space.md,
   },
-  weightLabel: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: theme.neutral.textMuted,
-    width: 36,
-  },
-  hint: {
-    fontSize: 12,
-    color: theme.neutral.textMuted,
-  },
+  weightLabel: { width: 36 },
 })

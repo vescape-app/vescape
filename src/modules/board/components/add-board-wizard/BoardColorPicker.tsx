@@ -1,6 +1,7 @@
 import * as Haptics from 'expo-haptics'
-import { Pressable, StyleSheet, View } from 'react-native'
+import { StyleSheet, View } from 'react-native'
 
+import { Touchable } from '@/components/base/Touchable'
 import { personalizationColorOptions, type ThemeColor } from '@/constants/theme'
 import { useResolvedColor, useResolvedNeutralColors } from '@/hooks/useTheme'
 
@@ -47,19 +48,15 @@ function ColorSwatch({
   const neutral = useResolvedNeutralColors()
   const swatchColor = useResolvedColor(color)
   return (
-    <Pressable
+    <Touchable
       onPress={onPress}
       accessibilityRole="radio"
       accessibilityLabel={label}
-      accessibilityState={{ selected }}
-      style={({ pressed }) => [
-        styles.colorTarget,
-        { borderColor: selected ? swatchColor : neutral.border },
-        pressed && styles.pressed,
-      ]}
+      selected={selected}
+      style={[styles.colorTarget, { borderColor: selected ? swatchColor : neutral.border }]}
     >
       <View style={[styles.colorSwatch, { backgroundColor: swatchColor }]} />
-    </Pressable>
+    </Touchable>
   )
 }
 
@@ -82,5 +79,4 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   colorSwatch: { width: 22, height: 22, borderRadius: 11 },
-  pressed: { opacity: 0.7 },
 })

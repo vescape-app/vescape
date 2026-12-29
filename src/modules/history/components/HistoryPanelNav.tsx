@@ -6,14 +6,15 @@ import {
   ImagesSquareIcon,
   StarIcon,
 } from 'phosphor-react-native'
-import type { RefObject } from 'react'
-import { Pressable, StyleSheet, View } from 'react-native'
+import { View } from 'react-native'
 
 import { IconButton } from '@/components/base/IconButton'
 import { Text } from '@/components/base/Text'
+import { Touchable } from '@/components/base/Touchable'
 import { PrevNextSelector } from '@/components/controls/PrevNextSelector'
 import { useSurfaceColors } from '@/components/controls/surface'
-import { interaction, theme } from '@/constants/theme'
+import { theme } from '@/constants/theme'
+import { createThemedStyles } from '@/hooks/createThemedStyles'
 import { HistoryRideLabel } from '@/modules/history/components/HistoryRideLabel'
 
 interface HistoryPanelNavProps {
@@ -29,8 +30,6 @@ interface HistoryPanelNavProps {
   actionDisabled: boolean
   mediaCount: number
   mediaLoading: boolean
-  mediaButtonRef: RefObject<View | null>
-  listButtonRef: RefObject<View | null>
   onPrevious: () => void
   onNext: () => void
   onOpenList: () => void
@@ -53,8 +52,6 @@ export function HistoryPanelNav({
   actionDisabled,
   mediaCount,
   mediaLoading,
-  mediaButtonRef,
-  listButtonRef,
   onPrevious,
   onNext,
   onOpenList,
@@ -63,13 +60,14 @@ export function HistoryPanelNav({
   onOpenShareInfo,
   onOpenCharts,
 }: HistoryPanelNavProps) {
+  const styles = useStyles()
   const { formatRideMeta, formatRideTime } = useRideFormat()
   const primaryLabel = title ?? formatRideTime(titleStartMs, titleEndMs)
   const secondaryLabel = subtitle ?? formatRideMeta(titleStartMs, titleEndMs, boardName)
 
   return (
     <View style={styles.navControls}>
-      <View ref={mediaButtonRef} style={styles.navSide}>
+      <View style={styles.navSide}>
         {favoriteMode ? (
           <>
             <IconButton
@@ -82,7 +80,9 @@ export function HistoryPanelNav({
             />
             {mediaCount > 0 ? (
               <View style={styles.mediaCountBadge} pointerEvents="none">
-                <Text style={styles.mediaCountText}>{mediaCount > 99 ? '99+' : mediaCount}</Text>
+                <Text variant="micro" tone="purple" weight="800" style={styles.mediaCountText}>
+                  {mediaCount > 99 ? '99+' : mediaCount}
+                </Text>
               </View>
             ) : null}
           </>
@@ -107,7 +107,6 @@ export function HistoryPanelNav({
         style={styles.navSelector}
         selectControl={
           <HistoryNavSelectButton
-            listButtonRef={listButtonRef}
             title={primaryLabel}
             subtitle={secondaryLabel}
             onPress={onOpenList}
@@ -141,33 +140,30 @@ export function HistoryPanelNav({
 }
 
 function HistoryNavSelectButton({
-  listButtonRef,
   title,
   subtitle,
   onPress,
 }: {
-  listButtonRef: RefObject<View | null>
   title: string
   subtitle: string
   onPress: () => void
 }) {
+  const styles = useStyles()
   const surface = useSurfaceColors()
   return (
-    <Pressable
-      ref={listButtonRef}
-      collapsable={false}
+    <Touchable
       testID="history-ride-list-button"
-      style={({ pressed }) => [styles.titleButton, pressed && styles.titleButtonPressed]}
-      android_ripple={interaction.ripple}
+      feedback="control"
+      style={styles.titleButton}
       onPress={onPress}
     >
       <HistoryRideLabel title={title} subtitle={subtitle} compact />
       <CaretDownIcon size={12} color={surface.textMuted} weight="bold" />
-    </Pressable>
+    </Touchable>
   )
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((t) => ({
   navControls: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -185,8 +181,8 @@ const styles = StyleSheet.create({
     minWidth: 0,
   },
   mediaEnabled: {
-    borderColor: theme.palette.purple.border,
-    backgroundColor: theme.palette.purple.bg,
+    borderColor: t.palette.purple.border,
+    backgroundColor: t.palette.purple.bg,
   },
   mediaCountBadge: {
     position: 'absolute',
@@ -199,18 +195,10 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     borderRadius: 9,
     borderWidth: 1,
-    borderColor: theme.palette.purple.border,
-    backgroundColor: theme.palette.purple.bg,
+    borderColor: t.palette.purple.border,
+    backgroundColor: t.palette.purple.bg,
   },
-  mediaCountText: {
-    color: theme.palette.purple.text,
-    fontSize: 9,
-    fontWeight: '800',
-    fontVariant: ['tabular-nums'],
-  },
-  titleButtonPressed: {
-    opacity: 0.72,
-  },
+  mediaCountText: { fontVariant: ['tabular-nums'] },
   titleButton: {
     flex: 1,
     minWidth: 0,
@@ -221,4 +209,4 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 8,
   },
-})
+}))

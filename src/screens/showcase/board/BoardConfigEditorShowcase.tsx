@@ -272,7 +272,7 @@ export function BoardConfigEditorShowcase() {
           title={activeFieldInfo?.title ?? ''}
           message={activeFieldInfo?.message ?? ''}
           variant={activeFieldInfo?.variant ?? 'info'}
-          onDismiss={() => setInfoField(null)}
+          onRequestClose={() => setInfoField(null)}
         />
       </ShowcaseCard>
 

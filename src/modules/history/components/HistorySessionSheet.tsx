@@ -1,5 +1,5 @@
 import { useRideFormat } from '@/modules/history/hooks/useRideFormat'
-import { useCallback, useMemo, useRef, useState, type RefObject } from 'react'
+import { useCallback, useMemo, useRef, useState } from 'react'
 import { Pressable, StyleSheet, View, useWindowDimensions } from 'react-native'
 import { Text } from '@/components/base/Text'
 import {
@@ -61,14 +61,14 @@ const FAVORITE_NOUN = { one: 'favorite', other: 'favorites' }
 
 interface HistorySessionSheetProps {
   visible: boolean
-  triggerRef: RefObject<View | null>
   favoriteMode: boolean
   sessions: HistorySession[]
   favorites: Favorite[]
   selectedSessionId: string | null
   hasMore: boolean
   loadingMore: boolean
-  onClose: () => void
+  onRequestClose: () => void
+  onClosed?: () => void
   onSelectSession: (session: HistorySession) => void
   onSelectTab: (tab: 'history' | 'favorites') => void
   onLoadMore: () => void
@@ -77,14 +77,14 @@ interface HistorySessionSheetProps {
 
 export function HistorySessionSheet({
   visible,
-  triggerRef,
   favoriteMode,
   sessions: listedSessions,
   favorites,
   selectedSessionId,
   hasMore,
   loadingMore,
-  onClose,
+  onRequestClose,
+  onClosed,
   onSelectSession,
   onLoadMore,
   onSelectTab,
@@ -177,10 +177,16 @@ export function HistorySessionSheet({
               onLongPress={() => (selectActive ? toggleSelect(ids) : startSelect(ids))}
             >
               <View style={styles.dateHeaderText}>
-                <Text accessibilityRole="header" style={styles.dateHeader}>
+                <Text accessibilityRole="header" variant="heading" style={styles.dateHeader}>
                   {dateHeader}
                 </Text>
-                <Text style={styles.dateHeaderDetails} numberOfLines={1}>
+                <Text
+                  variant="note"
+                  tone="secondary"
+                  weight="600"
+                  style={styles.dateHeaderDetails}
+                  numberOfLines={1}
+                >
                   {`${day.rides} ${day.rides === 1 ? 'ride' : 'rides'} · ${formatRideDetails(day.durationMs, day.distanceM)}`}
                 </Text>
               </View>
@@ -282,7 +288,6 @@ export function HistorySessionSheet({
   return (
     <EdgeDrawer
       visible={visible}
-      triggerRef={triggerRef}
       header={
         selectActive ? (
           <RideSelectHeader
@@ -345,10 +350,11 @@ export function HistorySessionSheet({
       }
       onBack={selectActive ? exitSelect : undefined}
       contentPageKey={filterOpen ? 'filter' : favoriteMode ? 'favorites' : 'history'}
-      onClose={() => {
+      onRequestClose={onRequestClose}
+      onClosed={() => {
         setFilterOpen(false)
         exitSelect()
-        onClose()
+        onClosed?.()
       }}
       backdropTestID="history-session-sheet-backdrop"
       virtualizedContent={
@@ -428,20 +434,8 @@ const styles = StyleSheet.create({
   dateHeaderText: {
     flex: 1,
   },
-  dateHeader: {
-    color: theme.neutral.textPrimary,
-    fontSize: 16,
-    lineHeight: 22,
-    includeFontPadding: false,
-    fontWeight: '700',
-  },
-  dateHeaderDetails: {
-    color: theme.neutral.textSecondary,
-    fontSize: 12,
-    lineHeight: 16,
-    includeFontPadding: false,
-    fontWeight: '600',
-  },
+  dateHeader: { lineHeight: 22, includeFontPadding: false },
+  dateHeaderDetails: { includeFontPadding: false, lineHeight: 16 },
   empty: {
     paddingVertical: 28,
   },

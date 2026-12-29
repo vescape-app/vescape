@@ -2,6 +2,7 @@ import { StyleSheet, View } from 'react-native'
 import { CheckCircleIcon, WarningCircleIcon, XCircleIcon } from 'phosphor-react-native'
 import type { AccessoryCompatibility } from 'vescape-core'
 
+import { Card } from '@/components/base/Card'
 import { Text } from '@/components/base/Text'
 import { compatibilityCopy } from '@/modules/accessories/lib/accessoryStatus'
 import { theme } from '@/constants/theme'
@@ -27,39 +28,22 @@ export function AccessoryCompatibilityNotice({
       : null
 
   return (
-    <View style={[styles.card, { borderColor: theme.alpha(color, 0.4) }]}>
-      <ToneIcon size={20} color={color} weight="duotone" />
+    <Card padding="md" style={[styles.card, { borderColor: theme.alpha(color, 0.4) }]}>
+      <ToneIcon size={theme.iconSize.xl} color={color} weight="duotone" />
       <View style={styles.body}>
-        <Text style={[styles.title, { color }]}>{copy.title}</Text>
-        <Text style={styles.detail}>
+        <Text variant="detail" tone={copy.tone} weight="700">
+          {copy.title}
+        </Text>
+        <Text variant="note" tone="secondary">
           {copy.detail}
           {offered ? ` ${offered}` : ''}
         </Text>
       </View>
-    </View>
+    </Card>
   )
 }
 
 const styles = StyleSheet.create({
-  card: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 10,
-    borderWidth: 1,
-    borderRadius: 12,
-    padding: 12,
-  },
-  body: {
-    flex: 1,
-    gap: 3,
-  },
-  title: {
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  detail: {
-    color: theme.neutral.textSecondary,
-    fontSize: 12,
-    lineHeight: 17,
-  },
+  card: { flexDirection: 'row', gap: theme.space.md },
+  body: { flex: 1, gap: 2 },
 })

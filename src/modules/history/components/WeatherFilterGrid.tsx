@@ -1,4 +1,4 @@
-import { Pressable, StyleSheet, View } from 'react-native'
+import { View } from 'react-native'
 import {
   CloudIcon,
   CloudLightningIcon,
@@ -14,8 +14,10 @@ import {
 import type { RideWeatherCondition } from 'vescape-core'
 
 import { Text } from '@/components/base/Text'
+import { Touchable } from '@/components/base/Touchable'
 import { theme, type ThemeColor } from '@/constants/theme'
 import { speedFromKmh, speedUnit, temperatureFromC, temperatureSymbol } from '@/helpers/units'
+import { createThemedStyles } from '@/hooks/createThemedStyles'
 import { RIDE_WEATHER_THRESHOLDS } from '@/modules/history/lib/rideFilter'
 import { useSettingsStore } from '@/modules/settings/store/settingsStore'
 
@@ -48,6 +50,7 @@ interface WeatherFilterGridProps {
 }
 
 export function WeatherFilterGrid({ value, onToggle }: WeatherFilterGridProps) {
+  const styles = useStyles()
   const temperatureUnit = useSettingsStore((state) => state.temperatureUnit)
   const distanceUnit = useSettingsStore((state) => state.distanceUnit)
   const temperature = (celsius: number) =>
@@ -67,10 +70,10 @@ export function WeatherFilterGrid({ value, onToggle }: WeatherFilterGridProps) {
             const selected = value.includes(option.condition)
             const IconComponent = option.icon
             return (
-              <Pressable
+              <Touchable
                 key={option.condition}
                 accessibilityRole="checkbox"
-                accessibilityState={{ checked: selected }}
+                checked={selected}
                 accessibilityLabel={option.label}
                 testID={`history-filter-weather-${option.condition}`}
                 onPress={() => onToggle(option.condition)}
@@ -89,14 +92,16 @@ export function WeatherFilterGrid({ value, onToggle }: WeatherFilterGridProps) {
                 />
                 <Text
                   numberOfLines={1}
-                  style={[styles.label, selected && { color: theme.neutral.textPrimary }]}
+                  variant="hint"
+                  tone={selected ? 'primary' : 'secondary'}
+                  weight="700"
                 >
                   {option.label}
                 </Text>
-                <Text numberOfLines={1} style={styles.hint}>
+                <Text numberOfLines={1} variant="micro" tone="muted">
                   {hints[option.condition] ?? ' '}
                 </Text>
-              </Pressable>
+              </Touchable>
             )
           })}
         </View>
@@ -105,7 +110,7 @@ export function WeatherFilterGrid({ value, onToggle }: WeatherFilterGridProps) {
   )
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((t) => ({
   rows: {
     gap: 8,
   },
@@ -120,17 +125,7 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: theme.neutral.border,
-    backgroundColor: theme.neutral.surfaceDeep,
+    borderColor: t.neutral.border,
+    backgroundColor: t.neutral.surfaceDeep,
   },
-  label: {
-    color: theme.neutral.textSecondary,
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  hint: {
-    color: theme.neutral.textMuted,
-    fontSize: 10,
-    fontWeight: '600',
-  },
-})
+}))

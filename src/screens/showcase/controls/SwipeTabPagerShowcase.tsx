@@ -9,13 +9,13 @@ import {
   StopIcon,
 } from 'phosphor-react-native'
 
+import { Card } from '@/components/base/Card'
 import { Text } from '@/components/base/Text'
 import { PillSelector, PillSelectorItem } from '@/components/controls/PillSelector'
 import { SwipeTabPager } from '@/components/controls/SwipeTabPager'
-import { Switch } from '@/components/controls/Switch'
 import { ShowcaseCard } from '@/components/dev/ShowcaseCard'
+import { ToggleRow } from '@/components/dev/ShowcaseControls'
 import { theme } from '@/constants/theme'
-import { useResolvedNeutralColors } from '@/hooks/useTheme'
 
 const DEMO_TABS = [
   {
@@ -67,7 +67,6 @@ const DEMO_TABS = [
 const TAB_IDS = DEMO_TABS.map((tab) => tab.id)
 
 export function SwipeTabPagerShowcase() {
-  const neutral = useResolvedNeutralColors()
   const [activeTabId, setActiveTabId] = useState<string>(DEMO_TABS[0].id)
   const [clipOverflow, setClipOverflow] = useState(true)
   const [lazy, setLazy] = useState(true)
@@ -75,46 +74,29 @@ export function SwipeTabPagerShowcase() {
   const progress = useSharedValue(0)
 
   const controls = (
-    <View style={styles.controlsGrid}>
-      <View style={styles.controlRow}>
-        <Text style={[styles.controlLabel, { color: neutral.textSecondary }]}>clipOverflow</Text>
-        <Switch value={clipOverflow} onValueChange={setClipOverflow} />
-      </View>
-      <View style={styles.controlRow}>
-        <Text style={[styles.controlLabel, { color: neutral.textSecondary }]}>lazy</Text>
-        <Switch value={lazy} onValueChange={setLazy} />
-      </View>
-      <View style={styles.controlRow}>
-        <Text style={[styles.controlLabel, { color: neutral.textSecondary }]}>
-          preloadNeighbors
-        </Text>
-        <Switch value={preloadNeighbors} onValueChange={setPreloadNeighbors} />
-      </View>
-    </View>
+    <>
+      <ToggleRow label="clipOverflow" value={clipOverflow} onToggle={setClipOverflow} />
+      <ToggleRow label="lazy" value={lazy} onToggle={setLazy} />
+      <ToggleRow label="preloadNeighbors" value={preloadNeighbors} onToggle={setPreloadNeighbors} />
+    </>
   )
 
-  const renderTab = useCallback(
-    (tabId: string) => {
-      const tab = DEMO_TABS.find((item) => item.id === tabId)
-      if (!tab) return null
-      return (
-        <View
-          style={[
-            styles.pageCard,
-            { backgroundColor: neutral.surface, borderColor: neutral.border },
-          ]}
-        >
-          <Text style={[styles.pageTitle, { color: neutral.textPrimary }]}>{tab.label}</Text>
-          {tab.lines.map((line) => (
-            <Text key={line} style={[styles.pageBody, { color: neutral.textSecondary }]}>
-              {line}
-            </Text>
-          ))}
-        </View>
-      )
-    },
-    [neutral.border, neutral.surface, neutral.textPrimary, neutral.textSecondary],
-  )
+  const renderTab = useCallback((tabId: string) => {
+    const tab = DEMO_TABS.find((item) => item.id === tabId)
+    if (!tab) return null
+    return (
+      <Card raised padding="md" style={styles.pageCard}>
+        <Text variant="label" weight="700">
+          {tab.label}
+        </Text>
+        {tab.lines.map((line) => (
+          <Text key={line} variant="paragraph" tone="secondary">
+            {line}
+          </Text>
+        ))}
+      </Card>
+    )
+  }, [])
 
   return (
     <ShowcaseCard name="SwipeTabPager" controls={controls}>
@@ -160,30 +142,5 @@ const styles = StyleSheet.create({
   container: {
     gap: 10,
   },
-  controlsGrid: {
-    gap: 8,
-  },
-  controlRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  controlLabel: {
-    fontSize: 13,
-    fontFamily: 'monospace',
-  },
-  pageCard: {
-    borderWidth: 1,
-    borderRadius: 12,
-    padding: 14,
-    gap: 6,
-  },
-  pageTitle: {
-    fontSize: 15,
-    fontWeight: '700',
-  },
-  pageBody: {
-    fontSize: 13,
-    lineHeight: 19,
-  },
+  pageCard: { gap: 6 },
 })

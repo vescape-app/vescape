@@ -1,6 +1,6 @@
-import { PathIcon, TimerIcon, XIcon } from 'phosphor-react-native'
+import { XIcon } from 'phosphor-react-native'
 import { useMemo } from 'react'
-import { Pressable, StyleSheet, View } from 'react-native'
+import { StyleSheet, View } from 'react-native'
 import { Gesture, GestureDetector } from 'react-native-gesture-handler'
 import Animated, {
   interpolate,
@@ -13,14 +13,16 @@ import Animated, {
 import { scheduleOnRN } from 'react-native-worklets'
 
 import { useFormat } from '@/hooks/useFormat'
-import { Text } from '@/components/base/Text'
+import { IconButton } from '@/components/base/IconButton'
+import { Touchable } from '@/components/base/Touchable'
 import { GlassSurface } from '@/components/overlays/GlassSurface'
-import type { ThemeColor } from '@/constants/theme'
-import { DASH, fmtRideDuration } from '@/helpers/format'
+import { theme, type ThemeColor } from '@/constants/theme'
+import { DASH } from '@/helpers/format'
 import { useResolvedNeutralColors } from '@/hooks/useTheme'
-import { mapSheetStyles } from '@/modules/map-points/components/mapSheetStyles'
+import { MapSheetTitle } from '@/modules/map-points/components/MapSheet'
 import {
   getMapTargetDisplayTitle,
+  MapPathFacts,
   MapTargetIdentityIcon,
 } from '@/modules/map-points/components/mapTargetSheetChrome'
 import type { MapSelection } from '@/modules/map/lib/mapSelection'
@@ -41,10 +43,6 @@ export function ActiveNavigationSheet({
   remainingDistanceMeters,
   durationSeconds,
   targetColor,
-  targetTextColor,
-  accentColor,
-  cancelColor,
-  cancelBackgroundColor,
   onOpen,
   onCancel,
 }: {
@@ -53,10 +51,6 @@ export function ActiveNavigationSheet({
   remainingDistanceMeters: number | null
   durationSeconds: number
   targetColor: ThemeColor
-  targetTextColor: ThemeColor
-  accentColor: ThemeColor
-  cancelColor: ThemeColor
-  cancelBackgroundColor: ThemeColor
   onOpen: () => void
   onCancel: () => void
 }) {
@@ -88,58 +82,37 @@ export function ActiveNavigationSheet({
     [expansion, onOpen],
   )
 
-  const distanceLabel =
-    remainingDistanceMeters != null ? formatDistance(remainingDistanceMeters) : DASH
-
   return (
     <GestureDetector gesture={expandGesture}>
       <Animated.View exiting={COMPACT_EXITING} style={[styles.wrap, { bottom }]}>
         <View style={[styles.grabber, { backgroundColor: neutral.textSecondary }]} />
         <GlassSurface style={[styles.sheet, animatedContainerStyle]}>
-          <Pressable
-            accessibilityRole="button"
+          <Touchable
+            feedback="none"
             accessibilityLabel="Open active navigation"
             onPress={onOpen}
             style={styles.content}
           >
-            <MapTargetIdentityIcon
-              target={target}
-              fallbackColor={targetColor}
-              fallbackTextColor={targetTextColor}
-            />
+            <MapTargetIdentityIcon target={target} fallbackColor={targetColor} />
             <View style={styles.titleBlock}>
-              <Text numberOfLines={1} style={mapSheetStyles.mapTargetTitle}>
-                {getMapTargetDisplayTitle(target)}
-              </Text>
-              <View style={styles.primaryFacts}>
-                <PathIcon size={16} color={accentColor} weight="bold" />
-                <Text style={[styles.fact, { color: accentColor }]}>{distanceLabel}</Text>
-                {durationSeconds > 0 ? (
-                  <>
-                    <TimerIcon size={16} color={accentColor} weight="bold" />
-                    <Text style={[styles.fact, { color: accentColor }]}>
-                      {fmtRideDuration(durationSeconds)}
-                    </Text>
-                  </>
-                ) : null}
-              </View>
+              <MapSheetTitle>{getMapTargetDisplayTitle(target)}</MapSheetTitle>
+              <MapPathFacts
+                distance={
+                  remainingDistanceMeters != null ? formatDistance(remainingDistanceMeters) : DASH
+                }
+                durationSeconds={durationSeconds}
+                color={theme.palette.purple.light}
+              />
             </View>
-          </Pressable>
-          <Pressable
-            accessibilityRole="button"
+          </Touchable>
+          <IconButton
+            icon={XIcon}
+            size="md"
+            destructive
             accessibilityLabel="Cancel navigation"
-            onPress={(event) => {
-              event.stopPropagation()
-              onCancel()
-            }}
-            style={({ pressed }) => [
-              styles.cancel,
-              { borderColor: cancelColor, backgroundColor: cancelBackgroundColor },
-              pressed && styles.pressed,
-            ]}
-          >
-            <XIcon size={20} color={cancelColor} weight="bold" />
-          </Pressable>
+            onPress={onCancel}
+            style={styles.cancel}
+          />
         </GlassSurface>
       </Animated.View>
     </GestureDetector>
@@ -170,35 +143,16 @@ const styles = StyleSheet.create({
     gap: 12,
     paddingHorizontal: 16,
     paddingVertical: 10,
-    paddingRight: 66,
+    paddingRight: 76,
   },
   titleBlock: {
     flex: 1,
     minWidth: 0,
     gap: 3,
   },
-  primaryFacts: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  fact: {
-    fontSize: 13,
-    fontWeight: '900',
-    fontVariant: ['tabular-nums'],
-  },
   cancel: {
     position: 'absolute',
-    top: 17,
+    top: 15,
     right: 14,
-    width: 42,
-    height: 42,
-    borderRadius: 21,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-  },
-  pressed: {
-    opacity: 0.65,
   },
 })

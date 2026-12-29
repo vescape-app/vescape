@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useState } from 'react'
 import { StyleSheet, View } from 'react-native'
 import { GearSixIcon } from 'phosphor-react-native'
 import type { BoardConfigChangeDiff } from 'vescape-core'
@@ -8,7 +8,7 @@ import { Text } from '@/components/base/Text'
 import { ShowcaseCard } from '@/components/dev/ShowcaseCard'
 import { ToggleRow } from '@/components/dev/ShowcaseControls'
 import { EdgeDrawer } from '@/components/overlays/EdgeDrawer'
-import { theme } from '@/constants/theme'
+import { useOverlay } from '@/components/overlays/useOverlay'
 import { BoardConfigChangeNoticeModalView } from '@/modules/board/components/BoardConfigChangeNoticeModal'
 import { BoardConfigOptionsSheetView } from '@/modules/board/components/BoardConfigOptionsSheet'
 
@@ -49,10 +49,9 @@ const DEMO_LABELS: Record<string, string> = Object.fromEntries(
 
 export function BoardConfigChangeNoticeShowcase() {
   const [modalOpen, setModalOpen] = useState(false)
-  const [optionsOpen, setOptionsOpen] = useState(false)
+  const optionsDrawer = useOverlay()
   const [simulateError, setSimulateError] = useState(false)
   const [ignoredFields, setIgnoredFields] = useState<string[]>([])
-  const optionsAnchorRef = useRef<View>(null)
 
   const handleToggleIgnore = (fieldId: string, ignored: boolean) => {
     if (simulateError) return
@@ -73,18 +72,16 @@ export function BoardConfigChangeNoticeShowcase() {
       }
     >
       <View style={styles.body}>
-        <Text style={styles.summary}>
+        <Text variant="hint" tone="secondary">
           {DEMO_DIFFS.length} shown · {ignoredFields.length} ignored
         </Text>
         <View style={styles.actions}>
           <Button label="Show change notice" onPress={() => setModalOpen(true)} />
-          <View ref={optionsAnchorRef} collapsable={false}>
-            <Button
-              label="Open options sheet"
-              variant="secondary"
-              onPress={() => setOptionsOpen(true)}
-            />
-          </View>
+          <Button
+            label="Open options sheet"
+            variant="secondary"
+            onPress={() => optionsDrawer.open()}
+          />
           {ignoredFields.length > 0 ? (
             <Button label="Reset demo" variant="secondary" onPress={() => setIgnoredFields([])} />
           ) : null}
@@ -101,18 +98,12 @@ export function BoardConfigChangeNoticeShowcase() {
         onToggleIgnoreField={handleToggleIgnore}
       />
 
-      <EdgeDrawer
-        visible={optionsOpen}
-        triggerRef={optionsAnchorRef}
-        title="Board config"
-        icon={GearSixIcon}
-        onClose={() => setOptionsOpen(false)}
-      >
+      <EdgeDrawer {...optionsDrawer.props} title="Board config" icon={GearSixIcon}>
         <BoardConfigOptionsSheetView
           ignoredFields={ignoredFields}
           fieldLabels={DEMO_LABELS}
           error={simulateError ? 'Ignored fields could not be updated.' : null}
-          onOpenRawConfig={() => setOptionsOpen(false)}
+          onOpenRawConfig={optionsDrawer.close}
           onRestoreField={(fieldId) => {
             if (simulateError) return
             setIgnoredFields((prev) => prev.filter((id) => id !== fieldId))
@@ -130,10 +121,6 @@ export function BoardConfigChangeNoticeShowcase() {
 const styles = StyleSheet.create({
   body: {
     gap: 10,
-  },
-  summary: {
-    color: theme.neutral.textSecondary,
-    fontSize: 12,
   },
   actions: {
     gap: 8,

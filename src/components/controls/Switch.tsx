@@ -35,6 +35,7 @@ export interface SwitchProps {
   onValueChange: (value: boolean) => void
   pending?: boolean
   disabled?: boolean
+  dragOnly?: boolean
   accent?: ThemeColor
   accessibilityLabel?: string
   testID?: string
@@ -45,6 +46,7 @@ export function Switch({
   onValueChange,
   pending,
   disabled,
+  dragOnly = false,
   accent,
   accessibilityLabel,
   testID,
@@ -104,7 +106,7 @@ export function Switch({
     const on = value === true
 
     const tap = Gesture.Tap()
-      .enabled(interactive)
+      .enabled(interactive && !dragOnly)
       .onBegin(() => {
         pressed.value = withTiming(1, { duration: 90 })
       })
@@ -138,7 +140,7 @@ export function Switch({
       })
 
     return Gesture.Race(pan, tap)
-  }, [commit, dragStart, dragging, interactive, pressed, progress, value])
+  }, [commit, dragOnly, dragStart, dragging, interactive, pressed, progress, value])
 
   const trackStyle = useAnimatedStyle(() => ({
     borderColor: interpolateColor(progress.value, [0, 0.5, 1], [inkBorder, inkMuted, tintSoft]),

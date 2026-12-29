@@ -3,7 +3,7 @@ import { ClockCounterClockwiseIcon, WarningCircleIcon } from 'phosphor-react-nat
 import { ActivityIndicator, StyleSheet, View } from 'react-native'
 import type { RideDay } from 'vescape-core'
 
-import { PageScrollView } from '@/components/base/PageScrollView'
+import { Page } from '@/components/base/Page'
 import { Placeholder } from '@/components/base/Placeholder'
 import { SectionHeader } from '@/components/base/SectionHeader'
 import { theme } from '@/constants/theme'
@@ -23,13 +23,13 @@ export function RideDayScreen() {
   const day = parseRideDay(useLocalSearchParams())
   if (!day) {
     return (
-      <View style={styles.container}>
+      <Page>
         <Placeholder
           icon={WarningCircleIcon}
           description="Day not found"
           style={styles.placeholder}
         />
-      </View>
+      </Page>
     )
   }
   return <RideDayContent day={day} />
@@ -43,11 +43,7 @@ function RideDayContent({ day }: { day: RideDay }) {
   const items = useProfileStatItems(stats.value, undefined, openRecordRide)
 
   return (
-    <PageScrollView
-      style={styles.container}
-      contentContainerStyle={styles.content}
-      testID="ride-day-screen"
-    >
+    <Page padding="lg" testID="ride-day-screen">
       <Stack.Screen options={{ title: formatRideDay(day, dateFormat) }} />
       {stats.loading ? (
         <ActivityIndicator size="small" color={theme.palette.sky.color} style={styles.loading} />
@@ -109,19 +105,11 @@ function RideDayContent({ day }: { day: RideDay }) {
           })}
         </View>
       )}
-    </PageScrollView>
+    </Page>
   )
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: theme.neutral.bg,
-  },
-  content: {
-    padding: 16,
-    gap: 12,
-  },
   rides: {
     gap: 8,
   },

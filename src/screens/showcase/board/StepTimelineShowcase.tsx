@@ -1,12 +1,11 @@
 import { useState } from 'react'
-import { StyleSheet, View } from 'react-native'
 import { CloudCheckIcon, DownloadSimpleIcon, PackageIcon, PlugIcon } from 'phosphor-react-native'
 
+import { Card } from '@/components/base/Card'
 import { StepTimeline, type StepState, type TimelineStep } from '@/components/base/StepTimeline'
 import { Text } from '@/components/base/Text'
 import { ShowcaseCard } from '@/components/dev/ShowcaseCard'
 import { ChipRow, ToggleRow } from '@/components/dev/ShowcaseControls'
-import { theme } from '@/constants/theme'
 
 const TIMELINE_ICONS = [PlugIcon, DownloadSimpleIcon, PackageIcon, CloudCheckIcon]
 const TIMELINE_LABELS = ['Connect', 'Download', 'Install', 'Verify']
@@ -33,9 +32,11 @@ function buildDemoSteps(
       caption: state === 'done' ? 'Done' : TIMELINE_CAPTIONS[i],
       content:
         content && state === 'done' && i === 0 ? (
-          <View style={styles.timelineContentDemo}>
-            <Text style={styles.timelineContentDemoText}>Inline step content</Text>
-          </View>
+          <Card raised padding="md">
+            <Text variant="hint" tone="secondary" weight="600">
+              Inline step content
+            </Text>
+          </Card>
         ) : undefined,
       state,
       progress: { done: part, parts: 3 },
@@ -70,19 +71,3 @@ export function StepTimelineShowcase() {
     </ShowcaseCard>
   )
 }
-
-const styles = StyleSheet.create({
-  timelineContentDemo: {
-    backgroundColor: theme.neutral.surface,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: theme.neutral.border,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-  },
-  timelineContentDemoText: {
-    color: theme.neutral.textSecondary,
-    fontSize: 12,
-    fontWeight: '600',
-  },
-})

@@ -1,5 +1,3 @@
-import { useRef } from 'react'
-import type { View } from 'react-native'
 import type { TuneProfileFieldValue } from 'vescape-core'
 
 import { theme, type ThemeColor } from '@/constants/theme'
@@ -13,7 +11,7 @@ export interface BasicSliderItemCellProps {
   item: BasicSliderItem
   editable: boolean
   fullWidth?: boolean
-  onPress: (sliderId: string, ref: { current: View | null }) => void
+  onPress: (sliderId: string) => void
   onResetFormula: () => void
 }
 
@@ -23,15 +21,13 @@ export function BasicSliderItemCell({
   onPress,
   onResetFormula,
 }: BasicSliderItemCellProps) {
-  const cellRef = useRef<View | null>(null)
   return (
     <BasicSliderCell
-      ref={cellRef}
       item={item}
       icon={basicSliderIcon(item.id)}
       color={basicSliderColor(item.id)}
       editable={editable}
-      onPress={() => onPress(item.id, cellRef)}
+      onPress={() => onPress(item.id)}
       onResetFormula={onResetFormula}
     />
   )
@@ -44,11 +40,7 @@ export interface TuneFieldCellProps {
   profileValue: TuneProfileFieldValue | undefined
   dirty: boolean
   boardChanged: boolean
-  onPress: (
-    field: ResolvedBoardConfigField,
-    ref: { current: View | null },
-    color: ThemeColor,
-  ) => void
+  onPress: (field: ResolvedBoardConfigField, color: ThemeColor) => void
   onRevert: () => void
   onAcceptBoard: () => void
 }
@@ -64,11 +56,9 @@ export function TuneFieldCell({
   onRevert,
   onAcceptBoard,
 }: TuneFieldCellProps) {
-  const cellRef = useRef<View | null>(null)
   const color = boardChanged ? theme.palette.green.color : theme.palette.sky.color
   return (
     <TuneConfigCell
-      ref={cellRef}
       field={field}
       savedValue={savedValue}
       boardValue={boardValue}
@@ -76,7 +66,7 @@ export function TuneFieldCell({
       dirty={dirty}
       boardChanged={boardChanged}
       color={color}
-      onPress={() => onPress(field, cellRef, color)}
+      onPress={() => onPress(field, color)}
       onRevert={onRevert}
       onAcceptBoard={onAcceptBoard}
     />

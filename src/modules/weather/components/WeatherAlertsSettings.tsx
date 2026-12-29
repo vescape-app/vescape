@@ -1,4 +1,3 @@
-import { useMemo, useRef, useState } from 'react'
 import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native'
 import { CloudRainIcon, DotsThreeIcon, GearSixIcon, WindIcon } from 'phosphor-react-native'
 import {
@@ -11,6 +10,7 @@ import { IconButton } from '@/components/base/IconButton'
 import { InlineError } from '@/components/base/InlineError'
 import { PillChoiceRow } from '@/components/forms/PillChoiceRow'
 import { EdgeDrawer } from '@/components/overlays/EdgeDrawer'
+import { useOverlay } from '@/components/overlays/useOverlay'
 import { SettingsCard } from '@/components/settings/SettingsCard'
 import { SettingsRow } from '@/components/settings/SettingsRow'
 import { theme } from '@/constants/theme'
@@ -100,38 +100,29 @@ export function WeatherAlertsSettingsView({
 }
 
 export function WeatherAlertsButton({ style }: { style?: StyleProp<ViewStyle> }) {
-  const triggerRef = useRef<View>(null)
-  const [open, setOpen] = useState(false)
+  const drawer = useOverlay<WeatherAlertThresholds>()
   const rain = useSettingsStore((s) => s.weatherRainAlertLevel)
   const wind = useSettingsStore((s) => s.weatherWindAlertLevel)
   const distanceUnit = useSettingsStore((s) => s.distanceUnit)
   const writeError = useSettingsStore((s) => s.writeError)
   const set = useSettingsStore((s) => s.set)
-  const thresholds = useMemo(() => (open ? getWeatherAlertThresholds() : {}), [open])
 
   return (
     <>
-      <View ref={triggerRef} collapsable={false} style={style}>
+      <View style={style}>
         <IconButton
           icon={DotsThreeIcon}
           testID="weather-alerts-settings"
           accessibilityLabel="Weather settings"
-          onPress={() => setOpen(true)}
+          onPress={() => drawer.open(getWeatherAlertThresholds())}
         />
       </View>
-      <EdgeDrawer
-        visible={open}
-        triggerRef={triggerRef}
-        edge="bottom"
-        title="Weather settings"
-        icon={GearSixIcon}
-        onClose={() => setOpen(false)}
-      >
+      <EdgeDrawer {...drawer.props} title="Weather settings" icon={GearSixIcon}>
         <WeatherAlertsSettingsView
           rain={rain}
           wind={wind}
           distanceUnit={distanceUnit}
-          thresholds={thresholds}
+          thresholds={drawer.value ?? {}}
           onRainChange={(level) => void set('weatherRainAlertLevel', level)}
           onWindChange={(level) => void set('weatherWindAlertLevel', level)}
           error={writeError}

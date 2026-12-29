@@ -1,8 +1,6 @@
 import { router, useLocalSearchParams } from 'expo-router'
-import { StyleSheet } from 'react-native'
 
-import { PageScrollView } from '@/components/base/PageScrollView'
-import { theme } from '@/constants/theme'
+import { Page } from '@/components/base/Page'
 import { FriendRides } from '@/modules/ride-together/components/FriendRides'
 import { OwnRiderDeviceStatus } from '@/modules/ride-together/components/OwnRiderDeviceStatus'
 import { RiderLiveRide } from '@/modules/ride-together/components/RiderLiveRide'
@@ -31,11 +29,7 @@ export function RiderProfilePage() {
   }
 
   return (
-    <PageScrollView
-      testID="social-rider-profile"
-      style={styles.page}
-      contentContainerStyle={styles.content}
-    >
+    <Page testID="social-rider-profile" padding="lg">
       <RiderProfileCard
         key={accountId}
         accountId={accountId}
@@ -59,11 +53,6 @@ export function RiderProfilePage() {
           />
         ) : null}
       </RiderProfileCard>
-    </PageScrollView>
+    </Page>
   )
 }
-
-const styles = StyleSheet.create({
-  page: { flex: 1, backgroundColor: theme.neutral.bg },
-  content: { padding: 16, paddingBottom: 32 },
-})

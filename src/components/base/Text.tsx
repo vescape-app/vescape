@@ -1,6 +1,21 @@
-import { Text as RNText, StyleSheet, type TextProps, type TextStyle } from 'react-native'
+import {
+  Text as RNText,
+  StyleSheet,
+  type TextProps as RNTextProps,
+  type TextStyle,
+} from 'react-native'
 
-import { font, neutral, resolveAdaptiveColor, type FontWeight } from '@/constants/theme'
+import { useToneColor } from '@/components/controls/surface'
+import type { TextTone } from '@/constants/surfaceColors'
+import {
+  font,
+  mono as monoFont,
+  neutral,
+  resolveAdaptiveColor,
+  type FontWeight,
+  type MonoWeight,
+} from '@/constants/theme'
+import { textVariants, type TextVariant } from '@/constants/typography'
 import { useThemeStore } from '@/hooks/useTheme'
 
 const toFontWeight = (weight: TextStyle['fontWeight']): FontWeight => {
@@ -11,24 +26,52 @@ const toFontWeight = (weight: TextStyle['fontWeight']): FontWeight => {
   return String(Math.round(n / 100) * 100) as FontWeight
 }
 
-export function Text({ style, textBreakStrategy, lineBreakStrategyIOS, ...rest }: TextProps) {
+const toMonoWeight = (weight: FontWeight) =>
+  String(Math.min(800, Math.max(500, Number(weight)))) as MonoWeight
+
+export interface TextProps extends RNTextProps {
+  variant?: TextVariant
+  tone?: TextTone
+  weight?: FontWeight
+  mono?: boolean
+}
+
+export function Text({
+  variant,
+  tone,
+  weight,
+  mono,
+  style,
+  textBreakStrategy,
+  lineBreakStrategyIOS,
+  ...rest
+}: TextProps) {
   const resolvedTheme = useThemeStore((state) => state.resolvedTheme)
-  const flat = StyleSheet.flatten(style)
-  const weight = toFontWeight(flat?.fontWeight)
-  const isCentered = flat?.textAlign === 'center'
-  const raleway = flat?.fontFamily
-    ? null
-    : {
-        fontFamily: font(weight),
-        fontWeight: undefined,
-        fontVariant: ['lining-nums' as const, ...(flat?.fontVariant ?? [])],
-      }
-  const color = resolveAdaptiveColor(flat?.color ?? neutral.textPrimary, resolvedTheme) as
-    TextStyle['color'] | undefined
+  const toneColor = useToneColor(tone ?? (variant === 'section' ? 'muted' : 'primary'))
+  const flat = StyleSheet.flatten<TextStyle>([
+    variant && textVariants[variant],
+    weight && { fontWeight: weight },
+    style,
+  ])
+  const isCentered = flat.textAlign === 'center'
+  const fontWeight = toFontWeight(flat.fontWeight)
+  const face = mono
+    ? { fontFamily: monoFont(toMonoWeight(fontWeight)), fontWeight: undefined }
+    : flat.fontFamily
+      ? null
+      : {
+          fontFamily: font(fontWeight),
+          fontWeight: undefined,
+          fontVariant: ['lining-nums' as const, ...(flat.fontVariant ?? [])],
+        }
+  const color = resolveAdaptiveColor(
+    flat.color ?? (variant || tone ? toneColor : neutral.textPrimary),
+    resolvedTheme,
+  )
   return (
     <RNText
       allowFontScaling={false}
-      style={[style, { color }, raleway]}
+      style={[flat, { color }, face]}
       textBreakStrategy={textBreakStrategy ?? (isCentered ? 'balanced' : undefined)}
       lineBreakStrategyIOS={lineBreakStrategyIOS ?? (isCentered ? 'standard' : undefined)}
       {...rest}

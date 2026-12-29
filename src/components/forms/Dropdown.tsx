@@ -1,15 +1,16 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { View } from 'react-native'
-import { Animated, Dimensions, Modal, Pressable, StyleSheet } from 'react-native'
+import { Animated, Dimensions, Modal, StyleSheet } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
+import { Touchable } from '@/components/base/Touchable'
 import { SurfaceProvider } from '@/components/controls/surface'
 import {
   getModalCoordinateOffset,
   measureTrigger,
   type TriggerLayout,
 } from '@/components/overlays/measureTrigger'
-import { theme } from '@/constants/theme'
+import { createThemedStyles } from '@/hooks/createThemedStyles'
 
 export { useTriggerRef } from '@/components/overlays/measureTrigger'
 
@@ -35,6 +36,7 @@ export function Dropdown({
   minWidth,
   children,
 }: DropdownProps) {
+  const styles = useStyles()
   const insets = useSafeAreaInsets()
   const [layout, setLayout] = useState<TriggerLayout | null>(null)
   const [dropAbove, setDropAbove] = useState(false)
@@ -170,7 +172,12 @@ export function Dropdown({
       presentationStyle="overFullScreen"
       onRequestClose={handleClose}
     >
-      <Pressable style={styles.backdrop} onPress={handleClose} />
+      <Touchable
+        accessibilityRole="none"
+        feedback="none"
+        style={styles.backdrop}
+        onPress={handleClose}
+      />
       {layout ? (
         <Animated.View
           style={[styles.panel, dropdownPosition, { opacity, transform: [{ translateY }] }]}
@@ -182,15 +189,15 @@ export function Dropdown({
   )
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((t) => ({
   backdrop: {
     ...StyleSheet.absoluteFill,
   },
   panel: {
-    backgroundColor: theme.control.background,
+    backgroundColor: t.control.background,
     borderRadius: 16,
     borderWidth: 1,
-    borderColor: theme.control.border,
+    borderColor: t.control.border,
     overflow: 'hidden',
   },
-})
+}))

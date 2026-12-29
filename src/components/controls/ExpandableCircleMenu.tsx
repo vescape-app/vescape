@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { Pressable, StyleSheet, View } from 'react-native'
+import { StyleSheet, View } from 'react-native'
 import Animated, { useAnimatedStyle, withTiming } from 'react-native-reanimated'
+import { Touchable } from '@/components/base/Touchable'
 import { useAccentColor } from '@/components/controls/accent'
 import { SurfaceProvider } from '@/components/controls/surface'
 import { theme, type ThemeColor } from '@/constants/theme'
@@ -11,6 +12,7 @@ import {
   useResolvedNeutralColors,
   useThemeStore,
 } from '@/hooks/useTheme'
+import { createThemedStyles } from '@/hooks/createThemedStyles'
 
 interface ExpandableCircleMenuOption<Key extends string> {
   key: Key
@@ -83,6 +85,7 @@ export function ExpandableCircleMenu<Key extends string>({
   onToggle,
   onSelect,
 }: ExpandableCircleMenuProps<Key>) {
+  const styles = useStyles()
   const resolvedActiveColor = useAccentColor(activeColor, 'text', 'control')
   const resolvedActiveBorder = useAccentColor(activeColor, 'icon', 'control')
   const coloredBackground = useColoredAction(activeColor)
@@ -184,10 +187,9 @@ export function ExpandableCircleMenu<Key extends string>({
         importantForAccessibility={expanded ? 'no-hide-descendants' : 'yes'}
         style={[styles.collapsed, collapsedStyle]}
       >
-        <Pressable
-          accessibilityRole="button"
+        <Touchable
           accessibilityLabel={collapsedAccessibilityLabel}
-          accessibilityState={{ expanded }}
+          expanded={expanded}
           style={[
             styles.collapsedButton,
             {
@@ -199,7 +201,7 @@ export function ExpandableCircleMenu<Key extends string>({
           onPress={onToggle}
         >
           <SurfaceProvider surface="control">{activeIcon}</SurfaceProvider>
-        </Pressable>
+        </Touchable>
       </Animated.View>
     </Animated.View>
   )
@@ -234,6 +236,7 @@ function CircleMenuOptionButton({
   metrics,
   onPress,
 }: CircleMenuOptionButtonProps) {
+  const styles = useStyles()
   const style = useAnimatedStyle(
     () => ({
       width: withTiming(getOptionWidth(metrics, expanded, selected), ANIMATION),
@@ -273,10 +276,9 @@ function CircleMenuOptionButton({
         style,
       ]}
     >
-      <Pressable
-        accessibilityRole="button"
+      <Touchable
         accessibilityLabel={label}
-        accessibilityState={{ selected }}
+        selected={selected}
         style={[styles.optionPressable, { paddingHorizontal: metrics.paddingHorizontal }]}
         onPress={onPress}
       >
@@ -298,7 +300,7 @@ function CircleMenuOptionButton({
         >
           {label}
         </Animated.Text>
-      </Pressable>
+      </Touchable>
     </Animated.View>
   )
 }
@@ -357,12 +359,12 @@ function getOptionBorder(
   return expanded && selected ? activeBorder : inactiveBorder
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((t) => ({
   container: {
     overflow: 'hidden',
-    backgroundColor: theme.control.background,
+    backgroundColor: t.control.background,
     borderWidth: 1,
-    borderColor: theme.control.border,
+    borderColor: t.control.border,
   },
   options: {
     position: 'absolute',
@@ -405,4 +407,4 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     fontFamily: theme.font('600'),
   },
-})
+}))

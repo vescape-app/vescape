@@ -1,47 +1,42 @@
 import { LockSimpleIcon, MagnifyingGlassIcon, XIcon } from 'phosphor-react-native'
-import { useCallback } from 'react'
-import { ActivityIndicator, Pressable, StyleSheet, TextInput, View } from 'react-native'
+import { useRouter } from 'expo-router'
+import { Fragment, useEffect, useRef } from 'react'
+import { ActivityIndicator, TextInput, View } from 'react-native'
 
+import { Button } from '@/components/base/Button'
 import { IconButton } from '@/components/base/IconButton'
+import { InlineError } from '@/components/base/InlineError'
+import { ListRow } from '@/components/base/ListRow'
 import { Text } from '@/components/base/Text'
 import { GlassSurface } from '@/components/overlays/GlassSurface'
 import { theme } from '@/constants/theme'
+import { textVariants } from '@/constants/typography'
+import { createThemedStyles } from '@/hooks/createThemedStyles'
 import { useResolvedNeutralColors } from '@/hooks/useTheme'
 import { useMapSearch } from '@/modules/map/hooks/useMapSearch'
 import type { MapSearchResult } from '@/modules/map/lib/search'
 import { getPlaceCategoryIcon } from '@/modules/map-points/constants/mapPointIcons'
-import type { Place } from '@/modules/map/store/placeStore'
+import { savedPlaceSelection, type MapSelection } from '@/modules/map/lib/mapSelection'
+import { useLocationStore } from '@/modules/location/store/locationStore'
+import { useDeviceAccountReady } from '@/modules/profile/hooks/useDeviceAccountReady'
+import { routes } from '@/navigation/routes'
+import type { MapRef } from '@/screens/main/mainMode'
+import { useMainScreenStore } from '@/screens/main/mainScreenStore'
+import { openSearch } from '@/screens/main/map/mapPanel'
+import { selectMapTarget } from '@/screens/main/map/mapTargets'
 import { MapSearchPlaceStrip } from '@/screens/main/map/MapSearchPlaceStrip'
 import { MapVignette } from '@/screens/main/map/MapVignette'
 
-function MapSearchResultIcon({ category }: { category: string | null }) {
-  const IconComponent = getPlaceCategoryIcon(category)
-  return <IconComponent size={16} color={theme.palette.green.text} weight="duotone" />
-}
+const { dismissTransientPanel } = useMainScreenStore.getState()
 
-interface MapSearchPlaceActions {
-  addressSearchAvailable: boolean
-  onSignIn: () => void
-  onSelectPlace: (place: Place) => void
-  onManagePlaces: () => void
-}
-
-function MapSearchSheet({
-  top,
-  searchProximity,
-  onClose,
-  onSelectResult,
-  addressSearchAvailable,
-  onSignIn,
-  onSelectPlace,
-  onManagePlaces,
-}: {
-  top: number
-  searchProximity: { latitude: number; longitude: number } | null
-  onClose: () => void
-  onSelectResult: (result: MapSearchResult) => void
-} & MapSearchPlaceActions) {
+function MapSearchSheet({ top, mapRef }: { top: number; mapRef: MapRef }) {
+  const styles = useStyles()
   const neutral = useResolvedNeutralColors()
+  const router = useRouter()
+  const addressSearchAvailable = useDeviceAccountReady()
+  const searchProximity = useLocationStore(
+    (s) => s.liveLocationHistory.at(-1) ?? s.latestApproximateLocation,
+  )
   const {
     searchQuery,
     searchResults,
@@ -51,16 +46,39 @@ function MapSearchSheet({
     submitSearch,
   } = useMapSearch({ searchOpen: addressSearchAvailable, proximityLocation: searchProximity })
 
-  const handleSubmit = useCallback(async () => {
-    if (!addressSearchAvailable) return
-    const first = searchResults[0]
-    if (first) {
-      onSelectResult(first)
-      return
+  const openRef = useRef(false)
+  useEffect(() => {
+    openRef.current = true
+    return () => {
+      openRef.current = false
     }
-    const submittedResult = await submitSearch()
-    if (submittedResult) onSelectResult(submittedResult)
-  }, [addressSearchAvailable, onSelectResult, searchResults, submitSearch])
+  }, [])
+
+  const handleSelect = (target: MapSelection) => {
+    mapRef.current?.focusCoordinate([target.longitude, target.latitude])
+    selectMapTarget(target, mapRef)
+  }
+
+  const handleSelectResult = ({
+    id,
+    latitude,
+    longitude,
+    title,
+    subtitle,
+    category,
+  }: MapSearchResult) =>
+    handleSelect({ type: 'place', id, latitude, longitude, title, subtitle, category })
+
+  const handleSubmit = async () => {
+    if (!addressSearchAvailable) return
+    const result = searchResults[0] ?? (await submitSearch())
+    if (result && openRef.current) handleSelectResult(result)
+  }
+
+  const handleLeave = (route: typeof routes.signIn | typeof routes.settingsPlaces) => {
+    dismissTransientPanel()
+    router.push(route)
+  }
 
   const showNoResults =
     addressSearchAvailable &&
@@ -92,92 +110,73 @@ function MapSearchSheet({
             placeholderTextColor={neutral.textMuted}
             returnKeyType="search"
             testID="map-search-input"
-            style={[styles.input, { color: neutral.textPrimary }]}
+            style={styles.input}
           />
-          <Pressable
+          <IconButton
+            icon={XIcon}
+            size="md"
+            variant="ghost"
+            iconColor={neutral.textSecondary}
             accessibilityLabel="Close search"
-            accessibilityRole="button"
-            onPress={onClose}
-            style={({ pressed }) => [styles.close, pressed && styles.pressed]}
-          >
-            <XIcon size={22} color={neutral.textSecondary} weight="bold" />
-          </Pressable>
+            onPress={dismissTransientPanel}
+          />
         </GlassSurface>
         <MapSearchPlaceStrip
           query={searchQuery}
-          onSelectPlace={onSelectPlace}
-          onManagePlaces={onManagePlaces}
+          onSelectPlace={(place) => handleSelect(savedPlaceSelection(place))}
+          onManagePlaces={() => handleLeave(routes.settingsPlaces)}
         />
         {showResultPanel ? (
           <GlassSurface style={styles.results}>
             {!addressSearchAvailable ? (
               <View style={styles.statusRow}>
                 <LockSimpleIcon size={16} color={neutral.textMuted} weight="duotone" />
-                <Text style={[styles.statusText, styles.statusTextFill]}>
+                <Text variant="hint" tone="secondary" weight="700" style={styles.statusTextFill}>
                   Sign in to search addresses
                 </Text>
-                <Pressable
-                  accessibilityRole="button"
+                <Button
+                  size="sm"
+                  variant="success"
+                  label="Sign in"
                   accessibilityLabel="Sign in to search addresses"
-                  onPress={onSignIn}
-                  style={({ pressed }) => [
-                    styles.signInButton,
-                    {
-                      backgroundColor: theme.palette.green.bg,
-                      borderColor: theme.palette.green.border,
-                    },
-                    pressed && styles.pressed,
-                  ]}
-                >
-                  <Text style={[styles.signInText, { color: theme.palette.green.text }]}>
-                    Sign in
-                  </Text>
-                </Pressable>
+                  onPress={() => handleLeave(routes.signIn)}
+                />
               </View>
             ) : null}
             {searchLoading ? (
               <View style={styles.statusRow}>
                 <ActivityIndicator size="small" color={theme.palette.sky.color} />
-                <Text style={styles.statusText}>Searching Mapbox</Text>
+                <Text variant="hint" tone="secondary" weight="700">
+                  Searching Mapbox
+                </Text>
               </View>
             ) : null}
             {searchError ? (
               <View style={styles.statusRow}>
-                <Text style={styles.errorText}>{searchError}</Text>
+                <InlineError message={searchError} />
               </View>
             ) : null}
             {showNoResults ? (
               <View style={styles.statusRow}>
-                <Text style={styles.statusText}>No results</Text>
+                <Text variant="hint" tone="secondary" weight="700">
+                  No results
+                </Text>
               </View>
             ) : null}
             {searchResults.map((result, index) => (
-              <Pressable
-                key={result.id}
-                accessibilityRole="button"
-                style={({ pressed }) => [styles.result, pressed && styles.pressed]}
-                onPress={() => onSelectResult(result)}
-              >
-                <View style={[styles.resultIcon, { backgroundColor: neutral.surfaceDeep }]}>
-                  <MapSearchResultIcon category={result.category} />
-                </View>
-                <View style={styles.resultText}>
-                  <Text style={styles.resultTitle} numberOfLines={1}>
-                    {result.title}
-                  </Text>
-                  <Text style={styles.resultSubtitle} numberOfLines={1}>
-                    {result.subtitle}
-                  </Text>
-                </View>
-                {index < searchResults.length - 1 ? (
-                  <View
-                    style={[
-                      styles.resultBorder,
-                      { backgroundColor: theme.alpha(neutral.textSecondary, 0.3) },
-                    ]}
-                  />
-                ) : null}
-              </Pressable>
+              <Fragment key={result.id}>
+                {index > 0 ? <View style={styles.resultBorder} /> : null}
+                <ListRow
+                  density="compact"
+                  truncate
+                  chevron={false}
+                  icon={getPlaceCategoryIcon(result.category)}
+                  iconColor={theme.palette.green.text}
+                  label={result.title}
+                  hint={result.subtitle}
+                  onPress={() => handleSelectResult(result)}
+                />
+              </Fragment>
             ))}
           </GlassSurface>
         ) : null}
@@ -186,52 +185,23 @@ function MapSearchSheet({
   )
 }
 
-export function MapSearch({
-  open,
-  top,
-  searchProximity,
-  onOpen,
-  onClose,
-  onSelectResult,
-  addressSearchAvailable,
-  onSignIn,
-  onSelectPlace,
-  onManagePlaces,
-}: {
-  open: boolean
-  top: number
-  searchProximity: { latitude: number; longitude: number } | null
-  onOpen: () => void
-  onClose: () => void
-  onSelectResult: (result: MapSearchResult) => void
-} & MapSearchPlaceActions) {
-  if (!open) {
-    return (
-      <IconButton
-        icon={MagnifyingGlassIcon}
-        size="sm"
-        testID="map-search-button"
-        accessibilityLabel="Search map"
-        onPress={onOpen}
-        style={[styles.button, { top }]}
-      />
-    )
-  }
+export function MapSearch({ top, mapRef }: { top: number; mapRef: MapRef }) {
+  const styles = useStyles()
+  const open = useMainScreenStore((s) => s.mapPanel?.kind === 'search')
+  if (open) return <MapSearchSheet top={top} mapRef={mapRef} />
   return (
-    <MapSearchSheet
-      top={top}
-      searchProximity={searchProximity}
-      onClose={onClose}
-      onSelectResult={onSelectResult}
-      addressSearchAvailable={addressSearchAvailable}
-      onSignIn={onSignIn}
-      onSelectPlace={onSelectPlace}
-      onManagePlaces={onManagePlaces}
+    <IconButton
+      icon={MagnifyingGlassIcon}
+      size="sm"
+      testID="map-search-button"
+      accessibilityLabel="Search map"
+      onPress={() => openSearch(mapRef)}
+      style={[styles.button, { top }]}
     />
   )
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((t) => ({
   button: {
     position: 'absolute',
     right: 12,
@@ -251,23 +221,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 10,
     paddingLeft: 14,
-    paddingRight: 0,
   },
   input: {
+    ...textVariants.label,
+    fontWeight: '700',
     flex: 1,
     minWidth: 0,
-    fontSize: 15,
-    fontWeight: '700',
     paddingVertical: 10,
-  },
-  close: {
-    width: 48,
-    height: 48,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  pressed: {
-    opacity: 0.55,
+    color: t.neutral.textPrimary,
   },
   results: {
     borderRadius: 20,
@@ -279,69 +240,12 @@ const styles = StyleSheet.create({
     gap: 10,
     paddingHorizontal: 14,
   },
-  statusText: {
-    color: theme.neutral.textSecondary,
-    fontSize: 12,
-    fontWeight: '700',
-  },
   statusTextFill: {
     flex: 1,
   },
-  signInButton: {
-    height: 32,
-    borderRadius: 16,
-    borderWidth: 1,
-    paddingHorizontal: 14,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  signInText: {
-    fontSize: 12,
-    fontWeight: '800',
-  },
-  errorText: {
-    color: theme.status.error.text,
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  result: {
-    minHeight: 54,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    paddingLeft: 8,
-    paddingRight: 14,
-    position: 'relative',
-  },
-  resultIcon: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    borderWidth: 1,
-    borderColor: theme.palette.green.border,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  resultText: {
-    flex: 1,
-    minWidth: 0,
-  },
-  resultTitle: {
-    color: theme.neutral.textPrimary,
-    fontSize: 13,
-    fontWeight: '800',
-  },
-  resultSubtitle: {
-    color: theme.neutral.textMuted,
-    fontSize: 11,
-    fontWeight: '600',
-    marginTop: 2,
-  },
   resultBorder: {
-    position: 'absolute',
-    left: 54,
-    right: 0,
-    bottom: 0,
     height: 1,
+    marginLeft: 48,
+    backgroundColor: t.alpha(t.neutral.textSecondary, 0.3),
   },
-})
+}))

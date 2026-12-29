@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { Pressable, StyleSheet, View } from 'react-native'
+import { StyleSheet, View } from 'react-native'
 import Animated, {
   cancelAnimation,
   Easing,
@@ -10,9 +10,10 @@ import Animated, {
 } from 'react-native-reanimated'
 
 import { Text } from '@/components/base/Text'
+import { Touchable } from '@/components/base/Touchable'
 import { useSurfaceColors } from '@/components/controls/surface'
 import { GlassSurface } from '@/components/overlays/GlassSurface'
-import { interaction, theme, type ThemeColor } from '@/constants/theme'
+import { theme, type ThemeColor } from '@/constants/theme'
 
 interface IconButtonExtensionProps {
   extension: ReactNode
@@ -60,20 +61,19 @@ export function IconButtonExtension({
         width != null && { width: width + 2, borderRadius: width },
       ]}
     >
-      <Pressable
+      <Touchable
         testID={testID}
         accessibilityLabel={accessibilityLabel}
         onPress={onPress}
         disabled={disabled || !onPress}
-        style={({ pressed }) => [
+        style={[
           styles.extension,
           direction === 'down' && styles.extensionDown,
           disabled && styles.disabled,
-          pressed && { opacity: interaction.pressedOpacity },
         ]}
       >
         <Animated.View style={[styles.content, blinkStyle]}>{extension}</Animated.View>
-      </Pressable>
+      </Touchable>
       <View onLayout={(e) => setWidth(e.nativeEvent.layout.width)}>{children}</View>
     </GlassSurface>
   )

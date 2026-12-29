@@ -48,6 +48,7 @@ export function BoardConfigSection({
   const values = override === undefined ? refloat : override
   const resolvedError = error ?? (override === undefined ? refloatError : null)
   const isCard = variant === 'card'
+  const described = showDescriptions || isCard
 
   const renderRows = () => {
     if (values == null) {
@@ -66,27 +67,33 @@ export function BoardConfigSection({
       return (
         <View key={row.id} style={isCard ? styles.cardRow : styles.row}>
           <View style={styles.rowTop}>
-            <Text style={[styles.label, (showDescriptions || isCard) && styles.describedLabel]}>
+            <Text
+              variant="body"
+              tone={described ? 'primary' : 'secondary'}
+              weight={described ? '600' : '500'}
+              style={styles.label}
+            >
               {row.label}
             </Text>
-            <Text style={isCard ? styles.cardValue : styles.value}>
+            <Text variant="body" weight="600" tone={isCard ? 'secondary' : 'primary'}>
               {row.format(value, { temperatureUnit })}
             </Text>
           </View>
           {note ? (
             <Text
-              style={description ? styles.description : styles.note}
+              variant="note"
+              tone={description ? 'muted' : 'dim'}
               numberOfLines={isCard ? 2 : undefined}
             >
               {note}
               {!isCard && showDescriptions && row.recommended ? (
-                <Text style={styles.whenLabel}>{` (recommended ${row.recommended})`}</Text>
+                <Text tone="secondary">{` (recommended ${row.recommended})`}</Text>
               ) : null}
             </Text>
           ) : null}
           {!isCard && showDescriptions && row.when ? (
-            <Text style={styles.whenText}>
-              <Text style={styles.whenLabel}>When: </Text>
+            <Text variant="note" tone="muted" style={styles.whenText}>
+              <Text tone="secondary">When: </Text>
               {row.when}
             </Text>
           ) : null}
@@ -112,7 +119,9 @@ export function BoardConfigSection({
         title={title}
         right={
           showFreshness && values?.freshness === 'last-known' ? (
-            <Text style={styles.stale}>Last known</Text>
+            <Text variant="hint" tone="dim">
+              Last known
+            </Text>
           ) : null
         }
       />
@@ -147,45 +156,9 @@ const styles = StyleSheet.create({
   },
   label: {
     flex: 1,
-    color: theme.neutral.textSecondary,
-    fontSize: 14,
-  },
-  value: {
-    color: theme.neutral.textPrimary,
-    fontSize: 14,
-    fontWeight: '600',
-  },
-  cardValue: {
-    color: theme.neutral.textSecondary,
-    fontSize: 14,
-    fontWeight: '600',
-  },
-  describedLabel: {
-    color: theme.neutral.textPrimary,
-    fontWeight: '600',
   },
   whenText: {
     marginTop: 6,
-    color: theme.neutral.textMuted,
-    fontSize: 12,
-    lineHeight: 18,
-  },
-  whenLabel: {
-    color: theme.neutral.textSecondary,
-    fontSize: 12,
-  },
-  description: {
-    color: theme.neutral.textMuted,
-    fontSize: 12,
-    lineHeight: 18,
-  },
-  note: {
-    color: theme.neutral.textDim,
-    fontSize: 12,
-  },
-  stale: {
-    color: theme.neutral.textDim,
-    fontSize: 12,
   },
   empty: {
     flex: 0,

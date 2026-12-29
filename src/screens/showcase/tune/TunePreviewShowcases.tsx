@@ -15,7 +15,6 @@ import {
   type TuneProfileMetadataValue,
 } from '@/modules/tune/components/TuneProfileMetadataModal'
 import { basicSliderColor, basicSliderIcon } from '@/modules/tune/components/basicSliderIcons'
-import { useTriggerRef } from '@/components/forms/Dropdown'
 import { BasicSliderCell } from '@/modules/tune/components/BasicSliderCell'
 import { TunePreview } from '@/modules/tune/components/TunePreview'
 import {
@@ -29,7 +28,6 @@ import { ChipRow, OpenButton, ValueRow } from '@/components/dev/ShowcaseControls
 import type { BasicSliderItem } from '@/modules/tune/lib/sliderDefinitions'
 
 export function BasicSliderCellShowcase() {
-  const triggerRef = useTriggerRef()
   const [value, setValue] = useState(6.5)
   const [editorOpen, setEditorOpen] = useState(false)
   const edgeItems: BasicSliderItem[] = useMemo(
@@ -65,7 +63,6 @@ export function BasicSliderCellShowcase() {
   )
   const editorTarget: FieldEditorTarget | null = editorOpen
     ? {
-        triggerRef,
         label: mockItem.label,
         fieldId: mockItem.id,
         value,
@@ -82,12 +79,11 @@ export function BasicSliderCellShowcase() {
   return (
     <>
       <ShowcaseCard
-        name="BasicSliderCell + automatic-edge tune editor"
+        name="BasicSliderCell + tune editor"
         controls={<ValueRow label="applied value" value={value} />}
       >
         <View style={styles.basicSliderShowcaseSingle}>
           <BasicSliderCell
-            ref={triggerRef}
             item={mockItem}
             icon={basicSliderIcon(mockItem.id)}
             color={basicSliderColor(mockItem.id)}
@@ -268,7 +264,9 @@ export function TuneProfileMetadataModalShowcase() {
         style={[styles.profilePreview, { borderColor: color.border, backgroundColor: color.bg }]}
       >
         <TuneProfileIcon icon={value.icon} size={20} color={color.color} />
-        <Text style={[styles.profilePreviewText, { color: color.color }]}>{value.name}</Text>
+        <Text variant="detail" weight="800" style={{ color: color.color }}>
+          {value.name}
+        </Text>
       </View>
       <TuneProfileMetadataModal
         visible={open}
@@ -281,7 +279,7 @@ export function TuneProfileMetadataModalShowcase() {
           setValue(next)
           setOpen(false)
         }}
-        onDismiss={() => setOpen(false)}
+        onRequestClose={() => setOpen(false)}
       />
     </ShowcaseCard>
   )
@@ -305,28 +303,20 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     paddingHorizontal: 14,
   },
-  profilePreviewText: {
-    fontSize: 13,
-    fontWeight: '800',
-  },
 })
 
 export function ManualTuneEditorShowcase() {
-  const triggerRef = useTriggerRef()
   const [value, setValue] = useState(2.5)
   const [open, setOpen] = useState(false)
   return (
     <>
       <ShowcaseCard name="Tune editor modes" controls={<Text>Applied value: {value}</Text>}>
-        <View ref={triggerRef} collapsable={false}>
-          <OpenButton label="Edit threshold" onPress={() => setOpen(true)} />
-        </View>
+        <OpenButton label="Edit threshold" onPress={() => setOpen(true)} />
       </ShowcaseCard>
       <FieldEditorPopover
         target={
           open
             ? {
-                triggerRef,
                 label: 'Threshold Angle Up',
                 fieldId: 'atr_threshold_up',
                 value,

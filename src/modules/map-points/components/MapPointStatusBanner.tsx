@@ -1,12 +1,14 @@
 import { WarningCircleIcon } from 'phosphor-react-native'
-import { StyleSheet, View } from 'react-native'
+import { View } from 'react-native'
 
 import { Text } from '@/components/base/Text'
 import { theme } from '@/constants/theme'
+import { createThemedStyles } from '@/hooks/createThemedStyles'
 import { useMapStore } from '@/modules/map/store/mapStore'
 import { useMapPointStore } from '@/modules/map-points/store/mapPointStore'
 
 export function MapPointStatusBanner({ top }: { top: number }) {
+  const styles = useStyles()
   const mapPointError = useMapPointStore((state) => state.error)
   const directionPointError = useMapStore((state) => state.error)
   const truncated = useMapPointStore((state) => state.truncated)
@@ -17,23 +19,25 @@ export function MapPointStatusBanner({ top }: { top: number }) {
   if (!message) return null
 
   return (
-    <View
-      pointerEvents="none"
-      style={[styles.banner, { top }, error ? styles.error : styles.notice]}
-    >
+    <View pointerEvents="none" style={[styles.banner, { top }, error ? styles.error : null]}>
       <WarningCircleIcon
         size={15}
         color={error ? theme.status.error.text : theme.neutral.textSecondary}
         weight="fill"
       />
-      <Text style={[styles.text, error ? styles.errorText : undefined]} numberOfLines={2}>
+      <Text
+        variant="hint"
+        tone={error ? 'error' : 'secondary'}
+        style={styles.text}
+        numberOfLines={2}
+      >
         {message}
       </Text>
     </View>
   )
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((t) => ({
   banner: {
     position: 'absolute',
     left: 16,
@@ -43,24 +47,16 @@ const styles = StyleSheet.create({
     gap: 8,
     paddingVertical: 8,
     paddingHorizontal: 12,
-    borderRadius: 12,
+    borderRadius: theme.radius.md,
     borderWidth: 1,
-  },
-  notice: {
-    backgroundColor: theme.alpha(theme.neutral.bg, 0.85),
-    borderColor: theme.neutral.border,
+    backgroundColor: t.alpha(t.neutral.bg, 0.85),
+    borderColor: t.neutral.border,
   },
   error: {
-    backgroundColor: theme.alpha(theme.status.error.bg, 0.85),
-    borderColor: theme.status.error.border,
+    backgroundColor: t.alpha(t.status.error.bg, 0.85),
+    borderColor: t.status.error.border,
   },
   text: {
     flex: 1,
-    fontFamily: theme.font('500'),
-    fontSize: 12,
-    color: theme.neutral.textSecondary,
   },
-  errorText: {
-    color: theme.status.error.text,
-  },
-})
+}))

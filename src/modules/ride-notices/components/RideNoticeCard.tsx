@@ -1,10 +1,11 @@
 import type { ReactNode } from 'react'
 import { InfoIcon, MapPinIcon, WarningIcon, WarningOctagonIcon, XIcon } from 'phosphor-react-native'
-import { Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native'
+import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native'
 import type { RideNotice } from 'vescape-core'
 
 import { IconButton } from '@/components/base/IconButton'
 import { Text } from '@/components/base/Text'
+import { Touchable } from '@/components/base/Touchable'
 import { theme, type ThemeColor } from '@/constants/theme'
 import { fmtTimeAgo } from '@/helpers/format'
 import { distanceMeters } from '@/helpers/mapGeometry'
@@ -74,8 +75,8 @@ export function RideNoticeCard({
   }
 
   return (
-    <Pressable
-      accessibilityRole="button"
+    <Touchable
+      feedback="none"
       accessibilityHint={target && onShowOnMap ? 'Shows it on the map' : 'Dismisses it'}
       onPress={open}
       style={[
@@ -89,18 +90,20 @@ export function RideNoticeCard({
         {look?.icon ?? <severity.Icon size={28} color={tone.color} weight="fill" />}
       </View>
       <View style={styles.body}>
-        <Text style={styles.title} numberOfLines={2}>
+        <Text variant="heading" numberOfLines={2}>
           {look?.title ?? notice.title}
         </Text>
         {notice.details ? (
-          <Text style={styles.details} numberOfLines={3}>
+          <Text variant="paragraph" tone="secondary" numberOfLines={3}>
             {notice.details}
           </Text>
         ) : null}
-        <Text style={styles.meta} numberOfLines={1}>
+        <Text variant="hint" tone="secondary" numberOfLines={1}>
           {meta}
           {moreCount > 0 ? (
-            <Text style={[styles.more, { color: tone.text }]}>{`  +${moreCount}`}</Text>
+            <Text variant="hint" weight="700" style={{ color: tone.text }}>
+              {`  +${moreCount}`}
+            </Text>
           ) : null}
         </Text>
       </View>
@@ -118,7 +121,7 @@ export function RideNoticeCard({
         accessibilityLabel="Dismiss notice"
         onPress={() => onDismiss(notice.id, notice.rev)}
       />
-    </Pressable>
+    </Touchable>
   )
 }
 
@@ -150,24 +153,5 @@ const styles = StyleSheet.create({
   wash: {
     ...StyleSheet.absoluteFill,
     borderRadius: 15,
-  },
-  title: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: theme.neutral.textPrimary,
-  },
-  details: {
-    fontSize: 13,
-    fontWeight: '500',
-    lineHeight: 18,
-    color: theme.neutral.textSecondary,
-  },
-  meta: {
-    fontSize: 12,
-    fontWeight: '500',
-    color: theme.neutral.textSecondary,
-  },
-  more: {
-    fontWeight: '700',
   },
 })

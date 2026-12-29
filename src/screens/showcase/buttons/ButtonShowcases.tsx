@@ -333,6 +333,24 @@ export function ButtonShowcase() {
             disabled={disabled}
           />
         </View>
+        <View style={{ flexDirection: 'row', gap: 16 }}>
+          <Button
+            label="Link"
+            variant="link"
+            onPress={() => {}}
+            loading={loading}
+            disabled={disabled}
+          />
+          <Button
+            label="Reset"
+            variant="link"
+            icon={TrashIcon}
+            accent={theme.status.error.color}
+            onPress={() => {}}
+            loading={loading}
+            disabled={disabled}
+          />
+        </View>
       </View>
     </ShowcaseCard>
   )

@@ -1,9 +1,10 @@
 import { useEffect } from 'react'
-import { Pressable, StyleSheet, View } from 'react-native'
+import { StyleSheet, View } from 'react-native'
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated'
 import type { Icon } from 'phosphor-react-native'
 
 import { Text } from '@/components/base/Text'
+import { Touchable } from '@/components/base/Touchable'
 import { useAccent } from '@/components/controls/accent'
 import { theme, type ThemeColor } from '@/constants/theme'
 import { useResolvedColor, useResolvedNeutralColors } from '@/hooks/useTheme'
@@ -78,21 +79,20 @@ export function PillChoiceRow<T extends string | number | null>({
         const active = option.value === value
         const tone = active ? accentColor : neutral.textMuted
         return (
-          <Pressable
+          <Touchable
             key={String(option.value)}
             style={styles.segment}
-            accessibilityRole="button"
-            accessibilityState={{ selected: active, disabled }}
+            selected={active}
             disabled={disabled}
             onPress={() => onChange(option.value)}
           >
             {option.icon ? (
               <option.icon size={14} color={tone} weight={active ? 'fill' : 'regular'} />
             ) : null}
-            <Text style={[styles.label, { color: tone }]} numberOfLines={1}>
+            <Text variant="detail" weight="800" style={{ color: tone }} numberOfLines={1}>
               {option.label}
             </Text>
-          </Pressable>
+          </Touchable>
         )
       })}
     </View>
@@ -129,9 +129,5 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: 5,
     paddingHorizontal: 4,
-  },
-  label: {
-    fontSize: 13,
-    fontWeight: '800',
   },
 })

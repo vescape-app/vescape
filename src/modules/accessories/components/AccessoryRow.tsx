@@ -1,10 +1,12 @@
-import { Pressable, StyleSheet, View } from 'react-native'
+import { StyleSheet, View } from 'react-native'
 
+import { IconTile } from '@/components/base/IconTile'
+import { ListRow } from '@/components/base/ListRow'
 import { Text } from '@/components/base/Text'
 import { AccessoryIcon } from '@/modules/accessories/constants/accessoryIcon'
 import { accessoryStatusCopy } from '@/modules/accessories/lib/accessoryStatus'
 import type { AccessoryLinkPhase } from 'vescape-core'
-import { interaction, theme } from '@/constants/theme'
+import { theme } from '@/constants/theme'
 import { useResolvedNeutralColors } from '@/hooks/useTheme'
 
 const TONE = {
@@ -30,98 +32,55 @@ export function AccessoryRow({ name, detail, phase, needsSetup, onPress }: Acces
   const live = phase === 'connected' && !warn
 
   return (
-    <Pressable
-      style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityLabel={`${name}, ${label}`}
-      testID={`accessory-row-${name}`}
-    >
-      <View
-        style={[
-          styles.icon,
-          { borderColor: theme.alpha(neutral.border, 0.6) },
-          (live || warn) && { borderColor: theme.alpha(tone, 0.3) },
-        ]}
-      >
-        <AccessoryIcon
-          size={16}
-          color={live || warn ? tone : theme.neutral.textMuted}
+    <ListRow
+      density="compact"
+      leading={
+        <IconTile
+          icon={AccessoryIcon}
+          color={live || warn ? tone : neutral.textMuted}
           weight="regular"
+          outline={live || warn ? theme.alpha(tone, 0.3) : theme.alpha(neutral.border, 0.6)}
         />
-      </View>
-      <View style={styles.info}>
-        <Text style={styles.name} numberOfLines={1}>
-          {name}
-        </Text>
+      }
+      label={name}
+      truncate
+      meta={
         <View style={styles.metaLine}>
           <View
             style={[
               styles.dot,
-              {
-                borderColor: tone,
-                backgroundColor: live ? tone : 'transparent',
-              },
+              { borderColor: tone, backgroundColor: live ? tone : 'transparent' },
             ]}
           />
-          <Text style={[styles.meta, { color: tone }]}>{label}</Text>
+          <Text variant="caption" style={{ color: tone }}>
+            {label}
+          </Text>
           {detail ? (
-            <>
-              <Text style={styles.meta}>·</Text>
-              <Text style={styles.meta} numberOfLines={1}>
-                {detail}
-              </Text>
-            </>
+            <Text variant="caption" tone="dim" style={styles.detail} numberOfLines={1}>
+              · {detail}
+            </Text>
           ) : null}
         </View>
-      </View>
-    </Pressable>
+      }
+      chevron={false}
+      onPress={onPress}
+      accessibilityLabel={`${name}, ${label}`}
+      testID={`accessory-row-${name}`}
+    />
   )
 }
 
 const styles = StyleSheet.create({
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 10,
-    paddingHorizontal: 10,
-    borderRadius: 10,
-    gap: 10,
-  },
-  rowPressed: {
-    backgroundColor: interaction.pressedBg,
-  },
-  icon: {
-    width: 32,
-    height: 32,
-    borderRadius: 8,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  info: {
-    flex: 1,
-    gap: 3,
-  },
-  name: {
-    color: theme.neutral.textSecondary,
-    fontSize: 14,
-    fontWeight: '600',
-  },
   metaLine: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
+    gap: theme.space.xs,
   },
   dot: {
     width: 7,
     height: 7,
-    borderRadius: 3.5,
+    borderRadius: theme.radius.pill,
     borderWidth: 1.5,
   },
-  meta: {
-    color: theme.neutral.textDim,
-    fontSize: 11,
-    lineHeight: 14,
-  },
+  detail: { flexShrink: 1 },
 })

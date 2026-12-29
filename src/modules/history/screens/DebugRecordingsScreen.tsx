@@ -1,15 +1,15 @@
 import { formatDateTime } from '@/helpers/time'
 import { useUserPreferences } from '@/hooks/useUserPreferences'
 import { useState } from 'react'
-import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native'
+import { ActivityIndicator, StyleSheet, View } from 'react-native'
 import { InlineError } from '@/components/base/InlineError'
-import { PageScrollView } from '@/components/base/PageScrollView'
+import { Page } from '@/components/base/Page'
 import { Text } from '@/components/base/Text'
 import { BluetoothIcon, PackageIcon, RecordIcon, TrashIcon } from 'phosphor-react-native'
 import { router } from 'expo-router'
 
 import { Button } from '@/components/base/Button'
-import { Switch } from '@/components/controls/Switch'
+import { IconButton } from '@/components/base/IconButton'
 import { ConfirmModal } from '@/components/modals/ConfirmModal'
 import { IconHero } from '@/components/settings/IconHero'
 import { SettingsCard } from '@/components/settings/SettingsCard'
@@ -59,7 +59,7 @@ export function DebugRecordingsScreen() {
 
   return (
     <>
-      <PageScrollView contentContainerStyle={styles.content}>
+      <Page padding="lg" gap="sm">
         <IconHero
           icons={DEBUG_RECORDINGS_ICONS}
           description="Capture raw BLE packets, connection states, and location for diagnosis."
@@ -73,11 +73,13 @@ export function DebugRecordingsScreen() {
             iconColor={theme.status.warning.color}
             label="Record future sessions"
             hint="Applies to every new board session until disabled"
-            right={<Switch value={debug.enabled} onValueChange={debug.setEnabled} />}
+            control="switch"
+            checked={debug.enabled}
+            onPress={() => debug.setEnabled(!debug.enabled)}
           />
         </SettingsCard>
 
-        <Text style={styles.replayBoardText}>
+        <Text variant="detail" tone="muted" style={styles.replayBoardText}>
           {replayBoardName
             ? `Replays play as ${replayBoardName}, through a full Board Session.`
             : 'Select a Board to replay a recording on it.'}
@@ -85,16 +87,21 @@ export function DebugRecordingsScreen() {
 
         <View style={styles.recordingsHeading}>
           <SettingsSectionTitle>Recordings</SettingsSectionTitle>
-          <Pressable onPress={debug.refresh} disabled={debug.loading}>
-            <Text style={styles.refreshText}>{debug.loading ? 'Loading...' : 'Refresh'}</Text>
-          </Pressable>
+          <Button
+            variant="link"
+            label={debug.loading ? 'Loading...' : 'Refresh'}
+            disabled={debug.loading}
+            onPress={debug.refresh}
+          />
         </View>
 
         <InlineError message={debug.error} selectable />
         {debug.loading && debug.recordings.length === 0 ? (
           <ActivityIndicator color={theme.palette.sky.color} />
         ) : debug.recordings.length === 0 ? (
-          <Text style={styles.emptyText}>No debug recordings yet.</Text>
+          <Text variant="detail" tone="muted" style={styles.emptyText}>
+            No debug recordings yet.
+          </Text>
         ) : (
           <SettingsCard>
             {debug.recordings.map((recording) => (
@@ -115,18 +122,15 @@ export function DebugRecordingsScreen() {
                       disabled={debug.busy}
                       onPress={() => void debug.exportRecording(recording.name)}
                     />
-                    <Pressable
-                      hitSlop={8}
+                    <IconButton
+                      icon={TrashIcon}
+                      variant="ghost"
+                      iconColor={theme.status.error.color}
+                      loading={debug.isPending('delete', recording.name)}
                       disabled={debug.busy}
+                      accessibilityLabel={`Delete ${recording.name}`}
                       onPress={() => setPendingDelete(recording.name)}
-                      style={styles.deleteButton}
-                    >
-                      {debug.isPending('delete', recording.name) ? (
-                        <ActivityIndicator size="small" color={theme.status.error.color} />
-                      ) : (
-                        <TrashIcon size={20} color={theme.status.error.color} />
-                      )}
-                    </Pressable>
+                    />
                   </View>
                 }
               />
@@ -151,7 +155,7 @@ export function DebugRecordingsScreen() {
             </SettingsCard>
           </>
         )}
-      </PageScrollView>
+      </Page>
       <ConfirmModal
         visible={pendingDelete != null}
         title="Delete recording?"
@@ -167,42 +171,16 @@ export function DebugRecordingsScreen() {
 }
 
 const styles = StyleSheet.create({
-  content: {
-    flexGrow: 1,
-    padding: 16,
-    gap: 8,
-    backgroundColor: theme.neutral.bg,
-  },
   rowActions: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-  },
-  deleteButton: {
-    width: 32,
-    height: 32,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   recordingsHeading: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
   },
-  refreshText: {
-    color: theme.palette.sky.color,
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  replayBoardText: {
-    color: theme.neutral.textMuted,
-    fontSize: 13,
-    paddingHorizontal: 4,
-  },
-  emptyText: {
-    color: theme.neutral.textMuted,
-    fontSize: 13,
-    textAlign: 'center',
-    paddingVertical: 20,
-  },
+  replayBoardText: { paddingHorizontal: 4 },
+  emptyText: { textAlign: 'center', paddingVertical: 20 },
 })

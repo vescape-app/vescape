@@ -1,13 +1,13 @@
 import { TrashIcon } from 'phosphor-react-native'
 import { useState } from 'react'
-import { Keyboard, Modal, Platform, Pressable, StyleSheet, TextInput, View } from 'react-native'
+import { Keyboard, Modal, Platform, StyleSheet, View } from 'react-native'
 import type { MapPoint, MapPointPatch } from 'vescape-core'
 
+import { Button } from '@/components/base/Button'
+import { IconButton } from '@/components/base/IconButton'
 import { InlineError } from '@/components/base/InlineError'
-import { Text } from '@/components/base/Text'
-import { theme } from '@/constants/theme'
+import { Touchable } from '@/components/base/Touchable'
 import { useAsyncAction } from '@/hooks/useAsyncAction'
-import { useColoredAction, useResolvedNeutralColors } from '@/hooks/useTheme'
 import { useKeyboardLift } from '@/hooks/useKeyboardLift'
 import { MapPointMediaActions } from '@/modules/map-points/components/MapPointMediaAddButton'
 import { MapPointMediaPreview } from '@/modules/map-points/components/MapPointMediaPreview'
@@ -15,9 +15,8 @@ import {
   MapTargetActionRow,
   MapTargetEditHeader,
   MapTargetSheetFrame,
-  mapTargetSheetChromeStyles,
 } from '@/modules/map-points/components/mapTargetSheetChrome'
-import { mapSheetStyles } from '@/modules/map-points/components/mapSheetStyles'
+import { MapSheetInput } from '@/modules/map-points/components/MapSheet'
 import { MAP_POINT_MEDIA_ENABLED } from '@/modules/map-points/constants/mapPoints'
 import type { MapPointMediaController } from '@/modules/map-points/hooks/useMapPointMedia'
 import type { MapSelection } from '@/modules/map/lib/mapSelection'
@@ -48,9 +47,7 @@ export function MapTargetEditBody({
   const [description, setDescription] = useState(initial.description)
   const keyboardLift = useKeyboardLift(Platform.OS === 'ios')
   const sheetBottom = Math.max(bottom, keyboardLift + 12)
-  const deleteSurface = useColoredAction(theme.palette.red.color)
   const { run, pending, error } = useAsyncAction()
-  const neutral = useResolvedNeutralColors()
   const finishEditing = async () => {
     if (pending) return
     const patch: MapPointPatch = {}
@@ -73,7 +70,13 @@ export function MapTargetEditBody({
 
   return (
     <Modal transparent visible onRequestClose={close}>
-      <Pressable accessible={false} style={StyleSheet.absoluteFill} onPress={close} />
+      <Touchable
+        accessible={false}
+        accessibilityRole="none"
+        feedback="none"
+        style={StyleSheet.absoluteFill}
+        onPress={close}
+      />
       <View pointerEvents={pending ? 'none' : 'box-none'} style={StyleSheet.absoluteFill}>
         <MapTargetSheetFrame
           target={target}
@@ -83,26 +86,16 @@ export function MapTargetEditBody({
           onFocusTarget={onFocusTarget}
         >
           <View style={styles.draftFields}>
-            <TextInput
-              allowFontScaling={false}
+            <MapSheetInput
               value={description}
               onChangeText={setDescription}
               placeholder="Description"
-              placeholderTextColor={neutral.textMuted}
               multiline
-              style={[
-                mapTargetSheetChromeStyles.input,
-                styles.descriptionInput,
-                {
-                  backgroundColor: theme.alpha(neutral.bg, 0.75),
-                  borderColor: theme.alpha(neutral.textSecondary, 0.3),
-                  color: neutral.textPrimary,
-                },
-              ]}
+              style={styles.descriptionInput}
               accessibilityLabel="Map feature description"
             />
             {MAP_POINT_MEDIA_ENABLED ? (
-              <View style={mapTargetSheetChromeStyles.mediaBox}>
+              <View style={styles.mediaBox}>
                 <MapPointMediaPreview assets={media.assets} onRemove={media.remove} />
                 <MapPointMediaActions
                   loading={media.saving}
@@ -115,25 +108,18 @@ export function MapTargetEditBody({
           </View>
           <MapTargetActionRow>
             {onDelete ? (
-              <Pressable
-                accessibilityRole="button"
+              <IconButton
+                icon={TrashIcon}
+                size="md"
+                destructive
                 accessibilityLabel="Delete map feature"
                 onPress={onDelete}
-                style={({ pressed }) => [
-                  styles.deleteIconButton,
-                  { backgroundColor: deleteSurface, borderColor: theme.palette.red.color },
-                  pressed && mapSheetStyles.mapTargetNavigatePressed,
-                ]}
-              >
-                <TrashIcon size={18} color={theme.palette.red.light} weight="bold" />
-              </Pressable>
+              />
             ) : null}
             {error && (
               <View>
                 <InlineError message={error} />
-                <Pressable accessibilityRole="button" onPress={onDismiss}>
-                  <Text>Discard changes</Text>
-                </Pressable>
+                <Button variant="link" label="Discard changes" onPress={() => onDismiss?.()} />
               </View>
             )}
           </MapTargetActionRow>
@@ -144,14 +130,6 @@ export function MapTargetEditBody({
 }
 
 const styles = StyleSheet.create({
-  deleteIconButton: {
-    width: 46,
-    height: 46,
-    borderRadius: 23,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-  },
   descriptionInput: {
     minHeight: 72,
     paddingTop: 10,
@@ -159,5 +137,8 @@ const styles = StyleSheet.create({
   },
   draftFields: {
     gap: 8,
+  },
+  mediaBox: {
+    gap: 12,
   },
 })

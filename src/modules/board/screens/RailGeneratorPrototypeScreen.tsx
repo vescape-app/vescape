@@ -1,6 +1,6 @@
 /* eslint-disable react-hooks/immutability */
 import { useEffect, useMemo, useState } from 'react'
-import { StyleSheet, View, type LayoutChangeEvent } from 'react-native'
+import { View, type LayoutChangeEvent } from 'react-native'
 import * as Clipboard from 'expo-clipboard'
 import Svg, { Circle, G, Line, Path } from 'react-native-svg'
 import {
@@ -15,11 +15,13 @@ import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanima
 import { scheduleOnRN } from 'react-native-worklets'
 
 import { InlineError } from '@/components/base/InlineError'
-import { PageScrollView } from '@/components/base/PageScrollView'
+import { Page } from '@/components/base/Page'
 import { Button } from '@/components/base/Button'
+import { Card } from '@/components/base/Card'
 import { Text } from '@/components/base/Text'
 import { Input } from '@/components/forms/Input'
 import { theme } from '@/constants/theme'
+import { createThemedStyles } from '@/hooks/createThemedStyles'
 import { BoardAttitudeIndicator } from '@/modules/board/components/BoardAttitudeIndicator'
 import { PreviewAngleSlider } from '@/modules/board/components/PreviewAngleSlider'
 import { RAIL_THICKNESS } from '@/modules/board/lib/boardAttitudeGeometry'
@@ -46,6 +48,7 @@ function ValueSlider({
   onChange: (value: number) => void
 }) {
   'use no memo'
+  const styles = useStyles()
   const width = useSharedValue(0)
   const liveValue = useSharedValue(value)
 
@@ -116,6 +119,7 @@ function RailCanvas({
   yaw: ReturnType<typeof useSharedValue<number | null>>
   large?: boolean
 }) {
+  const styles = useStyles()
   const scale = large ? 1.55 : 1
   return (
     <View style={[styles.canvas, large && styles.canvasLarge]}>
@@ -173,11 +177,15 @@ function RailCanvas({
         ))}
       </Svg>
       <View style={styles.previewTopControl}>
-        <Text style={styles.previewAxisLabel}>FRONT / BACK</Text>
+        <Text variant="micro" weight="700" tone="muted">
+          FRONT / BACK
+        </Text>
         <PreviewAngleSlider value={yaw} />
       </View>
       <View style={styles.previewRightControl}>
-        <Text style={styles.previewAxisLabel}>ROLL</Text>
+        <Text variant="micro" weight="700" tone="muted">
+          ROLL
+        </Text>
         <PreviewAngleSlider value={roll} vertical />
       </View>
     </View>
@@ -185,6 +193,7 @@ function RailCanvas({
 }
 
 export function RailGeneratorPrototypeScreen() {
+  const styles = useStyles()
   const [points, setPoints] = useState<Point[]>([
     [14, CENTER_Y],
     [194, CENTER_Y],
@@ -317,144 +326,150 @@ export function RailGeneratorPrototypeScreen() {
   const canAddPoint = points[insertionGap + 1]![0] - points[insertionGap]![0] >= 8
 
   return (
-    <View style={styles.screen}>
-      <PageScrollView contentContainerStyle={styles.content}>
-        <RailCanvas
-          points={points}
-          smoothing={smoothing}
-          selected={selected}
-          onSelect={setSelected}
-          thickness={thickness}
-          pointThicknesses={previewThicknesses}
-          previewPoints={previewPoints}
-          pitch={previewPitch}
-          roll={previewRoll}
-          yaw={previewYaw}
-          large
+    <Page padding="lg" gap="lg">
+      <RailCanvas
+        points={points}
+        smoothing={smoothing}
+        selected={selected}
+        onSelect={setSelected}
+        thickness={thickness}
+        pointThicknesses={previewThicknesses}
+        previewPoints={previewPoints}
+        pitch={previewPitch}
+        roll={previewRoll}
+        yaw={previewYaw}
+        large
+      />
+
+      <View style={styles.actions}>
+        <Button
+          label="Add point"
+          icon={PlusIcon}
+          disabled={!canAddPoint}
+          onPress={addPoint}
+          style={styles.action}
         />
+        <Button
+          label="Remove point"
+          icon={MinusIcon}
+          variant="secondary"
+          disabled={points.length <= 2}
+          onPress={() => removePoint(selected)}
+          style={styles.action}
+        />
+      </View>
 
-        <View style={styles.actions}>
+      <View style={styles.controls}>
+        <Text variant="hint" weight="700" tone="secondary">
+          Point {selected + 1} · x {points[selected]?.[0]} · height{' '}
+          {CENTER_Y - (points[selected]?.[1] ?? CENTER_Y)}
+        </Text>
+        <Text variant="caption" weight="700" tone="muted" style={styles.sliderLabel}>
+          Horizontal position
+        </Text>
+        <ValueSlider
+          value={points[selected]?.[0] ?? 14}
+          min={selected === 0 ? 4 : points[selected - 1]![0] + 4}
+          max={selected === points.length - 1 ? 204 : points[selected + 1]![0] - 4}
+          onChange={(value) => setHorizontal(selected, value)}
+        />
+        <Text variant="caption" weight="700" tone="muted" style={styles.sliderLabel}>
+          Height
+        </Text>
+        <ValueSlider
+          value={CENTER_Y - (points[selected]?.[1] ?? CENTER_Y)}
+          min={-14}
+          max={14}
+          onChange={(value) => setHeight(selected, value)}
+        />
+        <Text variant="caption" weight="700" tone="muted" style={styles.sliderLabel}>
+          Corner smoothing
+        </Text>
+        <ValueSlider
+          value={smoothing[selected] ?? 0}
+          min={0}
+          max={100}
+          onChange={(value) => setCornerSmoothing(selected, value)}
+        />
+        <Text variant="caption" weight="700" tone="muted" style={styles.sliderLabel}>
+          Point P{selected + 1} thickness · {pointThicknesses[selected]}
+        </Text>
+        <ValueSlider
+          value={pointThicknesses[selected] ?? thickness}
+          min={12}
+          max={40}
+          onChange={(value) =>
+            setPointThicknesses((current) =>
+              current.map((amount, index) => (index === selected ? value : amount)),
+            )
+          }
+        />
+        <Text variant="caption" weight="700" tone="muted" style={styles.sliderLabel}>
+          All points thickness · {thickness}
+        </Text>
+        <ValueSlider
+          value={thickness}
+          min={12}
+          max={40}
+          onChange={(value) => {
+            setThickness(value)
+            setPointThicknesses((current) => current.map(() => value))
+          }}
+        />
+      </View>
+
+      <Card style={styles.output}>
+        <Text variant="caption" weight="800" tone="muted" style={styles.outputLabel}>
+          PRESET · EDIT, COPY OR PASTE
+        </Text>
+        <Input
+          value={presetText}
+          onChangeText={(value) => {
+            setPresetText(value)
+            setPresetError(null)
+          }}
+          multiline
+          autoCapitalize="none"
+          autoCorrect={false}
+          style={styles.outputInput}
+        />
+        <InlineError message={presetError} />
+        <View style={styles.presetActions}>
           <Button
-            label="Add point"
-            icon={PlusIcon}
-            disabled={!canAddPoint}
-            onPress={addPoint}
-            style={styles.action}
+            label="Copy"
+            icon={CopyIcon}
+            size="sm"
+            onPress={() => void Clipboard.setStringAsync(output)}
+            style={styles.presetAction}
           />
           <Button
-            label="Remove point"
-            icon={MinusIcon}
+            label="Paste"
+            icon={ClipboardTextIcon}
+            size="sm"
             variant="secondary"
-            disabled={points.length <= 2}
-            onPress={() => removePoint(selected)}
-            style={styles.action}
-          />
-        </View>
-
-        <View style={styles.controls}>
-          <Text style={styles.controlLabel}>
-            Point {selected + 1} · x {points[selected]?.[0]} · height{' '}
-            {CENTER_Y - (points[selected]?.[1] ?? CENTER_Y)}
-          </Text>
-          <Text style={styles.sliderLabel}>Horizontal position</Text>
-          <ValueSlider
-            value={points[selected]?.[0] ?? 14}
-            min={selected === 0 ? 4 : points[selected - 1]![0] + 4}
-            max={selected === points.length - 1 ? 204 : points[selected + 1]![0] - 4}
-            onChange={(value) => setHorizontal(selected, value)}
-          />
-          <Text style={styles.sliderLabel}>Height</Text>
-          <ValueSlider
-            value={CENTER_Y - (points[selected]?.[1] ?? CENTER_Y)}
-            min={-14}
-            max={14}
-            onChange={(value) => setHeight(selected, value)}
-          />
-          <Text style={styles.sliderLabel}>Corner smoothing</Text>
-          <ValueSlider
-            value={smoothing[selected] ?? 0}
-            min={0}
-            max={100}
-            onChange={(value) => setCornerSmoothing(selected, value)}
-          />
-          <Text style={styles.sliderLabel}>
-            Point P{selected + 1} thickness · {pointThicknesses[selected]}
-          </Text>
-          <ValueSlider
-            value={pointThicknesses[selected] ?? thickness}
-            min={12}
-            max={40}
-            onChange={(value) =>
-              setPointThicknesses((current) =>
-                current.map((amount, index) => (index === selected ? value : amount)),
-              )
+            onPress={() =>
+              void Clipboard.getStringAsync().then((value) => {
+                setPresetText(value)
+                setPresetError(null)
+              })
             }
+            style={styles.presetAction}
           />
-          <Text style={styles.sliderLabel}>All points thickness · {thickness}</Text>
-          <ValueSlider
-            value={thickness}
-            min={12}
-            max={40}
-            onChange={(value) => {
-              setThickness(value)
-              setPointThicknesses((current) => current.map(() => value))
-            }}
+          <Button
+            label="Load"
+            icon={ArrowDownIcon}
+            size="sm"
+            variant="secondary"
+            onPress={loadPreset}
+            style={styles.presetAction}
           />
         </View>
-
-        <View style={styles.output}>
-          <Text style={styles.outputLabel}>PRESET · EDIT, COPY OR PASTE</Text>
-          <Input
-            value={presetText}
-            onChangeText={(value) => {
-              setPresetText(value)
-              setPresetError(null)
-            }}
-            multiline
-            autoCapitalize="none"
-            autoCorrect={false}
-            style={styles.outputInput}
-          />
-          <InlineError message={presetError} />
-          <View style={styles.presetActions}>
-            <Button
-              label="Copy"
-              icon={CopyIcon}
-              size="sm"
-              onPress={() => void Clipboard.setStringAsync(output)}
-              style={styles.presetAction}
-            />
-            <Button
-              label="Paste"
-              icon={ClipboardTextIcon}
-              size="sm"
-              variant="secondary"
-              onPress={() =>
-                void Clipboard.getStringAsync().then((value) => {
-                  setPresetText(value)
-                  setPresetError(null)
-                })
-              }
-              style={styles.presetAction}
-            />
-            <Button
-              label="Load"
-              icon={ArrowDownIcon}
-              size="sm"
-              variant="secondary"
-              onPress={loadPreset}
-              style={styles.presetAction}
-            />
-          </View>
-        </View>
-      </PageScrollView>
-    </View>
+      </Card>
+    </Page>
   )
 }
 
-const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: theme.neutral.bg },
-  content: { padding: 16, paddingBottom: 24, gap: 18 },
+const useStyles = createThemedStyles((t) => ({
   canvas: { height: 132, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
   canvasLarge: { height: 230 },
   boardPreview: { position: 'absolute', top: -52, alignSelf: 'center' },
@@ -467,20 +482,10 @@ const styles = StyleSheet.create({
     width: 30,
     alignItems: 'center',
   },
-  previewAxisLabel: {
-    color: theme.neutral.textMuted,
-    fontSize: 9,
-    fontWeight: '700',
-    letterSpacing: 0.3,
-  },
   actions: { flexDirection: 'row', gap: 10 },
   action: { flex: 1 },
   controls: { gap: 14 },
-  controlLabel: { color: theme.neutral.textSecondary, fontSize: 12, fontWeight: '700' },
   sliderLabel: {
-    color: theme.neutral.textMuted,
-    fontSize: 11,
-    fontWeight: '700',
     textTransform: 'uppercase',
     letterSpacing: 0.4,
   },
@@ -491,14 +496,14 @@ const styles = StyleSheet.create({
   sliderTrack: {
     height: 3,
     borderRadius: 2,
-    backgroundColor: theme.neutral.border,
+    backgroundColor: t.neutral.border,
   },
   sliderCenterMark: {
     position: 'absolute',
     left: '50%',
     width: 1,
     height: 10,
-    backgroundColor: theme.neutral.textMuted,
+    backgroundColor: t.neutral.textMuted,
   },
   sliderThumb: {
     position: 'absolute',
@@ -507,24 +512,17 @@ const styles = StyleSheet.create({
     height: THUMB_SIZE,
     borderRadius: THUMB_SIZE / 2,
     borderWidth: 2,
-    borderColor: theme.neutral.textPrimary,
-    backgroundColor: theme.palette.sky.color,
+    borderColor: t.neutral.textPrimary,
+    backgroundColor: t.palette.sky.color,
   },
   output: {
     gap: 8,
     padding: 14,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: theme.neutral.border,
-    backgroundColor: theme.neutral.surfaceDeep,
   },
   outputLabel: {
-    color: theme.neutral.textMuted,
-    fontSize: 11,
-    fontWeight: '800',
     letterSpacing: 0.5,
   },
   outputInput: { minHeight: 92, fontFamily: 'monospace', fontSize: 11 },
   presetActions: { flexDirection: 'row', gap: 8 },
   presetAction: { flex: 1 },
-})
+}))

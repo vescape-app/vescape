@@ -3,7 +3,7 @@ import { useUserPreferences } from '@/hooks/useUserPreferences'
 import { TargetIcon } from 'phosphor-react-native'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { LayoutChangeEvent } from 'react-native'
-import { StyleSheet, View } from 'react-native'
+import { View } from 'react-native'
 import { Gesture, GestureDetector } from 'react-native-gesture-handler'
 import Animated, {
   cancelAnimation,
@@ -18,6 +18,7 @@ import { scheduleOnRN } from 'react-native-worklets'
 import { MonoValue } from '@/components/base/MonoValue'
 import { Text } from '@/components/base/Text'
 import { theme } from '@/constants/theme'
+import { createThemedStyles } from '@/hooks/createThemedStyles'
 import { useResolvedNeutralColors } from '@/hooks/useTheme'
 import {
   findClosestRainViewerFrameIndex,
@@ -85,6 +86,7 @@ function createRadarScrubGesture({
 
 export function WeatherRadarTimeline() {
   const { timeFormat } = useUserPreferences()
+  const styles = useStyles()
   const neutral = useResolvedNeutralColors()
   const frames = useRainViewerRadarStore((state) => state.frames)
   const fetchRadar = useRainViewerRadarStore((state) => state.fetch)
@@ -189,7 +191,9 @@ export function WeatherRadarTimeline() {
     <View style={styles.container}>
       <View style={styles.header}>
         <TargetIcon size={16} color={theme.weather.rain} weight="duotone" />
-        <Text style={[styles.title, { color: neutral.textSecondary }]}>Rain radar</Text>
+        <Text variant="detail" tone="secondary" weight="700" style={styles.title}>
+          Rain radar
+        </Text>
       </View>
       <MonoValue
         text={frameLabel}
@@ -205,7 +209,7 @@ export function WeatherRadarTimeline() {
           onLayout={handleTrackLayout}
           style={styles.track}
         >
-          <View style={[styles.guide, { backgroundColor: neutral.border }]}>
+          <View style={styles.guide}>
             <Animated.View style={[styles.fill, fillStyle]} />
           </View>
         </Animated.View>
@@ -214,7 +218,7 @@ export function WeatherRadarTimeline() {
   )
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((t) => ({
   container: {
     alignSelf: 'center',
     gap: 8,
@@ -229,8 +233,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   title: {
-    fontSize: 13,
-    fontWeight: '700',
     letterSpacing: 0.6,
   },
   track: {
@@ -239,15 +241,16 @@ const styles = StyleSheet.create({
     paddingTop: 4,
   },
   guide: {
+    backgroundColor: t.neutral.border,
     borderRadius: 999,
     height: LINE_WIDTH,
   },
   fill: {
-    backgroundColor: theme.palette.sky.color,
+    backgroundColor: t.palette.sky.color,
     borderRadius: 999,
     bottom: 0,
     left: 0,
     position: 'absolute',
     top: 0,
   },
-})
+}))

@@ -1,11 +1,12 @@
 import { useState } from 'react'
-import { Platform, Pressable, StyleSheet, View } from 'react-native'
+import { Platform, StyleSheet, View } from 'react-native'
 import DateTimePicker from '@expo/ui/community/datetime-picker'
 
 import { Text } from '@/components/base/Text'
+import { Touchable } from '@/components/base/Touchable'
 import { useAccent } from '@/components/controls/accent'
 import { inputBase } from '@/components/forms/Input'
-import { theme, type ThemeColor } from '@/constants/theme'
+import type { ThemeColor } from '@/constants/theme'
 import { formatDate } from '@/helpers/time'
 import { useResolvedColor, useResolvedControlColors } from '@/hooks/useTheme'
 import { useUserPreferences } from '@/hooks/useUserPreferences'
@@ -37,7 +38,9 @@ export function DateField({
 
   return (
     <View style={styles.row} testID={testID}>
-      <Text style={[styles.label, { color: theme.neutral.textSecondary }]}>{label}</Text>
+      <Text variant="body" tone="secondary" weight="600">
+        {label}
+      </Text>
       {Platform.OS === 'ios' ? (
         <DateTimePicker
           value={value}
@@ -50,8 +53,7 @@ export function DateField({
         />
       ) : (
         <>
-          <Pressable
-            accessibilityRole="button"
+          <Touchable
             accessibilityLabel={`${label} ${formattedValue}`}
             onPress={() => setDialogOpen(true)}
             style={[
@@ -59,8 +61,10 @@ export function DateField({
               { backgroundColor: control.background, borderColor: control.border },
             ]}
           >
-            <Text style={[styles.value, { color: control.text }]}>{formattedValue}</Text>
-          </Pressable>
+            <Text variant="label" style={{ color: control.text }}>
+              {formattedValue}
+            </Text>
+          </Touchable>
           {dialogOpen ? (
             <DateTimePicker
               value={value}
@@ -90,16 +94,8 @@ const styles = StyleSheet.create({
     gap: 12,
     minHeight: 44,
   },
-  label: {
-    fontSize: 14,
-    fontWeight: '600',
-  },
   field: {
     ...inputBase,
     paddingVertical: 8,
-  },
-  value: {
-    fontSize: 15,
-    fontWeight: '600',
   },
 })

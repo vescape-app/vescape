@@ -1,12 +1,12 @@
-import { PageScrollView } from '@/components/base/PageScrollView'
 import { useState } from 'react'
 import { StyleSheet, View } from 'react-native'
-import { SafeAreaView } from 'react-native-safe-area-context'
 
 import { TrashIcon } from 'phosphor-react-native'
 
+import { Page } from '@/components/base/Page'
 import { Text } from '@/components/base/Text'
 import { Button } from '@/components/base/Button'
+import { Card } from '@/components/base/Card'
 import { ConfirmModal } from '@/components/modals/ConfirmModal'
 import { IconHero } from '@/components/settings/IconHero'
 import { SettingsSectionTitle } from '@/components/settings/SettingsSectionTitle'
@@ -51,96 +51,96 @@ export function AccessoryDetailScreen({
 
   if (!accessory) {
     return (
-      <SafeAreaView style={styles.container} edges={[]}>
+      <Page scroll={false}>
         <EmptyState
           icons={ACCESSORY_ICONS}
           title="Accessory not found"
           description="This accessory is not saved on this phone. Add it again from the Board selector."
         />
-      </SafeAreaView>
+      </Page>
     )
   }
 
   const status = accessoryStatusCopy(accessory.phase)
 
   return (
-    <SafeAreaView style={styles.container} edges={[]}>
-      <PageScrollView contentContainerStyle={styles.content}>
-        <IconHero icons={ACCESSORY_ICONS} title={accessory.name} />
+    <Page gap="sm">
+      <IconHero icons={ACCESSORY_ICONS} title={accessory.name} />
 
-        {accessory.compatibility ? (
-          <AccessoryCompatibilityNotice
-            compatibility={accessory.compatibility}
-            supportedVersions={[]}
-          />
+      {accessory.compatibility ? (
+        <AccessoryCompatibilityNotice
+          compatibility={accessory.compatibility}
+          supportedVersions={[]}
+        />
+      ) : null}
+
+      {accessory.capabilitiesChanged ? (
+        <Text variant="note" tone="caution" style={styles.warning}>
+          This accessory now declares different limits than when it was added. Anything calibrated
+          against the old ones needs checking before it drives the board again.
+        </Text>
+      ) : null}
+
+      <SettingsSectionTitle>Connection</SettingsSectionTitle>
+      <Card raised>
+        <Fact label="Status" value={status.label} />
+        {accessory.error ? (
+          <Fact label="Last problem" value={linkErrorCopy(accessory.error)} />
         ) : null}
+        <Fact
+          label="Last connected"
+          value={
+            accessory.lastConnectedAt == null ? 'Not yet' : fmtTimeAgo(accessory.lastConnectedAt)
+          }
+        />
+      </Card>
 
-        {accessory.capabilitiesChanged ? (
-          <Text style={styles.warning}>
-            This accessory now declares different limits than when it was added. Anything calibrated
-            against the old ones needs checking before it drives the board again.
+      <SettingsSectionTitle>Identity</SettingsSectionTitle>
+      <Card raised>
+        <Fact label="Accessory ID" value={accessory.accessoryId} mono />
+        <Fact label="Firmware" value={accessory.firmwareVersion} />
+        <Fact
+          label="Protocol"
+          value={
+            accessory.protocolVersion == null
+              ? 'No common version'
+              : `v${accessory.protocolVersion}`
+          }
+        />
+        <Fact label="Added" value={fmtTimeAgo(accessory.enrolledAt)} />
+      </Card>
+
+      <SettingsSectionTitle>Capabilities</SettingsSectionTitle>
+      <Card raised>
+        {accessory.capabilities.length === 0 ? (
+          <Text variant="hint" tone="dim" style={styles.empty}>
+            This accessory declared no capabilities.
           </Text>
-        ) : null}
+        ) : (
+          accessory.capabilities.map((capability) => (
+            <AccessoryCapabilityRow
+              key={capability.id}
+              capability={capability}
+              phase={accessory.phase}
+              {...(capability.supported &&
+              (capability.type === 'ground_clearance' || capability.type === 'brake_light')
+                ? { onPress: () => onConfigureCapability?.(capability.id, capability.type) }
+                : {})}
+            />
+          ))
+        )}
+      </Card>
 
-        <SettingsSectionTitle>Connection</SettingsSectionTitle>
-        <View style={styles.card}>
-          <Fact label="Status" value={status.label} />
-          {accessory.error ? (
-            <Fact label="Last problem" value={linkErrorCopy(accessory.error)} />
-          ) : null}
-          <Fact
-            label="Last connected"
-            value={
-              accessory.lastConnectedAt == null ? 'Not yet' : fmtTimeAgo(accessory.lastConnectedAt)
-            }
-          />
-        </View>
-
-        <SettingsSectionTitle>Identity</SettingsSectionTitle>
-        <View style={styles.card}>
-          <Fact label="Accessory ID" value={accessory.accessoryId} mono />
-          <Fact label="Firmware" value={accessory.firmwareVersion} />
-          <Fact
-            label="Protocol"
-            value={
-              accessory.protocolVersion == null
-                ? 'No common version'
-                : `v${accessory.protocolVersion}`
-            }
-          />
-          <Fact label="Added" value={fmtTimeAgo(accessory.enrolledAt)} />
-        </View>
-
-        <SettingsSectionTitle>Capabilities</SettingsSectionTitle>
-        <View style={styles.card}>
-          {accessory.capabilities.length === 0 ? (
-            <Text style={styles.empty}>This accessory declared no capabilities.</Text>
-          ) : (
-            accessory.capabilities.map((capability) => (
-              <AccessoryCapabilityRow
-                key={capability.id}
-                capability={capability}
-                phase={accessory.phase}
-                {...(capability.supported &&
-                (capability.type === 'ground_clearance' || capability.type === 'brake_light')
-                  ? { onPress: () => onConfigureCapability?.(capability.id, capability.type) }
-                  : {})}
-              />
-            ))
-          )}
-        </View>
-
-        <View style={styles.forgetRow}>
-          <Button
-            label="Forget accessory"
-            variant="secondary"
-            size="sm"
-            icon={TrashIcon}
-            onPress={() => showConfirm(true)}
-            testID="accessory-forget"
-          />
-        </View>
-      </PageScrollView>
+      <View style={styles.forgetRow}>
+        <Button
+          label="Forget accessory"
+          variant="secondary"
+          size="sm"
+          icon={TrashIcon}
+          onPress={() => showConfirm(true)}
+          testID="accessory-forget"
+        />
+      </View>
       <ConfirmModal
         visible={confirming}
         title="Forget accessory"
@@ -152,15 +152,24 @@ export function AccessoryDetailScreen({
         onConfirm={onForget}
         onCancel={() => showConfirm(false)}
       />
-    </SafeAreaView>
+    </Page>
   )
 }
 
 function Fact({ label, value, mono }: { label: string; value: string; mono?: boolean }) {
   return (
     <View style={styles.fact}>
-      <Text style={styles.factLabel}>{label}</Text>
-      <Text style={[styles.factValue, mono && styles.factValueMono]} numberOfLines={1}>
+      <Text variant="hint" tone="muted" weight="600">
+        {label}
+      </Text>
+      <Text
+        variant={mono ? 'caption' : 'hint'}
+        weight={mono ? '600' : undefined}
+        mono={mono}
+        tone="secondary"
+        style={styles.factValue}
+        numberOfLines={1}
+      >
         {value}
       </Text>
     </View>
@@ -168,37 +177,16 @@ function Fact({ label, value, mono }: { label: string; value: string; mono?: boo
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: theme.neutral.bg },
-  content: { padding: 12, gap: 8, paddingBottom: 40 },
-  card: {
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: theme.neutral.border,
-    backgroundColor: theme.neutral.surface,
-    overflow: 'hidden',
-  },
   fact: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 12,
+    gap: theme.space.md,
     paddingHorizontal: 14,
     paddingVertical: 11,
   },
-  factLabel: { color: theme.neutral.textMuted, fontSize: 12, fontWeight: '600' },
-  factValue: { flexShrink: 1, color: theme.neutral.textSecondary, fontSize: 12 },
-  factValueMono: { fontFamily: theme.mono('600'), fontSize: 11 },
-  warning: {
-    color: theme.status.caution.text,
-    fontSize: 12,
-    lineHeight: 17,
-    paddingHorizontal: 4,
-  },
-  empty: {
-    color: theme.neutral.textDim,
-    fontSize: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-  },
+  factValue: { flexShrink: 1 },
+  warning: { paddingHorizontal: theme.space.xs },
+  empty: { paddingHorizontal: 14, paddingVertical: theme.space.md },
   forgetRow: { alignItems: 'center', paddingTop: 40 },
 })

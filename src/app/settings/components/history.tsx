@@ -1,6 +1,5 @@
-import { PageScrollView } from '@/components/base/PageScrollView'
+import { Page } from '@/components/base/Page'
 import { StyleSheet, View } from 'react-native'
-import { SafeAreaView } from 'react-native-safe-area-context'
 import { useState } from 'react'
 
 import { SurfaceProvider } from '@/components/controls/surface'
@@ -207,25 +206,21 @@ function HistoryRideLabelShowcase() {
 
 export default function HistoryComponentsPage() {
   return (
-    <SafeAreaView style={styles.container} edges={[]}>
-      <PageScrollView contentContainerStyle={styles.content}>
-        <IconHero
-          icons={SHOWCASE_ICONS.history}
-          description="RouteSparkline, RidePreviewCard, RidePreviewStrip, HistoryRideRow, HistoryRideLabel."
-        />
-        <HistoryRideLabelShowcase />
-        <ProfileStatsDetailsShowcase />
-        <RidePreviewCardShowcase />
-        <RouteSparklineShowcase />
-        <HistoryRideRowShowcase />
-      </PageScrollView>
-    </SafeAreaView>
+    <Page>
+      <IconHero
+        icons={SHOWCASE_ICONS.history}
+        description="RouteSparkline, RidePreviewCard, RidePreviewStrip, HistoryRideRow, HistoryRideLabel."
+      />
+      <HistoryRideLabelShowcase />
+      <ProfileStatsDetailsShowcase />
+      <RidePreviewCardShowcase />
+      <RouteSparklineShowcase />
+      <HistoryRideRowShowcase />
+    </Page>
   )
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: theme.neutral.bg },
-  content: { padding: 12, gap: 12, paddingBottom: 40 },
   surfacePair: { gap: 10 },
   neutralStage: {
     backgroundColor: theme.neutral.surface,

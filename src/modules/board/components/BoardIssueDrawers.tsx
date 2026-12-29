@@ -1,9 +1,9 @@
-import type { View } from 'react-native'
 import { EngineIcon, WarningDiamondIcon } from 'phosphor-react-native'
 
 import { BoardWarningsSheet } from '@/modules/board/components/BoardWarningsSheet'
 import { VescFaultsSheet } from '@/modules/board/components/VescFaultsSheet'
 import { EdgeDrawer } from '@/components/overlays/EdgeDrawer'
+import type { Overlay } from '@/components/overlays/useOverlay'
 import { severityStatus } from '@/modules/board/constants/boardWarnings'
 import type { BoardIssues } from '@/modules/board/hooks/useBoardIssues'
 import { theme } from '@/constants/theme'
@@ -11,46 +11,34 @@ import { theme } from '@/constants/theme'
 interface BoardIssueDrawersProps {
   issues: BoardIssues
   activeBoardId: string | null
-  warningsOpen: boolean
-  faultsOpen: boolean
-  warningTriggerRef: React.RefObject<View | null>
-  faultTriggerRef: React.RefObject<View | null>
-  onCloseWarnings: () => void
-  onCloseFaults: () => void
+  warningsDrawer: Overlay
+  faultsDrawer: Overlay
 }
 
 export function BoardIssueDrawers({
   issues,
   activeBoardId,
-  warningsOpen,
-  faultsOpen,
-  warningTriggerRef,
-  faultTriggerRef,
-  onCloseWarnings,
-  onCloseFaults,
+  warningsDrawer,
+  faultsDrawer,
 }: BoardIssueDrawersProps) {
   return (
     <>
       {issues.warningsEnabled && activeBoardId && (
         <EdgeDrawer
-          visible={warningsOpen}
-          triggerRef={warningTriggerRef}
+          {...warningsDrawer.props}
           title="Warnings"
           icon={EngineIcon}
           iconColor={severityStatus(issues.severity ?? 'warn').color}
-          onClose={onCloseWarnings}
         >
           <BoardWarningsSheet boardId={activeBoardId} warnings={issues.warnings} />
         </EdgeDrawer>
       )}
       {issues.faultsEnabled && activeBoardId && (
         <EdgeDrawer
-          visible={faultsOpen}
-          triggerRef={faultTriggerRef}
+          {...faultsDrawer.props}
           title="VESC faults"
           icon={WarningDiamondIcon}
           iconColor={theme.status.caution.color}
-          onClose={onCloseFaults}
         >
           <VescFaultsSheet key={activeBoardId} boardId={activeBoardId} faults={issues.faults} />
         </EdgeDrawer>

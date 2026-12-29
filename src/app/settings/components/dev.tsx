@@ -1,6 +1,5 @@
-import { PageScrollView } from '@/components/base/PageScrollView'
+import { Page } from '@/components/base/Page'
 import { StyleSheet, View } from 'react-native'
-import { SafeAreaView } from 'react-native-safe-area-context'
 import { useState } from 'react'
 
 import { Text } from '@/components/base/Text'
@@ -8,13 +7,14 @@ import { IconHero } from '@/components/settings/IconHero'
 import { ShowcaseCard } from '@/components/dev/ShowcaseCard'
 import { ChipRow, ToggleRow, ValueRow } from '@/components/dev/ShowcaseControls'
 import { DevBadge } from '@/modules/diagnostics/components/DevBadge'
-import { theme } from '@/constants/theme'
 import { SHOWCASE_ICONS } from '@/screens/showcase/showcaseIcons'
 
 function DevBadgeShowcase() {
   return (
     <ShowcaseCard name="DevBadge">
-      <Text style={styles.caption}>Tap to expand · long press hides it for a minute</Text>
+      <Text variant="detail" style={styles.caption}>
+        Tap to expand · long press hides it for a minute
+      </Text>
       <View style={styles.badgeStage}>
         <DevBadge />
       </View>
@@ -42,7 +42,7 @@ function ShowcaseControlsShowcase() {
         </>
       }
     >
-      <Text style={styles.caption}>
+      <Text variant="detail" style={styles.caption}>
         The controls strip every showcase card uses. Card body above, controls below.
       </Text>
     </ShowcaseCard>
@@ -51,22 +51,18 @@ function ShowcaseControlsShowcase() {
 
 export default function DevComponentsPage() {
   return (
-    <SafeAreaView style={styles.container} edges={[]}>
-      <PageScrollView contentContainerStyle={styles.content}>
-        <IconHero
-          icons={SHOWCASE_ICONS.dev}
-          description="DevBadge, ShowcaseCard, ShowcaseControls: dev-only surfaces and the scaffolding this browser is built from."
-        />
-        <DevBadgeShowcase />
-        <ShowcaseControlsShowcase />
-      </PageScrollView>
-    </SafeAreaView>
+    <Page>
+      <IconHero
+        icons={SHOWCASE_ICONS.dev}
+        description="DevBadge, ShowcaseCard, ShowcaseControls: dev-only surfaces and the scaffolding this browser is built from."
+      />
+      <DevBadgeShowcase />
+      <ShowcaseControlsShowcase />
+    </Page>
   )
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: theme.neutral.bg },
-  content: { padding: 12, gap: 12, paddingBottom: 40 },
   badgeStage: { height: 260, alignSelf: 'stretch' },
-  caption: { color: theme.neutral.textPrimary, fontSize: 13, flex: 1 },
+  caption: { flex: 1 },
 })

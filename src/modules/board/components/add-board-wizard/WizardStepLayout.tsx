@@ -7,7 +7,6 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { SCROLL_TOP_FADE_HEIGHT } from '@/components/base/ScrollTopFade'
 import { Button } from '@/components/base/Button'
 import { floatingActionBottomInset } from '@/components/controls/FloatingAction'
-import { theme } from '@/constants/theme'
 
 interface WizardStepLayoutProps {
   description?: ReactNode
@@ -46,7 +45,11 @@ export function WizardStepLayout({
         keyboardDismissMode="interactive"
         keyboardShouldPersistTaps="handled"
       >
-        {description ? <Text style={styles.description}>{description}</Text> : null}
+        {description ? (
+          <Text variant="paragraph" tone="secondary" style={styles.description}>
+            {description}
+          </Text>
+        ) : null}
         <View style={styles.mainContent}>
           <View style={styles.contentStack}>{children}</View>
         </View>
@@ -101,10 +104,6 @@ const styles = StyleSheet.create({
     paddingBottom: 6,
   },
   description: {
-    color: theme.neutral.textSecondary,
-    fontSize: 13,
-    fontWeight: '500',
-    lineHeight: 18,
     textAlign: 'center',
   },
   next: {

@@ -1,9 +1,29 @@
 import { create } from 'zustand'
 
+import type { MediaHistoryAsset } from '@/modules/history/lib/mediaHistory'
 import type { HistoryMetricKey } from '@/modules/history/lib/metricColorScale'
+import type { HistorySession } from '@/modules/history/lib/sessions'
+import type { MapSelection } from '@/modules/map/lib/mapSelection'
 import type { MainViewState } from '@/screens/main/mainViewState'
+import type { OffscreenMapIndicatorState } from '@/screens/main/map/offscreenMapIndicators'
 
-export type MapSelector = 'navigation' | 'style' | null
+export type MapSelector = 'navigation' | 'style'
+
+interface AddPanel {
+  kind: 'add'
+  zoomed: boolean
+}
+
+interface TargetPanel {
+  kind: 'target'
+  target: MapSelection
+  editing: boolean
+}
+
+type MapBasePanel =
+  { kind: 'search'; over: TargetPanel | null } | { kind: 'filter' } | AddPanel | TargetPanel
+
+export type MapPanel = MapBasePanel | { kind: MapSelector; over: AddPanel | TargetPanel | null }
 
 export type HistoryTab = 'history' | 'favorites'
 
@@ -14,125 +34,178 @@ export interface TrimRange {
 
 interface MainScreenState {
   mode: MainViewState
+  mapPanel: MapPanel | null
+  activeNavigationTarget: MapSelection | null
+  offscreenMapIndicators: OffscreenMapIndicatorState[]
+  perspectiveEnabled: boolean
   historyTab: HistoryTab
   openFavoriteId: string | null
+  sessionBeforeFavorites: HistorySession | null
   historySheetVisible: boolean
-  mapSelector: MapSelector
-  perspectiveEnabled: boolean
   historyPanelHeight: number
+  historyMediaAssets: MediaHistoryAsset[]
+  openMediaAssetId: string | null
   trimRange: TrimRange | null
+  trimSeed: TrimRange | null
+  trimFavoriteId: string | null
   activeHistoryMapMetric: HistoryMetricKey
 }
 
 interface MainScreenActions {
   reset: () => void
-  enterTelemetry: () => void
-  enterMap: () => void
-  enterWeather: () => void
-  enterLegalLimits: () => void
-  enterHistory: () => void
+  enterMode: (mode: MainViewState) => void
+  openMapPanel: (panel: MapBasePanel) => void
+  toggleMapSelector: (selector: MapSelector) => void
+  updateTargetPanel: (update: (panel: TargetPanel) => TargetPanel) => void
+  dismissTop: () => MapPanel | null
+  dismissTransientPanel: () => void
+  setActiveNavigationTarget: (target: MapSelection | null) => void
+  setOffscreenMapIndicators: (indicators: OffscreenMapIndicatorState[]) => void
+  setPerspectiveEnabled: (enabled: boolean) => void
   setHistoryTab: (tab: HistoryTab) => void
   openFavorite: (id: string) => void
   closeFavorite: () => void
+  setSessionBeforeFavorites: (session: HistorySession | null) => void
   setHistorySheetVisible: (visible: boolean) => void
-  setMapSelector: (selector: MapSelector) => void
-  dismissMapSelector: () => void
-  setPerspectiveEnabled: (enabled: boolean) => void
   setHistoryPanelHeight: (height: number) => void
-  beginTrim: (range: TrimRange) => void
+  setHistoryMediaAssets: (assets: MediaHistoryAsset[]) => void
+  setOpenMediaAssetId: (id: string | null) => void
+  beginTrim: (range: TrimRange, favoriteId?: string | null) => void
   setTrimRange: (range: TrimRange) => void
   endTrim: () => void
   setActiveHistoryMapMetric: (metric: HistoryMetricKey) => void
 }
 
-const initialState: MainScreenState = {
-  mode: 'telemetry',
+const NO_TRIM = { trimRange: null, trimSeed: null, trimFavoriteId: null }
+
+const CLOSED_HISTORY = {
+  ...NO_TRIM,
   historyTab: 'history',
   openFavoriteId: null,
+  sessionBeforeFavorites: null,
   historySheetVisible: false,
-  mapSelector: null,
+  openMediaAssetId: null,
+} as const
+
+const initialState: MainScreenState = {
+  ...CLOSED_HISTORY,
+  mode: 'telemetry',
+  mapPanel: null,
+  activeNavigationTarget: null,
+  offscreenMapIndicators: [],
   perspectiveEnabled: true,
   historyPanelHeight: 0,
-  trimRange: null,
+  historyMediaAssets: [],
   activeHistoryMapMetric: 'speed',
 }
 
-export const useMainScreenStore = create<MainScreenState & MainScreenActions>((set) => ({
+export function selectAddPanel({ mapPanel }: MainScreenState): AddPanel | null {
+  const panel = mapPanel && 'over' in mapPanel ? mapPanel.over : mapPanel
+  return panel?.kind === 'add' ? panel : null
+}
+
+export function selectTargetPanel({ mapPanel }: MainScreenState): TargetPanel | null {
+  const panel = mapPanel && 'over' in mapPanel ? mapPanel.over : mapPanel
+  return panel?.kind === 'target' ? panel : null
+}
+
+export const useMainScreenStore = create<MainScreenState & MainScreenActions>((set, get) => ({
   ...initialState,
 
   reset() {
     set(initialState)
   },
 
-  enterTelemetry() {
-    set({
-      mode: 'telemetry',
-      historySheetVisible: false,
-      mapSelector: null,
-      trimRange: null,
-      openFavoriteId: null,
-    })
-  },
-
-  enterMap() {
-    set({ mode: 'map', mapSelector: null })
-  },
-
-  enterWeather() {
-    set({ mode: 'weather', mapSelector: null })
-  },
-
-  enterLegalLimits() {
-    set({ mode: 'legalLimits', mapSelector: null })
-  },
-
-  enterHistory() {
-    set({ mode: 'history', mapSelector: null })
-  },
-
-  setHistoryTab(tab) {
+  enterMode(mode) {
     set((state) =>
-      state.historyTab === tab
-        ? state
-        : {
-            historyTab: tab,
-            historySheetVisible: false,
-            openFavoriteId: null,
-            trimRange: null,
-          },
+      mode === 'telemetry'
+        ? { ...CLOSED_HISTORY, mode, mapPanel: null }
+        : { mode, mapPanel: selectTargetPanel(state) },
     )
   },
 
-  openFavorite(id) {
-    set({ openFavoriteId: id, historySheetVisible: false, trimRange: null })
+  openMapPanel(panel) {
+    set({ mapPanel: panel })
   },
 
-  closeFavorite() {
-    set((state) => (state.openFavoriteId === null ? state : { openFavoriteId: null }))
+  toggleMapSelector(selector) {
+    set((state) => {
+      const over = selectAddPanel(state) ?? selectTargetPanel(state)
+      return { mapPanel: state.mapPanel?.kind === selector ? over : { kind: selector, over } }
+    })
   },
 
-  setHistorySheetVisible(visible) {
-    set({ historySheetVisible: visible })
+  updateTargetPanel(update) {
+    set((state) => {
+      const panel = selectTargetPanel(state)
+      if (!panel || !state.mapPanel) return state
+      const next = update(panel)
+      if (next === panel) return state
+      return { mapPanel: 'over' in state.mapPanel ? { ...state.mapPanel, over: next } : next }
+    })
   },
 
-  setMapSelector(selector) {
-    set((state) => (state.mapSelector === selector ? state : { mapSelector: selector }))
+  dismissTop() {
+    const { mapPanel } = get()
+    if (mapPanel) set({ mapPanel: 'over' in mapPanel ? mapPanel.over : null })
+    return mapPanel
   },
 
-  dismissMapSelector() {
-    set((state) => (state.mapSelector === null ? state : { mapSelector: null }))
+  dismissTransientPanel() {
+    const kind = get().mapPanel?.kind
+    if (kind !== 'add' && kind !== 'target') get().dismissTop()
+  },
+
+  setActiveNavigationTarget(target) {
+    set({ activeNavigationTarget: target })
+  },
+
+  setOffscreenMapIndicators(indicators) {
+    set({ offscreenMapIndicators: indicators })
   },
 
   setPerspectiveEnabled(enabled) {
     set({ perspectiveEnabled: enabled })
   },
 
+  setHistoryTab(tab) {
+    set((state) =>
+      state.historyTab === tab
+        ? state
+        : { ...NO_TRIM, historyTab: tab, historySheetVisible: false, openFavoriteId: null },
+    )
+  },
+
+  openFavorite(id) {
+    set({ ...NO_TRIM, openFavoriteId: id, historySheetVisible: false })
+  },
+
+  closeFavorite() {
+    set((state) => (state.openFavoriteId === null ? state : { openFavoriteId: null }))
+  },
+
+  setSessionBeforeFavorites(session) {
+    set({ sessionBeforeFavorites: session })
+  },
+
+  setHistorySheetVisible(visible) {
+    set({ historySheetVisible: visible })
+  },
+
   setHistoryPanelHeight(height) {
     set((state) => (state.historyPanelHeight === height ? state : { historyPanelHeight: height }))
   },
 
-  beginTrim(range) {
-    set({ trimRange: range })
+  setHistoryMediaAssets(assets) {
+    set({ historyMediaAssets: assets })
+  },
+
+  setOpenMediaAssetId(id) {
+    set({ openMediaAssetId: id })
+  },
+
+  beginTrim(range, favoriteId = null) {
+    set({ trimRange: range, trimSeed: range, trimFavoriteId: favoriteId })
   },
 
   setTrimRange(range) {
@@ -146,7 +219,7 @@ export const useMainScreenStore = create<MainScreenState & MainScreenActions>((s
   },
 
   endTrim() {
-    set((state) => (state.trimRange === null ? state : { trimRange: null }))
+    set((state) => (state.trimRange === null ? state : NO_TRIM))
   },
 
   setActiveHistoryMapMetric(metric) {

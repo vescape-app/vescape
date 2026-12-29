@@ -12,9 +12,3 @@ export function isMapPinKindVisible(
 ) {
   return !isFilterableMapPinKind(kind) || !hiddenCategories.includes(kind)
 }
-
-const COMPACT_MAP_POINT_CATEGORIES: readonly MapPointCategory[] = ['drop', 'bonk', 'nose_slide']
-
-export function isCompactMapPointCategory(category: MapPointCategory) {
-  return COMPACT_MAP_POINT_CATEGORIES.includes(category)
-}

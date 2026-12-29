@@ -20,8 +20,10 @@ export function FriendAction({ accountId, nick }: { accountId: string; nick: str
   if (relation === 'friend') {
     return (
       <View style={styles.tag}>
-        <UsersIcon size={15} color={theme.palette.purple.color} />
-        <Text style={styles.caption}>Friends</Text>
+        <UsersIcon size={theme.iconSize.md} color={theme.palette.purple.color} />
+        <Text variant="caption" tone="secondary">
+          Friends
+        </Text>
       </View>
     )
   }
@@ -74,6 +76,5 @@ export function FriendAction({ accountId, nick }: { accountId: string; nick: str
 
 const styles = StyleSheet.create({
   tag: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  pair: { flexDirection: 'row', gap: 8 },
-  caption: { color: theme.neutral.textSecondary, fontSize: 11 },
+  pair: { flexDirection: 'row', gap: theme.space.sm },
 })

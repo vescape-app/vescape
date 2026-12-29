@@ -1,7 +1,6 @@
 import { InlineError } from '@/components/base/InlineError'
-import { PageScrollView } from '@/components/base/PageScrollView'
+import { Page } from '@/components/base/Page'
 import { StyleSheet, View } from 'react-native'
-import { SafeAreaView } from 'react-native-safe-area-context'
 import { useEffect, useState } from 'react'
 import {
   cancelAnimation,
@@ -37,6 +36,12 @@ import {
   ActionCardShowcase,
   TransferRouteShowcase,
 } from '@/screens/showcase/base/TransferShowcases'
+import {
+  CardShowcase,
+  ListRowShowcase,
+  PageShowcase,
+  TouchableShowcase,
+} from '@/screens/showcase/base/PrimitiveShowcases'
 import { theme, type MonoWeight } from '@/constants/theme'
 import { SHOWCASE_ICONS } from '@/screens/showcase/showcaseIcons'
 
@@ -320,25 +325,27 @@ function ProgressRingShowcase() {
 
 export default function BaseComponentsPage() {
   return (
-    <SafeAreaView style={styles.container} edges={[]}>
-      <PageScrollView contentContainerStyle={styles.content}>
-        <IconHero
-          icons={SHOWCASE_ICONS.base}
-          description="SectionHeader, Banner, ActionCard, TransferRoute, EmptyState, Placeholder, Skeleton, TickText."
-        />
-        <SectionHeaderShowcase />
-        <WizardProgressShowcase />
-        <ProgressRingShowcase />
-        <EmptyStateShowcase />
-        <PlaceholderShowcase />
-        <SkeletonShowcase />
-        <BannerShowcase />
-        <InlineErrorShowcase />
-        <ActionCardShowcase />
-        <TransferRouteShowcase />
-        <TickTextShowcase />
-      </PageScrollView>
-    </SafeAreaView>
+    <Page>
+      <IconHero
+        icons={SHOWCASE_ICONS.base}
+        description="Touchable, ListRow, Card, Page, SectionHeader, Banner, ActionCard, TransferRoute, EmptyState, Placeholder, Skeleton, TickText."
+      />
+      <TouchableShowcase />
+      <ListRowShowcase />
+      <CardShowcase />
+      <PageShowcase />
+      <SectionHeaderShowcase />
+      <WizardProgressShowcase />
+      <ProgressRingShowcase />
+      <EmptyStateShowcase />
+      <PlaceholderShowcase />
+      <SkeletonShowcase />
+      <BannerShowcase />
+      <InlineErrorShowcase />
+      <ActionCardShowcase />
+      <TransferRouteShowcase />
+      <TickTextShowcase />
+    </Page>
   )
 }
 
@@ -348,8 +355,6 @@ const styles = StyleSheet.create({
     height: 46,
     alignSelf: 'center',
   },
-  container: { flex: 1, backgroundColor: theme.neutral.bg },
-  content: { padding: 12, gap: 12, paddingBottom: 40 },
   skeletonRow: { flexDirection: 'row', gap: 10 },
   skeletonTile: { flex: 1, gap: 4 },
   tickBox: {

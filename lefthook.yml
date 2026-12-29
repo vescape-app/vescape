@@ -28,6 +28,9 @@ pre-commit:
     theme-colors:
       glob: '*.{ts,tsx}'
       run: bun run theme:colors:check
+    ui-kit:
+      glob: '*.{ts,tsx}'
+      run: bun run ui:check
     lint:
       glob: '*.{ts,tsx,json,toml}'
       run: bun run lint

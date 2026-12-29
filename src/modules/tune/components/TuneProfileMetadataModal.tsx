@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native'
+import { ScrollView, View } from 'react-native'
 import {
   CheckIcon,
   BatteryChargingIcon,
@@ -28,8 +28,12 @@ import {
   type Icon,
 } from 'phosphor-react-native'
 
+import { InlineError } from '@/components/base/InlineError'
 import { Text } from '@/components/base/Text'
+import { Touchable } from '@/components/base/Touchable'
 import { Input } from '@/components/forms/Input'
+import { DialogActions } from '@/components/modals/DialogActions'
+import { FadeCardModal } from '@/components/modals/FadeCardModal'
 import {
   DEFAULT_TUNE_PROFILE_COLOR,
   DEFAULT_TUNE_PROFILE_ICON,
@@ -41,6 +45,7 @@ import {
   type TuneProfileIconId,
 } from '@/modules/tune/lib/profileMetadata'
 import { theme, type ThemeColor } from '@/constants/theme'
+import { createThemedStyles } from '@/hooks/createThemedStyles'
 
 export interface TuneProfileMetadataValue {
   name: string
@@ -54,16 +59,10 @@ interface TuneProfileMetadataModalProps {
   confirmLabel: string
   initialValue?: Partial<TuneProfileMetadataValue>
   onConfirm: (value: TuneProfileMetadataValue) => void
-  onDismiss: () => void
+  onRequestClose: () => void
+  onClosed?: () => void
   loading?: boolean
   error?: string | null
-}
-
-interface TuneProfileMetadataModalContentProps extends Omit<
-  TuneProfileMetadataModalProps,
-  'visible'
-> {
-  initialValue: Partial<TuneProfileMetadataValue>
 }
 
 interface PaletteTheme {
@@ -72,6 +71,8 @@ interface PaletteTheme {
   color: ThemeColor
   text: ThemeColor
 }
+
+const BODY_MAX_HEIGHT = 420
 
 const ICONS: Record<TuneProfileIconId, Icon> = {
   'sliders-horizontal': SlidersHorizontalIcon,
@@ -163,169 +164,143 @@ export function tuneProfileColorTheme(color: string | null | undefined): Palette
   return COLORS[tuneProfileColorId(color)]
 }
 
-function TuneProfileMetadataModalContent({
+function initialDraft(value: Partial<TuneProfileMetadataValue> | undefined) {
+  return {
+    name: value?.name ?? '',
+    icon: tuneProfileIconId(value?.icon ?? DEFAULT_TUNE_PROFILE_ICON),
+    color: tuneProfileColorId(value?.color ?? DEFAULT_TUNE_PROFILE_COLOR),
+  }
+}
+
+export function TuneProfileMetadataModal({
+  visible,
   title,
   confirmLabel,
   initialValue,
   onConfirm,
-  onDismiss,
+  onRequestClose,
+  onClosed,
   loading = false,
   error,
-}: TuneProfileMetadataModalContentProps) {
-  const [name, setName] = useState(initialValue?.name ?? '')
-  const [icon, setIcon] = useState<TuneProfileIconId>(
-    tuneProfileIconId(initialValue?.icon ?? DEFAULT_TUNE_PROFILE_ICON),
-  )
-  const [color, setColor] = useState<TuneProfileColorId>(
-    tuneProfileColorId(initialValue?.color ?? DEFAULT_TUNE_PROFILE_COLOR),
-  )
+}: TuneProfileMetadataModalProps) {
+  const styles = useStyles()
+  const [draft, setDraft] = useState(() => initialDraft(initialValue))
+  const [prevVisible, setPrevVisible] = useState(visible)
+  if (visible !== prevVisible) {
+    setPrevVisible(visible)
+    if (visible) setDraft(initialDraft(initialValue))
+  }
+  const accent = COLORS[draft.color]
 
-  const accent = COLORS[color]
+  const confirm = () => {
+    const name = draft.name.trim()
+    if (name) onConfirm({ ...draft, name })
+  }
 
   return (
-    <Pressable style={styles.backdrop} onPress={loading ? undefined : onDismiss}>
-      <Pressable style={styles.modal} onPress={(event) => event.stopPropagation()}>
-        <Text style={styles.title}>{title}</Text>
+    <FadeCardModal
+      visible={visible}
+      onRequestClose={onRequestClose}
+      onClosed={onClosed}
+      dismissDisabled={loading}
+      title={title}
+      showClose={false}
+      bodyMaxHeight={BODY_MAX_HEIGHT}
+      cardStyle={styles.card}
+      footer={
+        <DialogActions
+          confirmLabel={confirmLabel}
+          confirmIcon={CheckIcon}
+          confirmAccent={accent.color}
+          loading={loading}
+          onConfirm={confirm}
+          onCancel={onRequestClose}
+        />
+      }
+    >
+      <View style={styles.body}>
         <Input
           style={styles.nameInput}
-          value={name}
-          onChangeText={setName}
+          value={draft.name}
+          onChangeText={(name) => setDraft((current) => ({ ...current, name }))}
           placeholder="Tune name"
           placeholderTextColor={theme.neutral.textDim}
           autoFocus
           selectTextOnFocus
           editable={!loading}
         />
-        {error ? <Text style={styles.error}>{error}</Text> : null}
+        <InlineError message={error} />
 
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Icon</Text>
+          <Text variant="section">Icon</Text>
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={styles.iconRow}
           >
             {TUNE_PROFILE_ICON_IDS.map((iconId) => {
-              const selected = iconId === icon
+              const selected = iconId === draft.icon
               return (
-                <Pressable
+                <Touchable
                   key={iconId}
                   style={[
                     styles.iconChoice,
                     selected && { borderColor: accent.border, backgroundColor: accent.bg },
                   ]}
-                  accessibilityRole="button"
                   accessibilityLabel={ICON_LABELS[iconId]}
-                  accessibilityState={{ selected }}
+                  selected={selected}
                   disabled={loading}
-                  onPress={() => setIcon(iconId)}
+                  onPress={() => setDraft((current) => ({ ...current, icon: iconId }))}
                 >
                   <TuneProfileIcon
                     icon={iconId}
                     size={22}
                     color={selected ? accent.color : theme.neutral.textSecondary}
                   />
-                </Pressable>
+                </Touchable>
               )
             })}
           </ScrollView>
         </View>
 
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Color</Text>
+          <Text variant="section">Color</Text>
           <View style={styles.colorGrid}>
             {TUNE_PROFILE_COLOR_IDS.map((colorId) => {
               const swatch = COLORS[colorId]
-              const selected = colorId === color
+              const selected = colorId === draft.color
               return (
-                <Pressable
+                <Touchable
                   key={colorId}
                   style={[
                     styles.colorChoice,
                     { borderColor: selected ? swatch.color : theme.neutral.border },
                   ]}
-                  accessibilityRole="button"
                   accessibilityLabel={`${colorId} color`}
-                  accessibilityState={{ selected }}
+                  selected={selected}
                   disabled={loading}
-                  onPress={() => setColor(colorId)}
+                  onPress={() => setDraft((current) => ({ ...current, color: colorId }))}
                 >
                   <View style={[styles.swatch, { backgroundColor: swatch.bg }]}>
                     <View style={[styles.swatchLine, { backgroundColor: swatch.color }]} />
                     {selected ? <CheckIcon size={14} color={swatch.color} weight="bold" /> : null}
                   </View>
-                </Pressable>
+                </Touchable>
               )
             })}
           </View>
         </View>
-
-        <View style={styles.actions}>
-          <Pressable style={styles.cancelButton} onPress={onDismiss} disabled={loading}>
-            <Text style={styles.cancelText}>Cancel</Text>
-          </Pressable>
-          <Pressable
-            style={[styles.confirmButton, { backgroundColor: accent.color }]}
-            onPress={() => {
-              const trimmed = name.trim()
-              if (!trimmed) return
-              onConfirm({ name: trimmed, icon, color })
-            }}
-            disabled={loading}
-          >
-            <CheckIcon size={15} color={theme.neutral.surfaceDeep} weight="bold" />
-            <Text style={styles.confirmText}>{confirmLabel}</Text>
-          </Pressable>
-        </View>
-      </Pressable>
-    </Pressable>
+      </View>
+    </FadeCardModal>
   )
 }
 
-export function TuneProfileMetadataModal({
-  visible,
-  initialValue,
-  ...props
-}: TuneProfileMetadataModalProps) {
-  const key = `${initialValue?.name ?? ''}:${initialValue?.icon ?? ''}:${initialValue?.color ?? ''}`
-
-  return (
-    <Modal
-      visible={visible}
-      transparent
-      animationType="fade"
-      onRequestClose={props.loading ? undefined : props.onDismiss}
-    >
-      {visible ? (
-        <TuneProfileMetadataModalContent key={key} initialValue={initialValue ?? {}} {...props} />
-      ) : null}
-    </Modal>
-  )
-}
-
-const styles = StyleSheet.create({
-  error: { color: theme.status.error.text, fontSize: 12 },
-  backdrop: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    backgroundColor: theme.alpha(theme.palette.mono.black, 0.6),
-    padding: 24,
-  },
-  modal: {
-    width: '100%',
+const useStyles = createThemedStyles((t) => ({
+  card: {
     maxWidth: 420,
-    backgroundColor: theme.neutral.surface,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: theme.neutral.border,
-    padding: 16,
-    gap: 16,
   },
-  title: {
-    color: theme.neutral.textPrimary,
-    fontSize: 16,
-    fontWeight: '900',
+  body: {
+    gap: 16,
   },
   nameInput: {
     fontSize: 16,
@@ -333,13 +308,6 @@ const styles = StyleSheet.create({
   },
   section: {
     gap: 10,
-  },
-  sectionTitle: {
-    color: theme.neutral.textMuted,
-    fontSize: 12,
-    fontWeight: '800',
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
   },
   iconRow: {
     gap: 8,
@@ -350,8 +318,8 @@ const styles = StyleSheet.create({
     height: 42,
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: theme.neutral.border,
-    backgroundColor: theme.neutral.surfaceDeep,
+    borderColor: t.neutral.border,
+    backgroundColor: t.neutral.surface,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -383,37 +351,4 @@ const styles = StyleSheet.create({
     width: 4,
     left: 0,
   },
-  actions: {
-    flexDirection: 'row',
-    justifyContent: 'flex-end',
-    gap: 10,
-  },
-  cancelButton: {
-    minHeight: 40,
-    paddingHorizontal: 14,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: theme.neutral.border,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  cancelText: {
-    color: theme.neutral.textSecondary,
-    fontSize: 13,
-    fontWeight: '800',
-  },
-  confirmButton: {
-    minHeight: 40,
-    paddingHorizontal: 16,
-    borderRadius: 8,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-  },
-  confirmText: {
-    color: theme.neutral.surfaceDeep,
-    fontSize: 13,
-    fontWeight: '900',
-  },
-})
+}))

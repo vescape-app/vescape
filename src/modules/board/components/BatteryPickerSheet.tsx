@@ -1,6 +1,6 @@
-import { useMemo, useState, type RefObject } from 'react'
-import { Pressable, StyleSheet, View } from 'react-native'
-import { BatteryChargingIcon, CheckIcon } from 'phosphor-react-native'
+import { type ReactNode, useMemo, useState } from 'react'
+import { StyleSheet, View } from 'react-native'
+import { ArrowCounterClockwiseIcon, BatteryChargingIcon, CheckIcon } from 'phosphor-react-native'
 import type { BatteryConfig } from 'vescape-core'
 
 import { Button } from '@/components/base/Button'
@@ -10,11 +10,10 @@ import { AccentProvider } from '@/components/controls/accent'
 import { Input } from '@/components/forms/Input'
 import { Stepper } from '@/components/forms/Stepper'
 import { EDGE_DRAWER_HORIZONTAL_PADDING, EdgeDrawer } from '@/components/overlays/EdgeDrawer'
-import { UnderlineTabs } from '@/components/widgets/UnderlineTabs'
+import { UnderlineTabs } from '@/components/controls/UnderlineTabs'
 import { theme } from '@/constants/theme'
 import { fmtVoltageRange } from '@/helpers/format'
 import { useAsyncAction } from '@/hooks/useAsyncAction'
-import { useResolvedColor, useResolvedNeutralColors } from '@/hooks/useTheme'
 import {
   BATTERY_CELL_PRESETS,
   DEFAULT_BATTERY_CONFIG,
@@ -22,7 +21,7 @@ import {
   getBatteryPreset,
 } from '@/modules/battery/lib'
 import type { BatteryCellPreset } from '@/modules/battery/lib/types'
-import { ResetLink } from '@/modules/board/components/ResetLink'
+import { SelectTile } from '@/modules/board/components/SelectTile'
 import { fmtPackSize, manualBatteryConfig, sameBatteryConfig } from '@/modules/board/lib/boardSetup'
 
 const ACCENT = theme.palette.green.color
@@ -49,20 +48,18 @@ interface PackDraft {
 }
 
 export interface BatteryPickerSheetProps {
-  triggerRef: RefObject<View | null>
   current: BatteryConfig | null
   suggested?: BatteryConfig | null
   onSubmit: (config: BatteryConfig) => Promise<void> | void
-  onClose: () => void
+  onClosed: () => void
   testIDPrefix: string
 }
 
 export function BatteryPickerSheet({
-  triggerRef,
   current,
   suggested = null,
   onSubmit,
-  onClose,
+  onClosed,
   testIDPrefix,
 }: BatteryPickerSheetProps) {
   const [visible, setVisible] = useState(true)
@@ -88,8 +85,8 @@ export function BatteryPickerSheet({
     <AccentProvider accent={ACCENT}>
       <EdgeDrawer
         visible={visible}
-        triggerRef={triggerRef}
-        onClose={onClose}
+        onRequestClose={() => setVisible(false)}
+        onClosed={onClosed}
         title="Battery"
         icon={BatteryChargingIcon}
         iconColor={theme.settingsIcon.battery}
@@ -170,6 +167,17 @@ function submitLabel(valid: boolean, byVoltage: boolean): string {
   return byVoltage ? 'Check the voltages' : 'Pick your cell'
 }
 
+function Field({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <View style={styles.field}>
+      <Text variant="detail" tone="secondary" weight="600" style={styles.centered}>
+        {label}
+      </Text>
+      {children}
+    </View>
+  )
+}
+
 function PackSteppers({
   draft,
   onChange,
@@ -181,8 +189,7 @@ function PackSteppers({
 }) {
   return (
     <View style={styles.pair}>
-      <View style={styles.field}>
-        <Text style={styles.label}>In series</Text>
+      <Field label="In series">
         <Stepper
           value={draft.seriesCount}
           formatValue={(count) => `${count}S`}
@@ -192,9 +199,8 @@ function PackSteppers({
           fullWidth
           testIDPrefix={`${testIDPrefix}-series`}
         />
-      </View>
-      <View style={styles.field}>
-        <Text style={styles.label}>In parallel</Text>
+      </Field>
+      <Field label="In parallel">
         <Stepper
           value={draft.parallelCount}
           formatValue={(count) => `${count}P`}
@@ -204,7 +210,7 @@ function PackSteppers({
           fullWidth
           testIDPrefix={`${testIDPrefix}-parallel`}
         />
-      </View>
+      </Field>
     </View>
   )
 }
@@ -222,7 +228,6 @@ function PackSummary({
   onReset: () => void
   testIDPrefix: string
 }) {
-  const accent = useResolvedColor(ACCENT)
   const derived = config ? deriveBatteryConfig(config) : null
   const cell = derived?.preset
   const range = derived ? fmtVoltageRange(derived.minVoltage, derived.maxVoltage) : null
@@ -239,12 +244,21 @@ function PackSummary({
 
   return (
     <View style={styles.summary}>
-      {title ? <Text style={[styles.pack, { color: accent }]}>{title}</Text> : null}
-      <Text style={styles.details}>{details ?? hint}</Text>
+      {title ? (
+        <Text variant="title" weight="800" style={styles.pack}>
+          {title}
+        </Text>
+      ) : null}
+      <Text variant="detail" tone="secondary" style={styles.centered}>
+        {details ?? hint}
+      </Text>
       {suggested ? (
         <View style={styles.resetSlot}>
           {sameBatteryConfig(config, suggested) ? null : (
-            <ResetLink
+            <Button
+              variant="link"
+              accent={theme.palette.sky.color}
+              icon={ArrowCounterClockwiseIcon}
               label={`Back to ${suggestedLabel(suggested)}`}
               onPress={onReset}
               testID={`${testIDPrefix}-reset`}
@@ -267,8 +281,6 @@ function CellTile({
   onPress: () => void
   testID: string
 }) {
-  const neutral = useResolvedNeutralColors()
-  const accent = useResolvedColor(ACCENT)
   const name = `${cell.brand} ${cell.model}`
   const specs = [
     `${formatNumber(cell.capacityAh)} Ah`,
@@ -278,32 +290,28 @@ function CellTile({
     .filter(Boolean)
     .join(', ')
   return (
-    <Pressable
+    <SelectTile
+      accent={ACCENT}
+      selected={selected}
       onPress={onPress}
-      accessibilityRole="radio"
       accessibilityLabel={`${name}, ${specs}`}
-      accessibilityState={{ selected }}
       testID={testID}
-      style={({ pressed }) => [
-        styles.cell,
-        {
-          borderColor: selected ? accent : neutral.border,
-          backgroundColor: pressed ? neutral.surface : neutral.surfaceDeep,
-        },
-      ]}
+      style={styles.cell}
     >
       <Text
-        style={[styles.cellLabel, selected && { color: accent }]}
+        variant="body"
+        weight="700"
+        style={selected && { color: ACCENT }}
         numberOfLines={1}
         adjustsFontSizeToFit
         minimumFontScale={0.8}
       >
         {name}
       </Text>
-      <Text style={styles.cellSpecs} numberOfLines={1}>
+      <Text variant="hint" tone="secondary" numberOfLines={1}>
         {specs}
       </Text>
-    </Pressable>
+    </SelectTile>
   )
 }
 
@@ -319,8 +327,7 @@ function VoltageFields({
   return (
     <View style={styles.voltage}>
       <View style={styles.pair}>
-        <View style={styles.field}>
-          <Text style={styles.label}>Empty (0%)</Text>
+        <Field label="Empty (0%)">
           <Input
             style={styles.voltageInput}
             value={draft.minVoltage}
@@ -330,9 +337,8 @@ function VoltageFields({
             accessibilityLabel="Empty voltage"
             testID={`${testIDPrefix}-manual-min-input`}
           />
-        </View>
-        <View style={styles.field}>
-          <Text style={styles.label}>Full (100%)</Text>
+        </Field>
+        <Field label="Full (100%)">
           <Input
             style={styles.voltageInput}
             value={draft.maxVoltage}
@@ -342,9 +348,9 @@ function VoltageFields({
             accessibilityLabel="Full voltage"
             testID={`${testIDPrefix}-manual-max-input`}
           />
-        </View>
+        </Field>
       </View>
-      <Text style={styles.details}>
+      <Text variant="detail" tone="secondary" style={styles.centered}>
         Look on your charger or battery label for the full voltage.
       </Text>
     </View>
@@ -392,23 +398,12 @@ function formatNumber(value: number): string {
 const styles = StyleSheet.create({
   content: { gap: 12 },
   summary: { alignItems: 'center', gap: 2 },
-  pack: { fontSize: 20, lineHeight: 26, fontWeight: '800' },
-  details: {
-    color: theme.neutral.textSecondary,
-    fontSize: 13,
-    fontWeight: '500',
-    textAlign: 'center',
-  },
+  pack: { color: ACCENT },
+  centered: { textAlign: 'center' },
   resetSlot: { minHeight: 30, justifyContent: 'flex-end' },
   tabs: { marginTop: 0 },
   pair: { flexDirection: 'row', gap: 12 },
   field: { flex: 1, minWidth: 0, gap: 6 },
-  label: {
-    color: theme.neutral.textSecondary,
-    fontSize: 13,
-    fontWeight: '600',
-    textAlign: 'center',
-  },
   voltage: { gap: 14 },
   voltageInput: { width: '100%', textAlign: 'center', fontFamily: theme.mono('600') },
   grid: {
@@ -425,10 +420,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 1,
     paddingHorizontal: 12,
-    borderWidth: 1,
-    borderRadius: 12,
   },
-  cellLabel: { color: theme.neutral.textPrimary, fontSize: 14, fontWeight: '700' },
-  cellSpecs: { color: theme.neutral.textSecondary, fontSize: 12, fontWeight: '500' },
   footer: { alignItems: 'center', gap: 8, paddingTop: 10 },
 })

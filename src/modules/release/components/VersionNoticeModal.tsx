@@ -15,7 +15,7 @@ interface VersionNoticeModalProps {
   message: string
   onDismiss: () => void
   onUpdate: () => void
-  onExited?: () => void
+  onClosed?: () => void
 }
 
 const NOTICE = {
@@ -37,7 +37,7 @@ export function VersionNoticeModal({
   message,
   onDismiss,
   onUpdate,
-  onExited,
+  onClosed,
 }: VersionNoticeModalProps) {
   const [rendered, setRendered] = useState(DEFAULT_UPDATE_WARNING_MESSAGE)
   if (visible && message !== rendered) setRendered(message)
@@ -47,12 +47,12 @@ export function VersionNoticeModal({
   return (
     <FadeCardModal
       visible={visible}
-      onDismiss={onDismiss}
+      onRequestClose={onDismiss}
       title={notice.title}
       titleIcon={notice.icon}
       titleIconColor={notice.iconColor}
       footer={<Button label="Update" variant="tune" onPress={onUpdate} />}
-      onExited={onExited}
+      onClosed={onClosed}
     >
       <Markdown>{rendered}</Markdown>
     </FadeCardModal>

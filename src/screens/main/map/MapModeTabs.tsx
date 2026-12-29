@@ -11,14 +11,18 @@ import { useUserPreferences } from '@/hooks/useUserPreferences'
 import { WeatherIcon } from '@/modules/weather/components/WeatherIcon'
 import { weatherIconColor } from '@/modules/weather/lib/weather'
 import { useWeatherStore } from '@/modules/weather/store/weatherStore'
+import {
+  enterLegalLimitsMode,
+  enterMapMode,
+  enterWeatherMode,
+  type MapRef,
+} from '@/screens/main/mainMode'
 import type { MainViewState } from '@/screens/main/mainViewState'
 
 interface MapModeTabsProps {
   mode: MainViewState
   top: number
-  onEnterMap: () => void
-  onEnterWeather: () => void
-  onEnterLegalLimits: () => void
+  mapRef: MapRef
 }
 
 function makeWeatherModeIcon(weather: Weather | null, weatherColor: ThemeColor): Icon {
@@ -33,13 +37,7 @@ function makeWeatherModeIcon(weather: Weather | null, weatherColor: ThemeColor):
   }
 }
 
-export function MapModeTabs({
-  mode,
-  top,
-  onEnterMap,
-  onEnterWeather,
-  onEnterLegalLimits,
-}: MapModeTabsProps) {
+export function MapModeTabs({ mode, top, mapRef }: MapModeTabsProps) {
   const weather = useWeatherStore((s) => s.weather)
   const { temperatureUnit } = useUserPreferences()
   const weatherColor = weather ? weatherIconColor(weather.icon) : theme.palette.sky.color
@@ -72,9 +70,7 @@ export function MapModeTabs({
           icon={MapTrifoldIcon}
           color={theme.palette.violet}
           activeWidth={116}
-          onPress={() => {
-            if (mode !== 'map') onEnterMap()
-          }}
+          onPress={() => enterMapMode(mapRef)}
         />
         <PillSelectorItem
           id="weather"
@@ -86,14 +82,18 @@ export function MapModeTabs({
           inactiveWidth={58}
           hint={
             weather ? (
-              <Text style={[styles.mapModeBadgeText, { color: weatherColor }]}>
+              <Text
+                variant="caption"
+                weight="800"
+                style={[styles.mapModeBadgeText, { color: weatherColor }]}
+              >
                 {Math.round(temperatureFromC(weather.temperatureC, temperatureUnit))}°
               </Text>
             ) : null
           }
           hintVisibility="inactive"
           hintGap={2}
-          onPress={onEnterWeather}
+          onPress={() => enterWeatherMode(mapRef)}
         />
         <PillSelectorItem
           id="legalLimits"
@@ -103,7 +103,7 @@ export function MapModeTabs({
           color={theme.palette.green}
           activeWidth={136}
           inactiveWidth={44}
-          onPress={onEnterLegalLimits}
+          onPress={() => enterLegalLimitsMode(mapRef)}
         />
       </PillSelector>
     </View>
@@ -125,8 +125,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   mapModeBadgeText: {
-    fontSize: 11,
-    fontWeight: '800',
     fontVariant: ['tabular-nums'],
   },
 })

@@ -5,6 +5,7 @@ import { Text } from '@/components/base/Text'
 
 import { WeatherIcon } from '@/modules/weather/components/WeatherIcon'
 import { theme, type ThemeColor } from '@/constants/theme'
+import type { TextVariant } from '@/constants/typography'
 import { temperatureFromC } from '@/helpers/units'
 import { useUserPreferences } from '@/hooks/useUserPreferences'
 
@@ -18,9 +19,9 @@ interface WeatherStatProps {
   iconColor?: ThemeColor
 }
 
-const SIZES: Record<WeatherStatSize, { icon: number; temp: number; drop: number }> = {
-  sm: { icon: 13, temp: 11, drop: 11 },
-  md: { icon: 16, temp: 13, drop: 12 },
+const SIZES: Record<WeatherStatSize, { icon: number; temp: TextVariant; drop: number }> = {
+  sm: { icon: 13, temp: 'caption', drop: 11 },
+  md: { icon: 16, temp: 'detail', drop: 12 },
 }
 
 export function WeatherStat({
@@ -32,17 +33,20 @@ export function WeatherStat({
 }: WeatherStatProps) {
   const { temperatureUnit } = useUserPreferences()
   const dims = SIZES[size]
-  const tempColor = size === 'md' ? theme.neutral.textPrimary : theme.neutral.textSecondary
   const displayTemp = Math.round(temperatureFromC(temperatureC, temperatureUnit))
 
   return (
     <View style={styles.row}>
       <WeatherIcon icon={icon} size={dims.icon} color={iconColor} weight="duotone" />
-      <Text style={[styles.temp, { color: tempColor, fontSize: dims.temp }]}>{displayTemp}°</Text>
+      <Text variant={dims.temp} tone={size === 'md' ? 'primary' : 'secondary'} weight="600">
+        {displayTemp}°
+      </Text>
       {precipProbability != null && precipProbability > 0 && (
         <>
           <DropIcon size={dims.drop} color={theme.palette.sky.color} weight="duotone" />
-          <Text style={styles.precip}>{precipProbability}%</Text>
+          <Text variant="caption" tone="sky" weight="600">
+            {precipProbability}%
+          </Text>
         </>
       )}
     </View>
@@ -54,13 +58,5 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-  },
-  temp: {
-    fontWeight: '600',
-  },
-  precip: {
-    color: theme.palette.sky.color,
-    fontSize: 11,
-    fontWeight: '600',
   },
 })

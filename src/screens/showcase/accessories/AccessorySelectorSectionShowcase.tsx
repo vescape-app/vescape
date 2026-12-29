@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { StyleSheet, View } from 'react-native'
+import { View } from 'react-native'
 
 import { Text } from '@/components/base/Text'
 import { ShowcaseCard } from '@/components/dev/ShowcaseCard'
@@ -8,7 +8,7 @@ import {
   AccessorySelectorSection,
   type AccessorySelectorItem,
 } from '@/modules/accessories/components/AccessorySelectorSection'
-import { theme } from '@/constants/theme'
+import { createThemedStyles } from '@/hooks/createThemedStyles'
 import type { AccessoryLinkPhase } from 'vescape-core'
 
 const PHASES: AccessoryLinkPhase[] = [
@@ -21,6 +21,7 @@ const PHASES: AccessoryLinkPhase[] = [
 ]
 
 export function AccessorySelectorSectionShowcase() {
+  const styles = useStyles()
   const [phase, setPhase] = useState<AccessoryLinkPhase>('connected')
   const [empty, setEmpty] = useState(false)
   const [needsSetup, setNeedsSetup] = useState(false)
@@ -66,27 +67,23 @@ export function AccessorySelectorSectionShowcase() {
           onSelectAccessory={(id) => setLastAction(`Open accessory ${id}`)}
         />
       </View>
-      <Text style={styles.action}>{lastAction}</Text>
+      <Text variant="caption" tone="muted" weight="600" style={styles.action}>
+        {lastAction}
+      </Text>
     </ShowcaseCard>
   )
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((t) => ({
   sheet: {
     alignSelf: 'stretch',
     padding: 12,
     gap: 12,
     borderRadius: 20,
     borderWidth: 1,
-    borderColor: theme.neutral.border,
-    backgroundColor: theme.alpha(theme.neutral.bg, 0.85),
+    borderColor: t.neutral.border,
+    backgroundColor: t.alpha(t.neutral.bg, 0.85),
     overflow: 'hidden',
   },
-  action: {
-    color: theme.neutral.textMuted,
-    fontSize: 11,
-    fontWeight: '600',
-    textAlign: 'center',
-    paddingTop: 8,
-  },
-})
+  action: { textAlign: 'center', paddingTop: 8 },
+}))

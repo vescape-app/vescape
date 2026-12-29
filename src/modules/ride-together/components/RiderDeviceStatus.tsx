@@ -18,14 +18,20 @@ export function RiderDeviceStatus({
       {!boardConnected ? (
         <View style={styles.item}>
           <PlugIcon size={16} color={theme.neutral.textSecondary} />
-          <Text style={styles.label}>No board connected</Text>
+          <Text variant="hint" tone="secondary">
+            No board connected
+          </Text>
         </View>
       ) : null}
       {phoneBattery != null ? (
         <View style={styles.item}>
           <DeviceMobileIcon size={16} color={theme.palette.cyan.color} />
-          <Text style={styles.label}>Phone battery</Text>
-          <Text style={styles.value}>{phoneBattery}</Text>
+          <Text variant="hint" tone="secondary">
+            Phone battery
+          </Text>
+          <Text variant="hint" weight="700">
+            {phoneBattery}
+          </Text>
         </View>
       ) : null}
     </View>
@@ -40,6 +46,4 @@ const styles = StyleSheet.create({
     rowGap: 6,
   },
   item: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-  label: { color: theme.neutral.textSecondary, fontSize: 12 },
-  value: { color: theme.neutral.textPrimary, fontSize: 12, fontWeight: '700' },
 })

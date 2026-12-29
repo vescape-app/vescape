@@ -4,7 +4,6 @@ import type { ExternalBattery } from 'vescape-core'
 
 import { Button } from '@/components/base/Button'
 import { Text } from '@/components/base/Text'
-import { theme } from '@/constants/theme'
 
 export interface ExternalBatteryLinkPromptProps {
   batteries: Pick<ExternalBattery, 'id' | 'name'>[]
@@ -21,8 +20,10 @@ export function ExternalBatteryLinkPrompt({
 }: ExternalBatteryLinkPromptProps) {
   return (
     <View style={styles.container}>
-      <Text style={styles.title}>Is this a battery you already saved?</Text>
-      <Text style={styles.detail}>
+      <Text variant="label" weight="700">
+        Is this a battery you already saved?
+      </Text>
+      <Text variant="paragraph" tone="secondary">
         These came from another phone and are not set up here yet. Compare the cell voltages if you
         are not sure.
       </Text>
@@ -50,6 +51,4 @@ export function ExternalBatteryLinkPrompt({
 
 const styles = StyleSheet.create({
   container: { gap: 8 },
-  title: { color: theme.neutral.textPrimary, fontSize: 15, fontWeight: '700' },
-  detail: { color: theme.neutral.textSecondary, fontSize: 13, lineHeight: 18 },
 })

@@ -19,7 +19,7 @@ import { theme } from '@/constants/theme'
 export function FadeCardModalShowcase() {
   const [visible, setVisible] = useState(false)
   const [dismissible, setDismissible] = useState(true)
-  const [dismissedCount, setDismissedCount] = useState(0)
+  const [closedCount, setClosedCount] = useState(0)
 
   return (
     <ShowcaseCard
@@ -31,20 +31,20 @@ export function FadeCardModalShowcase() {
         </>
       }
     >
-      <Text style={styles.previewHint}>
-        The shared card shell behind ConfirmModal, InfoModal and the Release surfaces. Native
-        dismissals: {dismissedCount}
+      <Text variant="hint" tone="dim" style={styles.previewHint}>
+        The shared card shell behind ConfirmModal, InfoModal and the Release surfaces. Closed:{' '}
+        {closedCount}
       </Text>
       <FadeCardModal
         visible={visible}
-        onDismiss={dismissible ? () => setVisible(false) : undefined}
-        onDismissed={() => setDismissedCount((count) => count + 1)}
+        onRequestClose={dismissible ? () => setVisible(false) : undefined}
+        onClosed={() => setClosedCount((count) => count + 1)}
         title="Card title"
         titleIcon={InfoIcon}
         titleIconColor={theme.palette.sky.color}
         footer={<Button label="Close" onPress={() => setVisible(false)} />}
       >
-        <Text style={styles.previewHint}>
+        <Text variant="hint" tone="dim" style={styles.previewHint}>
           Fade + scale in, dim backdrop, optional header and close button, scrollable body, footer
           action row. Non-dismissible drops the backdrop tap, the close button and Android back.
         </Text>
@@ -67,7 +67,9 @@ export function ConfirmModalShowcase() {
         </>
       }
     >
-      <Text style={styles.previewHint}>Tap &quot;Open Modal&quot; below</Text>
+      <Text variant="hint" tone="dim" style={styles.previewHint}>
+        Tap &quot;Open Modal&quot; below
+      </Text>
       <ConfirmModal
         visible={visible}
         title={destructive ? 'Delete profile?' : 'Apply changes?'}
@@ -90,12 +92,14 @@ export function InfoModalShowcase() {
 
   return (
     <ShowcaseCard name="InfoModal" controls={<OpenButton onPress={() => setVisible(true)} />}>
-      <Text style={styles.previewHint}>Tap &quot;Open Modal&quot; below</Text>
+      <Text variant="hint" tone="dim" style={styles.previewHint}>
+        Tap &quot;Open Modal&quot; below
+      </Text>
       <InfoModal
         visible={visible}
         title="Motor Temperature"
         message="Measures heat at the motor stator. High temperatures reduce magnet strength and can damage winding insulation. Keep below 150°C for longevity."
-        onDismiss={() => setVisible(false)}
+        onRequestClose={() => setVisible(false)}
       />
     </ShowcaseCard>
   )
@@ -128,7 +132,7 @@ export function VersionNoticeModalShowcase() {
         </>
       }
     >
-      <Text style={styles.previewHint}>
+      <Text variant="hint" tone="dim" style={styles.previewHint}>
         Update Warning or Online Block, with server Markdown or the bundled default
       </Text>
       <VersionNoticeModal
@@ -165,7 +169,7 @@ export function AppBlockScreenShowcase() {
         </>
       }
     >
-      <Text style={styles.previewHint}>
+      <Text variant="hint" tone="dim" style={styles.previewHint}>
         Full-screen, non-dismissible update-only shell. In this preview the update action closes it.
       </Text>
       {visible ? (
@@ -181,5 +185,5 @@ export function AppBlockScreenShowcase() {
 }
 
 const styles = StyleSheet.create({
-  previewHint: { color: theme.neutral.textDim, fontSize: 12, fontStyle: 'italic' },
+  previewHint: { fontStyle: 'italic' },
 })

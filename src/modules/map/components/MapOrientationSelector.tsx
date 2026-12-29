@@ -8,7 +8,7 @@ import {
   NavigationArrowIcon,
 } from 'phosphor-react-native'
 import type { ReactNode } from 'react'
-import { StyleSheet, View } from 'react-native'
+import { View } from 'react-native'
 import Animated, { useAnimatedStyle, type SharedValue } from 'react-native-reanimated'
 
 import {
@@ -17,6 +17,7 @@ import {
 } from '@/components/controls/ExpandableCircleMenu'
 import { MAP_ORIENTATION_MODES, type MapOrientationMode } from '@/modules/map/constants/mapStyles'
 import { theme, type ThemeColor } from '@/constants/theme'
+import { createThemedStyles } from '@/hooks/createThemedStyles'
 
 interface MapOrientationSelectorProps {
   activeMode: MapOrientationMode
@@ -118,23 +119,18 @@ function getNavigationIcon(
 interface NorthAwareIconProps {
   children: ReactNode
   heading: SharedValue<number>
-  compact?: boolean
   rotateNorthDot?: boolean
 }
 
-function NorthAwareIcon({
-  children,
-  heading,
-  compact = false,
-  rotateNorthDot = false,
-}: NorthAwareIconProps) {
+function NorthAwareIcon({ children, heading, rotateNorthDot = false }: NorthAwareIconProps) {
+  const styles = useStyles()
   const headingRotationStyle = useAnimatedStyle(() => ({
     transform: [{ rotate: `${rotateNorthDot ? -heading.value : 0}deg` }],
   }))
   return (
     <Animated.View style={styles.northAwareIcon}>
       <Animated.View style={[styles.northDotOrbit, headingRotationStyle]}>
-        <View style={[styles.northDot, compact && styles.northDotCompact]} />
+        <View style={styles.northDot} />
       </Animated.View>
       {children}
     </Animated.View>
@@ -143,13 +139,13 @@ function NorthAwareIcon({
 
 function ForwardNavigationIcon({ size, color }: { size: number; color: ThemeColor }) {
   return (
-    <View style={styles.forwardNavigationIcon}>
+    <View style={{ transform: [{ rotate: '45deg' }] }}>
       <NavigationArrowIcon size={size} color={color} weight="fill" />
     </View>
   )
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((t) => ({
   northAwareIcon: {
     width: 32,
     height: 32,
@@ -168,15 +164,6 @@ const styles = StyleSheet.create({
     width: 5,
     height: 5,
     borderRadius: 2.5,
-    backgroundColor: theme.status.error.color,
+    backgroundColor: t.status.error.color,
   },
-  northDotCompact: {
-    top: 1,
-    width: 4,
-    height: 4,
-    borderRadius: 2,
-  },
-  forwardNavigationIcon: {
-    transform: [{ rotate: '45deg' }],
-  },
-})
+}))

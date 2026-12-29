@@ -7,7 +7,6 @@ import { Button } from '@/components/base/Button'
 import { InlineError } from '@/components/base/InlineError'
 import { Text } from '@/components/base/Text'
 import { PillChoiceRow } from '@/components/forms/PillChoiceRow'
-import { theme } from '@/constants/theme'
 
 const FORMATS = [
   { value: 'gpx', label: 'GPX' },
@@ -46,7 +45,7 @@ export function RideSelectFooter({
   if (progress) {
     return (
       <View style={styles.row} testID="ride-select-export-progress">
-        <Text style={styles.message}>
+        <Text variant="label" style={styles.message}>
           {`Exporting ${progress.done} of ${progress.total || count}`}
         </Text>
         <Button label="Cancel" variant="secondary" onPress={onCancelExport} />
@@ -57,7 +56,7 @@ export function RideSelectFooter({
   if (confirming) {
     return (
       <View style={styles.row}>
-        <Text style={styles.message}>{`Delete ${label}?`}</Text>
+        <Text variant="label" style={styles.message}>{`Delete ${label}?`}</Text>
         <Button
           label="Cancel"
           variant="secondary"
@@ -109,10 +108,5 @@ const styles = StyleSheet.create({
   footer: { gap: 10, paddingTop: 6 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   grow: { flex: 1 },
-  message: {
-    flex: 1,
-    color: theme.neutral.textPrimary,
-    fontSize: 15,
-    fontWeight: '600',
-  },
+  message: { flex: 1 },
 })

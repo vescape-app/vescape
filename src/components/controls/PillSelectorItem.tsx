@@ -1,5 +1,5 @@
 import { Children, useCallback, useEffect, useRef, type ReactNode } from 'react'
-import { Pressable, View } from 'react-native'
+import { View } from 'react-native'
 import Animated, {
   interpolateColor,
   useAnimatedStyle,
@@ -9,10 +9,11 @@ import Animated, {
 import type { Icon } from 'phosphor-react-native'
 
 import { Text } from '@/components/base/Text'
+import { Touchable } from '@/components/base/Touchable'
 import { useAccentColor } from '@/components/controls/accent'
 import { SurfaceProvider } from '@/components/controls/surface'
 import type { Surface } from '@/constants/surfaceColors'
-import { interaction, theme } from '@/constants/theme'
+import { theme } from '@/constants/theme'
 import {
   useColoredAction,
   useDisabledControlColors,
@@ -375,7 +376,7 @@ export function PillSelectorItem({
         size === 'lg' && { height: 44, borderRadius: 22 },
       ]}
     >
-      <Pressable
+      <Touchable
         testID={testID}
         disabled={disabled}
         style={[
@@ -384,10 +385,9 @@ export function PillSelectorItem({
           resolved.collapseLabel && styles.collapsingPillPressable,
           size === 'lg' && { height: 44 },
         ]}
-        android_ripple={interaction.ripple}
-        accessibilityRole="button"
+        feedback="control"
         accessibilityLabel={label}
-        accessibilityState={{ selected: active, disabled }}
+        selected={active}
         onPress={() => {
           if (longPressedRef.current) {
             longPressedRef.current = false
@@ -412,7 +412,7 @@ export function PillSelectorItem({
             labelStyle={labelStyle}
           />
         </SurfaceProvider>
-      </Pressable>
+      </Touchable>
     </Animated.View>
   )
 }

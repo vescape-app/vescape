@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { router } from 'expo-router'
 import {
   CaretRightIcon,
@@ -12,6 +12,7 @@ import { Button } from '@/components/base/Button'
 import { Placeholder } from '@/components/base/Placeholder'
 import { SectionHeader } from '@/components/base/SectionHeader'
 import { EdgeDrawer, EDGE_DRAWER_HORIZONTAL_PADDING } from '@/components/overlays/EdgeDrawer'
+import { useOverlay, type Overlay } from '@/components/overlays/useOverlay'
 import { theme } from '@/constants/theme'
 import { FavoriteRideCard } from '@/modules/history/components/FavoriteRideCard'
 import {
@@ -31,25 +32,18 @@ import { routes } from '@/navigation/routes'
 import { openRecordRide } from '@/screens/profileStats/openRecordRide'
 import type { ProfileRecordKey } from '@/modules/profile/hooks/useProfileStatItems'
 
-type ListMode = 'rides' | 'favorites' | null
+type ListMode = 'rides' | 'favorites'
 
 interface HistoryDrawerProps {
-  visible: boolean
-  triggerRef: RefObject<View | null>
-  onClose: () => void
+  overlay: Overlay
   onOpenRide: (session: HistorySession) => void
   onOpenFavorite: (favoriteId: string, session: HistorySession) => void
 }
 
-export function HistoryDrawer({
-  visible,
-  triggerRef,
-  onClose,
-  onOpenRide,
-  onOpenFavorite,
-}: HistoryDrawerProps) {
-  const [listMode, setListMode] = useState<ListMode>(null)
-  const pendingListRef = useRef<ListMode>(null)
+export function HistoryDrawer({ overlay, onOpenRide, onOpenFavorite }: HistoryDrawerProps) {
+  const { visible, close } = overlay
+  const list = useOverlay<ListMode>()
+  const closeList = list.close
   const [ridesLoaded, setRidesLoaded] = useState(false)
   const [favoritesLoaded, setFavoritesLoaded] = useState(false)
   const blocks = useHistoryStore((state) => state.blocks)
@@ -90,59 +84,44 @@ export function HistoryDrawer({
 
   const openRide = useCallback(
     (session: HistorySession) => {
-      setListMode(null)
-      onClose()
+      closeList()
+      close()
       onOpenRide(session)
     },
-    [onClose, onOpenRide],
+    [close, closeList, onOpenRide],
   )
 
   const openRecord = useCallback(
     (rideId: string, record: ProfileRecordKey) => {
-      onClose()
+      close()
       openRecordRide(rideId, record)
     },
-    [onClose],
+    [close],
   )
 
   const openFavorite = useCallback(
     (favorite: Favorite) => {
-      setListMode(null)
-      onClose()
+      closeList()
+      close()
       onOpenFavorite(favorite.id, favoriteToSession(favorite, blocks))
     },
-    [blocks, onClose, onOpenFavorite],
+    [blocks, close, closeList, onOpenFavorite],
   )
 
-  const showList = useCallback(
-    (mode: Exclude<ListMode, null>) => {
-      pendingListRef.current = mode
-      onClose()
-    },
-    [onClose],
-  )
-
-  const handleDrawerClosed = useCallback(() => {
-    const pending = pendingListRef.current
-    pendingListRef.current = null
-    if (pending) setListMode(pending)
-    onClose()
-  }, [onClose])
+  const showList = (mode: ListMode) => overlay.closeThen(() => list.open(mode))
 
   const openStats = useCallback(() => {
-    onClose()
+    close()
     router.push(routes.profileStats)
-  }, [onClose])
+  }, [close])
 
   return (
     <>
       <EdgeDrawer
-        visible={visible}
-        triggerRef={triggerRef}
+        {...overlay.props}
         title="History"
         icon={ClockCounterClockwiseIcon}
         iconColor={theme.palette.purple.color}
-        onClose={handleDrawerClosed}
         backdropTestID="history-drawer-backdrop"
       >
         <View style={styles.content} testID="history-drawer">
@@ -260,16 +239,14 @@ export function HistoryDrawer({
       </EdgeDrawer>
 
       <HistorySessionSheet
-        visible={listMode !== null}
-        triggerRef={triggerRef}
-        favoriteMode={listMode === 'favorites'}
-        onSelectTab={(tab) => setListMode(tab === 'history' ? 'rides' : 'favorites')}
-        sessions={listMode === 'favorites' ? favoriteSessions : sessions}
+        {...list.props}
+        favoriteMode={list.value === 'favorites'}
+        onSelectTab={(tab) => list.open(tab === 'history' ? 'rides' : 'favorites')}
+        sessions={list.value === 'favorites' ? favoriteSessions : sessions}
         favorites={favorites}
         selectedSessionId={null}
-        hasMore={listMode === 'rides' && hasMore}
+        hasMore={list.value === 'rides' && hasMore}
         loadingMore={historyLoading}
-        onClose={() => setListMode(null)}
         onSelectSession={(session) => {
           const favorite = favorites.find((item) => favoriteSessionId(item.id) === session.id)
           if (favorite) openFavorite(favorite)
@@ -277,7 +254,7 @@ export function HistoryDrawer({
         }}
         onLoadMore={() => void useHistoryStore.getState().loadMore()}
         onOpenDay={(day) => {
-          setListMode(null)
+          closeList()
           router.push(rideDayHref(day))
         }}
       />

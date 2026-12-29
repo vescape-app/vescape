@@ -3,8 +3,6 @@ import { IconTrio, type TrioIcons } from '@/components/base/IconTrio'
 import { Text } from '@/components/base/Text'
 import type { ReactNode } from 'react'
 
-import { theme } from '@/constants/theme'
-
 interface IconHeroProps {
   icons?: TrioIcons
   media?: ReactNode
@@ -17,8 +15,16 @@ export function IconHero({ icons, media, title, description, children }: IconHer
   return (
     <View style={styles.container}>
       {media ?? (icons ? <IconTrio icons={icons} /> : null)}
-      {title ? <Text style={styles.title}>{title}</Text> : null}
-      {description ? <Text style={styles.description}>{description}</Text> : null}
+      {title ? (
+        <Text variant="hero" style={styles.centered}>
+          {title}
+        </Text>
+      ) : null}
+      {description ? (
+        <Text variant="body" tone="muted" style={styles.description}>
+          {description}
+        </Text>
+      ) : null}
       {children}
     </View>
   )
@@ -32,17 +38,8 @@ const styles = StyleSheet.create({
     paddingBottom: 32,
     gap: 12,
   },
-
-  title: {
-    color: theme.neutral.textPrimary,
-    fontSize: 28,
-    fontWeight: '700',
-    textAlign: 'center',
-  },
+  centered: { textAlign: 'center' },
   description: {
-    color: theme.neutral.textMuted,
-    fontSize: 14,
-    fontWeight: '500',
     textAlign: 'center',
     lineHeight: 20,
   },

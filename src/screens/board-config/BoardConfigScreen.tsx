@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react'
 import { StyleSheet, View } from 'react-native'
 import { useSharedValue } from 'react-native-reanimated'
 import { router, useLocalSearchParams, useNavigation } from 'expo-router'
@@ -6,10 +6,10 @@ import { CaretDownIcon, CaretUpIcon, GearSixIcon, type Icon } from 'phosphor-rea
 import { getBoardConfigRevisions, type BoardConfigRevision } from 'vescape-core'
 
 import { Button } from '@/components/base/Button'
+import { Page } from '@/components/base/Page'
 import { PageScrollView } from '@/components/base/PageScrollView'
 import { SearchInput } from '@/components/forms/SearchInput'
 import { EdgeDrawer } from '@/components/overlays/EdgeDrawer'
-import { theme } from '@/constants/theme'
 import { fmtTimeAgo } from '@/helpers/format'
 import { useUserPreferences } from '@/hooks/useUserPreferences'
 import { BoardConfigOptionsSheet } from '@/modules/board/components/BoardConfigOptionsSheet'
@@ -186,7 +186,6 @@ export default function BoardConfigScreen() {
   const [saving, setSaving] = useState(false)
   const [applyError, setApplyError] = useState<string | null>(null)
   const [infoField, setInfoField] = useState<ResolvedBoardConfigField | null>(null)
-  const optionsAnchorRef = useRef<View>(null)
 
   const board = useBoardStore((state) => state.boards.find((item) => item.id === boardId))
   const refloat = useBoardConfigFields(boardId)
@@ -219,7 +218,6 @@ export default function BoardConfigScreen() {
     navigation.setOptions({
       headerRight: () => (
         <BoardConfigHeaderActions
-          optionsAnchorRef={optionsAnchorRef}
           onOpenHistory={handleOpenHistory}
           onOpenOptions={() => setOptionsOpen(true)}
         />
@@ -447,7 +445,7 @@ export default function BoardConfigScreen() {
   const emptySearchMessage = resolveEmptySearchMessage(Boolean(refloat || motor), query)
 
   return (
-    <View style={styles.container}>
+    <Page scroll={false}>
       <PageScrollView
         contentContainerStyle={[styles.content, pendingCount > 0 && styles.contentWithBar]}
         keyboardShouldPersistTaps="handled"
@@ -555,10 +553,9 @@ export default function BoardConfigScreen() {
 
       <EdgeDrawer
         visible={optionsOpen}
-        triggerRef={optionsAnchorRef}
         title="Board config"
         icon={GearSixIcon}
-        onClose={closeOptions}
+        onRequestClose={closeOptions}
       >
         <BoardConfigOptionsSheet
           boardId={boardId}
@@ -569,12 +566,11 @@ export default function BoardConfigScreen() {
           onImportXml={() => void xmlTransfer.handleImportXml()}
         />
       </EdgeDrawer>
-    </View>
+    </Page>
   )
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: theme.neutral.bg },
   content: { flexGrow: 1, paddingHorizontal: 16, paddingTop: 8, paddingBottom: 24, gap: 12 },
   contentWithBar: { paddingBottom: FLOATING_ACTION_CLEARANCE },
   groups: { gap: 18 },

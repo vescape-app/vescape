@@ -1,12 +1,14 @@
 import { Image } from 'expo-image'
 import { FileIcon, ImageIcon, PaperclipIcon, VideoIcon, XIcon } from 'phosphor-react-native'
-import { Pressable, StyleSheet, View } from 'react-native'
+import { View } from 'react-native'
 
 import { Button } from '@/components/base/Button'
 import { Text } from '@/components/base/Text'
+import { Touchable } from '@/components/base/Touchable'
 import { Input } from '@/components/forms/Input'
 import { theme } from '@/constants/theme'
 import { formatBytes } from '@/helpers/format'
+import { createThemedStyles } from '@/hooks/createThemedStyles'
 import { useResolvedNeutralColors } from '@/hooks/useTheme'
 import {
   MAX_CONTACT_LENGTH,
@@ -15,30 +17,34 @@ import {
 import type { DraftFile, ProblemReport } from '@/screens/report-problem/useProblemReport'
 
 function RemoveButton({ file, onRemove }: { file: DraftFile; onRemove: (key: string) => void }) {
+  const styles = useStyles()
   const neutral = useResolvedNeutralColors()
   return (
-    <Pressable
+    <Touchable
       accessibilityLabel={`Remove ${file.filename}`}
       hitSlop={8}
       onPress={() => onRemove(file.key)}
-      style={[styles.remove, { backgroundColor: neutral.surfaceDeep }]}
+      style={styles.remove}
     >
-      <XIcon size={12} color={neutral.textSecondary} weight="bold" />
-    </Pressable>
+      <XIcon size={theme.iconSize.xs} color={neutral.textSecondary} weight="bold" />
+    </Touchable>
   )
 }
 
 function FileChip({ file, onRemove }: { file: DraftFile; onRemove: (key: string) => void }) {
+  const styles = useStyles()
   const neutral = useResolvedNeutralColors()
   const ChipIcon = file.preview === 'video' ? VideoIcon : FileIcon
   return (
-    <View style={[styles.chip, { backgroundColor: neutral.surface, borderColor: neutral.border }]}>
-      <ChipIcon size={16} color={neutral.textSecondary} weight="duotone" />
+    <View style={styles.chip}>
+      <ChipIcon size={theme.iconSize.md} color={neutral.textSecondary} weight="duotone" />
       <View style={styles.chipBody}>
-        <Text style={styles.chipName} numberOfLines={1}>
+        <Text variant="body" weight="600" numberOfLines={1}>
           {file.filename}
         </Text>
-        <Text style={styles.chipSize}>{formatBytes(file.bytes)}</Text>
+        <Text variant="hint" tone="muted">
+          {formatBytes(file.bytes)}
+        </Text>
       </View>
       <RemoveButton file={file} onRemove={onRemove} />
     </View>
@@ -46,7 +52,7 @@ function FileChip({ file, onRemove }: { file: DraftFile; onRemove: (key: string)
 }
 
 export function DetailsStep({ report }: { report: ProblemReport }) {
-  const neutral = useResolvedNeutralColors()
+  const styles = useStyles()
   const images = report.files.filter((file) => file.preview === 'image')
   const others = report.files.filter((file) => file.preview !== 'image')
   const canAttach = report.slotsLeft > 0
@@ -54,7 +60,9 @@ export function DetailsStep({ report }: { report: ProblemReport }) {
   return (
     <View style={styles.container}>
       <View style={styles.field}>
-        <Text style={styles.label}>What happened</Text>
+        <Text variant="detail" tone="secondary" weight="700" style={styles.inset}>
+          What happened
+        </Text>
         <Input
           testID="report-message"
           value={report.message}
@@ -67,7 +75,9 @@ export function DetailsStep({ report }: { report: ProblemReport }) {
         />
       </View>
       <View style={styles.field}>
-        <Text style={styles.label}>Contact (optional)</Text>
+        <Text variant="detail" tone="secondary" weight="700" style={styles.inset}>
+          Contact (optional)
+        </Text>
         <Input
           testID="report-contact"
           value={report.contact}
@@ -78,13 +88,15 @@ export function DetailsStep({ report }: { report: ProblemReport }) {
           maxLength={MAX_CONTACT_LENGTH}
         />
         {report.contactFromAccount ? (
-          <Text style={styles.note}>
+          <Text variant="hint" tone="muted" style={styles.inset}>
             Filled in from your Vescape Account. Only used to reply about this report.
           </Text>
         ) : null}
       </View>
       <View style={styles.field}>
-        <Text style={styles.label}>Attachments</Text>
+        <Text variant="detail" tone="secondary" weight="700" style={styles.inset}>
+          Attachments
+        </Text>
         <View style={styles.attachRow}>
           <Button
             label="Photos / Videos"
@@ -108,7 +120,7 @@ export function DetailsStep({ report }: { report: ProblemReport }) {
         {images.length > 0 ? (
           <View style={styles.thumbs}>
             {images.map((file) => (
-              <View key={file.key} style={[styles.thumb, { backgroundColor: neutral.surface }]}>
+              <View key={file.key} style={styles.thumb}>
                 <Image source={{ uri: file.uri }} style={styles.thumbImage} contentFit="cover" />
                 <View style={styles.thumbRemove}>
                   <RemoveButton file={file} onRemove={report.removeFile} />
@@ -120,7 +132,7 @@ export function DetailsStep({ report }: { report: ProblemReport }) {
         {others.map((file) => (
           <FileChip key={file.key} file={file} onRemove={report.removeFile} />
         ))}
-        <Text style={styles.note}>
+        <Text variant="hint" tone="muted" style={styles.inset}>
           {report.fileNotice ?? 'Up to 10 files, 1 GB each. Screen recordings help a lot.'}
         </Text>
       </View>
@@ -128,30 +140,22 @@ export function DetailsStep({ report }: { report: ProblemReport }) {
   )
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((t) => ({
   container: {
     gap: 18,
   },
   field: {
-    gap: 8,
+    gap: theme.space.sm,
   },
-  label: {
-    color: theme.neutral.textSecondary,
-    fontSize: 13,
-    fontWeight: '700',
-    marginLeft: 4,
+  inset: {
+    marginLeft: theme.space.xs,
   },
   message: {
     minHeight: 132,
   },
-  note: {
-    color: theme.neutral.textMuted,
-    fontSize: 12,
-    marginLeft: 4,
-  },
   attachRow: {
     flexDirection: 'row',
-    gap: 8,
+    gap: theme.space.sm,
   },
   attachButton: {
     flex: 1,
@@ -159,12 +163,13 @@ const styles = StyleSheet.create({
   thumbs: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 8,
+    gap: theme.space.sm,
   },
   thumb: {
     width: 76,
     height: 76,
-    borderRadius: 10,
+    borderRadius: theme.radius.md,
+    backgroundColor: t.neutral.surface,
     overflow: 'hidden',
   },
   thumbImage: {
@@ -179,7 +184,8 @@ const styles = StyleSheet.create({
   remove: {
     width: 22,
     height: 22,
-    borderRadius: 11,
+    borderRadius: theme.radius.pill,
+    backgroundColor: t.neutral.surfaceDeep,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -188,21 +194,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 10,
     borderWidth: 1,
-    borderRadius: 10,
-    paddingHorizontal: 12,
+    borderRadius: theme.radius.md,
+    backgroundColor: t.neutral.surface,
+    borderColor: t.neutral.border,
+    paddingHorizontal: theme.space.md,
     paddingVertical: 10,
   },
   chipBody: {
     flex: 1,
     gap: 2,
   },
-  chipName: {
-    color: theme.neutral.textPrimary,
-    fontSize: 14,
-    fontWeight: '600',
-  },
-  chipSize: {
-    color: theme.neutral.textMuted,
-    fontSize: 12,
-  },
-})
+}))

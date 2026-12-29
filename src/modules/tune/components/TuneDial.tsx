@@ -128,7 +128,11 @@ export function TuneDial({
               />
             )}
           </Canvas>
-          {unit ? <Text style={styles.valueBadgeUnit}>{unit}</Text> : null}
+          {unit ? (
+            <Text variant="micro" tone="muted" weight="800" style={styles.valueBadgeUnit}>
+              {unit}
+            </Text>
+          ) : null}
         </View>
       </View>
     </View>
@@ -150,10 +154,6 @@ const styles = StyleSheet.create({
   },
   gestureArea: {
     flex: 1,
-  },
-  canvas: {
-    width: '100%',
-    height: DIAL_HEIGHT,
   },
   indicatorTop: {
     position: 'absolute',
@@ -183,9 +183,6 @@ const styles = StyleSheet.create({
     left: '50%',
     marginLeft: 7,
     bottom: 3,
-    color: theme.neutral.textMuted,
-    fontSize: 9,
-    fontWeight: '800',
     lineHeight: 10,
     textAlign: 'left',
   },

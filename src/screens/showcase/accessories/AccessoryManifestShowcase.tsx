@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { StyleSheet, View } from 'react-native'
+import { View } from 'react-native'
 import { ArrowsVerticalIcon } from 'phosphor-react-native'
 import type {
   AccessoryCapability,
@@ -13,7 +13,7 @@ import { AccessoryCapabilityRow } from '@/modules/accessories/components/Accesso
 import { CapabilityEnabledSetting } from '@/modules/accessories/components/CapabilityEnabledControl'
 import { AccessoryCompatibilityNotice } from '@/modules/accessories/components/AccessoryCompatibilityNotice'
 import { GroundClearanceReadout } from '@/modules/accessories/components/GroundClearanceReadout'
-import { theme } from '@/constants/theme'
+import { createThemedStyles } from '@/hooks/createThemedStyles'
 
 const COMPATIBILITIES: AccessoryCompatibility[] = [
   'supported',
@@ -63,6 +63,7 @@ const CAPABILITIES: AccessoryCapability[] = [
 ]
 
 export function AccessoryCompatibilityNoticeShowcase() {
+  const styles = useStyles()
   const [compatibility, setCompatibility] = useState<AccessoryCompatibility>('supported')
 
   return (
@@ -88,6 +89,7 @@ export function AccessoryCompatibilityNoticeShowcase() {
 }
 
 export function AccessoryCapabilityRowShowcase() {
+  const styles = useStyles()
   const [navigable, setNavigable] = useState(true)
   const [enabled, setEnabled] = useState(true)
   const [connected, setConnected] = useState(true)
@@ -146,6 +148,7 @@ const READING_STATES: {
 ]
 
 export function GroundClearanceReadoutShowcase() {
+  const styles = useStyles()
   const [index, setIndex] = useState(0)
   const state = READING_STATES[index] ?? READING_STATES[0]!
 
@@ -173,14 +176,14 @@ export function GroundClearanceReadoutShowcase() {
   )
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((t) => ({
   stack: { alignSelf: 'stretch', gap: 8 },
   card: {
     alignSelf: 'stretch',
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: theme.neutral.border,
-    backgroundColor: theme.neutral.surface,
+    borderColor: t.neutral.border,
+    backgroundColor: t.neutral.surface,
     overflow: 'hidden',
   },
-})
+}))

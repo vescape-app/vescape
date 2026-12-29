@@ -1,9 +1,7 @@
 import type { TrioIcons } from '@/components/base/IconTrio'
 import { InlineError } from '@/components/base/InlineError'
-import { PageScrollView } from '@/components/base/PageScrollView'
 import { useEffect, useRef, useState } from 'react'
-import { AppState, StyleSheet } from 'react-native'
-import { SafeAreaView } from 'react-native-safe-area-context'
+import { AppState } from 'react-native'
 import {
   LetterCirclePIcon,
   LightbulbFilamentIcon,
@@ -16,6 +14,7 @@ import {
   type BrakeLightMode,
 } from 'vescape-core'
 
+import { Page } from '@/components/base/Page'
 import { Text } from '@/components/base/Text'
 import { Stepper } from '@/components/forms/Stepper'
 import { SegmentedToggle } from '@/components/controls/SegmentedToggle'
@@ -115,82 +114,76 @@ export function BrakeLightScreen({
   }
 
   return (
-    <SafeAreaView style={styles.container} edges={[]}>
-      <PageScrollView contentContainerStyle={styles.content}>
-        <IconHero
-          icons={BRAKE_LIGHT_ICONS}
-          title="Brake light"
-          description="Drives the light from the Board’s own telemetry, on whichever Board you are riding."
-        />
-        {!accessory || !capability || !draft ? (
-          <Text style={styles.hint}>Brake light not available.</Text>
-        ) : (
-          <>
-            <CapabilityEnabledControl
-              accessoryId={accessoryId}
-              capability={capability}
-              accent={theme.palette.red.color}
+    <Page>
+      <IconHero
+        icons={BRAKE_LIGHT_ICONS}
+        title="Brake light"
+        description="Drives the light from the Board’s own telemetry, on whichever Board you are riding."
+      />
+      {!accessory || !capability || !draft ? (
+        <Text variant="note" tone="muted">
+          Brake light not available.
+        </Text>
+      ) : (
+        <>
+          <CapabilityEnabledControl
+            accessoryId={accessoryId}
+            capability={capability}
+            accent={theme.palette.red.color}
+          />
+
+          <SettingsSectionTitle>Light states</SettingsSectionTitle>
+          <BrakeLightStates
+            activeMode={capability.lightPreview ?? capability.lightMode ?? null}
+            previewMode={capability.lightPreview ?? null}
+            parked={draft.parked}
+            previewSecondsLeft={secondsLeft}
+            disabled={accessory.phase !== 'connected' || capability.enabled === false}
+            onPreview={preview}
+          />
+
+          <SettingsSectionTitle>Behaviour</SettingsSectionTitle>
+          <SettingsCard>
+            <SettingsRow
+              icon={SlidersHorizontalIcon}
+              iconColor={theme.palette.orange.color}
+              label="Sensitivity"
+              hint="Higher reacts to gentler slowing, in either direction."
+              right={
+                <Stepper
+                  value={draft.sensitivity}
+                  unit="%"
+                  min={1}
+                  max={100}
+                  step={5}
+                  onChange={(sensitivity) => edit({ sensitivity })}
+                  testIDPrefix="brake-light-sensitivity"
+                />
+              }
             />
-
-            <SettingsSectionTitle>Light states</SettingsSectionTitle>
-            <BrakeLightStates
-              activeMode={capability.lightPreview ?? capability.lightMode ?? null}
-              previewMode={capability.lightPreview ?? null}
-              parked={draft.parked}
-              previewSecondsLeft={secondsLeft}
-              disabled={accessory.phase !== 'connected' || capability.enabled === false}
-              onPreview={preview}
+            <SettingsRow
+              icon={LetterCirclePIcon}
+              iconColor={theme.palette.blue.color}
+              label="While parked"
+              hint="What the light does once the Board stops."
+              right={
+                <SegmentedToggle
+                  options={[
+                    { value: 'off', label: 'Off' },
+                    { value: 'glow', label: 'Glow' },
+                  ]}
+                  value={draft.parked}
+                  onChange={(parked) => edit({ parked })}
+                  variant="secondary"
+                  testID="brake-light-parked"
+                />
+              }
             />
+          </SettingsCard>
 
-            <SettingsSectionTitle>Behaviour</SettingsSectionTitle>
-            <SettingsCard>
-              <SettingsRow
-                icon={SlidersHorizontalIcon}
-                iconColor={theme.palette.orange.color}
-                label="Sensitivity"
-                hint="Higher reacts to gentler slowing, in either direction."
-                right={
-                  <Stepper
-                    value={draft.sensitivity}
-                    unit="%"
-                    min={1}
-                    max={100}
-                    step={5}
-                    onChange={(sensitivity) => edit({ sensitivity })}
-                    testIDPrefix="brake-light-sensitivity"
-                  />
-                }
-              />
-              <SettingsRow
-                icon={LetterCirclePIcon}
-                iconColor={theme.palette.blue.color}
-                label="While parked"
-                hint="What the light does once the Board stops."
-                right={
-                  <SegmentedToggle
-                    options={[
-                      { value: 'off', label: 'Off' },
-                      { value: 'glow', label: 'Glow' },
-                    ]}
-                    value={draft.parked}
-                    onChange={(parked) => edit({ parked })}
-                    variant="secondary"
-                    testID="brake-light-parked"
-                  />
-                }
-              />
-            </SettingsCard>
-
-            <InlineError message={problem} />
-          </>
-        )}
-      </PageScrollView>
-    </SafeAreaView>
+          <InlineError message={problem} />
+        </>
+      )}
+    </Page>
   )
 }
-
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: theme.neutral.bg },
-  content: { padding: 12, gap: 10, paddingBottom: 40 },
-  hint: { color: theme.neutral.textMuted, fontSize: 12, lineHeight: 16 },
-})

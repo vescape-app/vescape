@@ -1,11 +1,12 @@
-import { Pressable, ScrollView, StyleSheet } from 'react-native'
+import { ScrollView, StyleSheet } from 'react-native'
 import { CheckIcon } from 'phosphor-react-native'
 
 import { Text } from '@/components/base/Text'
+import { Touchable } from '@/components/base/Touchable'
 import { useAccent } from '@/components/controls/accent'
 import { useColoredControlSurface } from '@/components/controls/coloredControlSurface'
 import type { SelectOption } from '@/components/forms/Select'
-import { theme } from '@/constants/theme'
+import { createThemedStyles } from '@/hooks/createThemedStyles'
 
 interface DropdownOptionListProps<T extends string> {
   options: SelectOption<T>[]
@@ -20,6 +21,7 @@ export function DropdownOptionList<T extends string>({
   onSelect,
   testID,
 }: DropdownOptionListProps<T>) {
+  const styles = useStyles()
   const surface = useColoredControlSurface(useAccent())
 
   return (
@@ -27,33 +29,34 @@ export function DropdownOptionList<T extends string>({
       {options.map((option, index) => {
         const selected = option.value === value
         return (
-          <Pressable
+          <Touchable
             key={option.value}
             {...(testID ? { testID: `${testID}-option-${option.value}` } : {})}
-            style={({ pressed }) => [
+            feedback="row"
+            style={[
               styles.option,
               index < options.length - 1 && styles.optionBorder,
               selected && { backgroundColor: surface.selected },
-              pressed && styles.optionPressed,
             ]}
             onPress={() => onSelect(option.value)}
             accessibilityRole="menuitem"
-            accessibilityState={{ selected }}
+            selected={selected}
           >
             <Text
+              variant="body"
               style={[styles.optionText, selected && { color: surface.tint, fontWeight: '600' }]}
             >
               {option.label}
             </Text>
             {selected ? <CheckIcon size={14} color={surface.tint} weight="bold" /> : null}
-          </Pressable>
+          </Touchable>
         )
       })}
     </ScrollView>
   )
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((t) => ({
   option: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -63,14 +66,7 @@ const styles = StyleSheet.create({
   },
   optionBorder: {
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: theme.control.divider,
+    borderBottomColor: t.control.divider,
   },
-  optionPressed: {
-    backgroundColor: theme.control.backgroundPressed,
-  },
-  optionText: {
-    color: theme.control.text,
-    fontSize: 14,
-    fontWeight: '500',
-  },
-})
+  optionText: { color: t.control.text },
+}))

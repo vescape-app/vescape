@@ -229,7 +229,7 @@ export function ChartStackShowcase() {
         selected={showDuty ? 'shown' : 'hidden'}
         onSelect={(value) => setShowDuty(value === 'shown')}
       />
-      <Text style={styles.note}>
+      <Text variant="caption" tone="secondary" style={styles.note}>
         {count.toLocaleString()} samples per series, drawn from a min/max pyramid. The spikes are
         single samples. Drag to scrub, pinch to zoom and pan, double-tap to fit. With a selection
         on, drag either half of it to move that edge.
@@ -255,9 +255,5 @@ const styles = StyleSheet.create({
   stack: {
     marginTop: 8,
   },
-  note: {
-    color: theme.neutral.textSecondary,
-    fontSize: 11,
-    marginTop: 6,
-  },
+  note: { marginTop: 6 },
 })

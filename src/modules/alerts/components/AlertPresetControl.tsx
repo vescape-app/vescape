@@ -1,7 +1,7 @@
 import { useUserPreferences } from '@/hooks/useUserPreferences'
 import { presentQuantity } from '@/helpers/units'
 import { type ReactNode, useEffect, useMemo } from 'react'
-import { Pressable, StyleSheet, View } from 'react-native'
+import { View } from 'react-native'
 import { SpeakerHighIcon, StopIcon, CheckIcon } from 'phosphor-react-native'
 import type { AlertTestRule } from 'vescape-core'
 import Animated, {
@@ -13,6 +13,7 @@ import Animated, {
 
 import { Button } from '@/components/base/Button'
 import { Text } from '@/components/base/Text'
+import { Touchable } from '@/components/base/Touchable'
 import type { DualGaugeAlert } from '@/components/charts/gaugeAlert'
 import { SingleGauge } from '@/modules/board/components/SingleGauge'
 import { ALERT_METRIC_TELEMETRY } from '@/modules/alerts/constants/metricLabels'
@@ -29,6 +30,7 @@ import {
   type BoardConfigBases,
 } from '@/modules/alerts/lib/configRelativeFields'
 import { theme, type ThemeColor } from '@/constants/theme'
+import { createThemedStyles } from '@/hooks/createThemedStyles'
 import { useResolvedAccentColors, useResolvedNeutralColors } from '@/hooks/useTheme'
 import { useAlertTest } from '@/modules/alerts/hooks/useAlertTest'
 import { PresetGeigerSound } from '@/modules/alerts/components/PresetGeigerSound'
@@ -73,6 +75,7 @@ export function AlertPresetControl({
   presetRules,
   controlsHeader,
 }: AlertPresetControlProps) {
+  const styles = useStyles()
   const preferences = useUserPreferences()
   const { describeRules } = useAlertPresetFormat()
   const config = ALERT_METRIC_TELEMETRY[metric]
@@ -142,7 +145,9 @@ export function AlertPresetControl({
           }
           containerStyle={styles.gauge}
         />
-        <Text style={styles.description}>{description}</Text>
+        <Text variant="paragraph" tone="secondary" style={styles.description}>
+          {description}
+        </Text>
       </View>
       {controlsHeader}
       {supportsBoardConfigMatch(metric) ? (
@@ -186,8 +191,7 @@ function BoardConfigMatchControl({
   formatValue: (value: number) => string
   onChange?: (enabled: boolean) => void
 }) {
-  const neutral = useResolvedNeutralColors()
-  const { blue } = useResolvedAccentColors()
+  const styles = useStyles()
   const fieldId = ALERT_PRESET_CONFIG_FIELDS[metric]
   const base =
     fieldId == null
@@ -209,27 +213,27 @@ function BoardConfigMatchControl({
   }
   return (
     <View>
-      <Pressable
+      <Touchable
         style={[styles.matchRow, !available && styles.matchRowDisabled]}
         accessibilityRole="checkbox"
-        accessibilityState={{ checked, disabled: !interactive }}
+        checked={checked}
         disabled={!interactive}
         onPress={() => onChange?.(!checked)}
       >
-        <View
-          style={[
-            styles.checkbox,
-            { borderColor: neutral.border },
-            checked && available && { backgroundColor: blue.bg, borderColor: blue.border },
-          ]}
-        >
+        <View style={[styles.checkbox, checked && available && styles.checkboxChecked]}>
           {checked && available ? (
-            <CheckIcon size={13} color={theme.neutral.textPrimary} weight="bold" />
+            <CheckIcon size={theme.iconSize.sm} color={theme.neutral.textPrimary} weight="bold" />
           ) : null}
         </View>
-        <Text style={styles.matchLabel}>Match VESC board configuration</Text>
-      </Pressable>
-      {note ? <Text style={styles.matchNote}>{note}</Text> : null}
+        <Text variant="body" weight="600">
+          Match VESC board configuration
+        </Text>
+      </Touchable>
+      {note ? (
+        <Text variant="note" tone="muted" style={styles.matchNote}>
+          {note}
+        </Text>
+      ) : null}
     </View>
   )
 }
@@ -258,6 +262,7 @@ interface LevelSliderProps {
 }
 
 function LevelSlider({ metric, value, onChange, disabled }: LevelSliderProps) {
+  const styles = useStyles()
   const neutral = useResolvedNeutralColors()
   const accents = useResolvedAccentColors()
   const tones: Record<AlertPresetLevel, LevelTone> = {
@@ -289,16 +294,7 @@ function LevelSlider({ metric, value, onChange, disabled }: LevelSliderProps) {
   )
 
   return (
-    <View
-      style={[
-        styles.slider,
-        {
-          backgroundColor: theme.alpha(neutral.surfaceDeep, 0.85),
-          borderColor: theme.alpha(neutral.textSecondary, 0.3),
-        },
-        disabled && styles.sliderDisabled,
-      ]}
-    >
+    <View style={[styles.slider, disabled && styles.sliderDisabled]}>
       <Animated.View style={[styles.sliderHighlightSlot, highlightPositionStyle]}>
         <Animated.View style={[styles.sliderHighlight, highlightColorStyle]} />
       </Animated.View>
@@ -306,36 +302,35 @@ function LevelSlider({ metric, value, onChange, disabled }: LevelSliderProps) {
         const active = option.id === value
         const optionTone = tones[option.id]
         return (
-          <Pressable
+          <Touchable
             key={option.id}
             testID={`alert-level-${metric}-${option.id}`}
             style={styles.sliderSegment}
-            accessibilityRole="button"
-            accessibilityState={{ selected: active, disabled }}
+            selected={active}
             accessibilityLabel={active ? `${option.label}, selected` : option.label}
             disabled={disabled}
             onPress={() => onChange(option.id)}
           >
             <Text
-              style={[
-                styles.sliderLabel,
-                { color: active ? optionTone.color : theme.neutral.textMuted },
-              ]}
+              variant="detail"
+              tone="muted"
+              weight="800"
+              style={active && { color: optionTone.color }}
               numberOfLines={1}
             >
               {option.label}
             </Text>
-          </Pressable>
+          </Touchable>
         )
       })}
     </View>
   )
 }
 
-const DESCRIPTION_LINE_HEIGHT = 18
+const DESCRIPTION_LINE_HEIGHT = 19
 const DESCRIPTION_LINES = 2
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((t) => ({
   container: {
     gap: 16,
   },
@@ -348,10 +343,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 0,
   },
   description: {
-    color: theme.neutral.textSecondary,
-    fontSize: 13,
-    fontWeight: '500',
-    lineHeight: DESCRIPTION_LINE_HEIGHT,
     minHeight: DESCRIPTION_LINE_HEIGHT * DESCRIPTION_LINES,
     fontVariant: ['tabular-nums'],
     textAlign: 'center',
@@ -361,18 +352,21 @@ const styles = StyleSheet.create({
   checkbox: {
     width: 20,
     height: 20,
-    borderRadius: 5,
+    borderRadius: theme.radius.xs,
     borderWidth: 1,
+    borderColor: t.neutral.border,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  matchLabel: { color: theme.neutral.textPrimary, fontSize: 14, fontWeight: '600' },
-  matchNote: { color: theme.neutral.textMuted, fontSize: 12, lineHeight: 17, marginLeft: 28 },
+  checkboxChecked: { backgroundColor: t.palette.blue.bg, borderColor: t.palette.blue.border },
+  matchNote: { marginLeft: 28 },
   slider: {
     flexDirection: 'row',
     height: 38,
-    borderRadius: 19,
+    borderRadius: theme.radius.pill,
     borderWidth: 1,
+    backgroundColor: t.alpha(t.neutral.surfaceDeep, 0.85),
+    borderColor: t.alpha(t.neutral.textSecondary, 0.3),
     position: 'relative',
     overflow: 'hidden',
   },
@@ -396,8 +390,4 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  sliderLabel: {
-    fontSize: 13,
-    fontWeight: '800',
-  },
-})
+}))

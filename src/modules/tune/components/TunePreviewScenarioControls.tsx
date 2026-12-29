@@ -1,9 +1,9 @@
 import { useFormat } from '@/hooks/useFormat'
 /* eslint-disable react-hooks/immutability */
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useRef, useState, type ReactNode } from 'react'
 import { StyleSheet, View } from 'react-native'
 import { Text } from '@/components/base/Text'
-import { MountainsIcon, WaveSineIcon } from 'phosphor-react-native'
+import { MountainsIcon, WaveSineIcon, type Icon } from 'phosphor-react-native'
 import {
   Easing,
   cancelAnimation,
@@ -29,10 +29,12 @@ import {
   type MovementPresetId,
 } from '@/modules/tune/lib/tunePreviewPresentation'
 import { useTunePreviewFormat } from '@/modules/tune/hooks/useTunePreviewFormat'
-import { SelectCard } from '@/components/forms/SelectCard'
+import { Card } from '@/components/base/Card'
+import { ListRow } from '@/components/base/ListRow'
+import { Select, type SelectOption } from '@/components/forms/Select'
 import { PitchInputControl } from '@/modules/tune/components/PitchInputControl'
 import { TuneDial } from '@/modules/tune/components/TuneDial'
-import { theme } from '@/constants/theme'
+import { theme, type ThemeColor } from '@/constants/theme'
 import {
   MAX_PITCH_INPUT_RATE_DEGREES_PER_SECOND,
   pitchInputRateToControlDegrees,
@@ -184,7 +186,7 @@ export function TunePreviewScenarioControls({
 
   return (
     <View style={styles.stack}>
-      <SelectCard
+      <ScenarioCard
         icon={WaveSineIcon}
         iconColor={theme.palette.cyan.color}
         title="Balance Input"
@@ -248,9 +250,9 @@ export function TunePreviewScenarioControls({
         {movementPreset === 'manual' ? (
           <PitchInputControl angleDegrees={pitchInputDegrees} active={pitchInputActive} />
         ) : null}
-      </SelectCard>
+      </ScenarioCard>
 
-      <SelectCard
+      <ScenarioCard
         icon={MountainsIcon}
         iconColor={theme.palette.green.color}
         title="Terrain"
@@ -299,14 +301,55 @@ export function TunePreviewScenarioControls({
             />
           </>
         ) : null}
-      </SelectCard>
+      </ScenarioCard>
     </View>
+  )
+}
+
+function ScenarioCard<T extends string>({
+  icon,
+  iconColor,
+  title,
+  description,
+  options,
+  value,
+  onChange,
+  children,
+}: {
+  icon: Icon
+  iconColor: ThemeColor
+  title: string
+  description: string
+  options: SelectOption<T>[]
+  value: T
+  onChange: (value: T) => void
+  children: ReactNode
+}) {
+  return (
+    <Card>
+      <ListRow
+        density="compact"
+        icon={icon}
+        iconColor={iconColor}
+        label={title}
+        hint={description}
+      />
+      <View style={styles.scenario}>
+        <Select options={options} value={value} onChange={onChange} />
+        {children}
+      </View>
+    </Card>
   )
 }
 
 const styles = StyleSheet.create({
   stack: {
     gap: 8,
+  },
+  scenario: {
+    gap: theme.space.xs,
+    paddingHorizontal: theme.space.md,
+    paddingBottom: theme.space.md,
   },
   description: { color: theme.neutral.textSecondary, fontSize: 10, fontWeight: '600' },
 })

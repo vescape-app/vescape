@@ -1,8 +1,11 @@
 import * as Haptics from 'expo-haptics'
 import { VibrateIcon } from 'phosphor-react-native'
-import { Platform, Pressable, StyleSheet, View } from 'react-native'
+import { Platform, StyleSheet, View } from 'react-native'
 
-import { Text } from '@/components/base/Text'
+import { Button } from '@/components/base/Button'
+import { Card } from '@/components/base/Card'
+import { ListRow } from '@/components/base/ListRow'
+import { SettingsSectionTitle } from '@/components/settings/SettingsSectionTitle'
 import { theme } from '@/constants/theme'
 
 const androidHaptics = Object.values(Haptics.AndroidHaptics).map((type) => ({
@@ -16,116 +19,42 @@ const androidHaptics = Object.values(Haptics.AndroidHaptics).map((type) => ({
 export function HapticsProbe() {
   return (
     <>
-      <Text style={styles.sectionTitle}>Haptics</Text>
-      <View style={styles.plainCard}>
+      <SettingsSectionTitle>Haptics</SettingsSectionTitle>
+      <Card>
+        <ListRow
+          icon={VibrateIcon}
+          iconColor={theme.palette.sky.color}
+          label="Android haptics"
+          hint={
+            Platform.OS === 'android'
+              ? 'Native performHapticFeedback constants'
+              : 'Only available on Android'
+          }
+        />
         {Platform.OS === 'android' ? (
-          <View style={styles.controlGroup}>
-            <View style={styles.controlHeader}>
-              <View style={styles.rowIcon}>
-                <VibrateIcon size={20} color={theme.palette.sky.color} weight="duotone" />
-              </View>
-              <View style={styles.rowBody}>
-                <Text style={styles.rowLabel}>Android haptics</Text>
-                <Text style={styles.rowHint}>Native performHapticFeedback constants</Text>
-              </View>
-            </View>
-            <View style={styles.hapticGrid}>
-              {androidHaptics.map((haptic) => (
-                <Pressable
-                  key={haptic.type}
-                  style={styles.hapticButton}
-                  onPress={() => void Haptics.performAndroidHapticsAsync(haptic.type)}
-                >
-                  <Text style={styles.hapticButtonText}>{haptic.label}</Text>
-                </Pressable>
-              ))}
-            </View>
+          <View style={styles.grid}>
+            {androidHaptics.map((haptic) => (
+              <Button
+                key={haptic.type}
+                label={haptic.label}
+                size="sm"
+                variant="secondary"
+                onPress={() => void Haptics.performAndroidHapticsAsync(haptic.type)}
+              />
+            ))}
           </View>
-        ) : Platform.OS === 'web' ? (
-          <View style={styles.row}>
-            <Text style={styles.rowHint}>Haptics not available on web</Text>
-          </View>
-        ) : (
-          <View style={styles.row}>
-            <Text style={styles.rowHint}>Android haptic controls only</Text>
-          </View>
-        )}
-      </View>
+        ) : null}
+      </Card>
     </>
   )
 }
 
 const styles = StyleSheet.create({
-  sectionTitle: {
-    color: theme.neutral.textMuted,
-    fontSize: 13,
-    fontWeight: '700',
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
-    marginTop: 8,
-    marginBottom: 4,
-    marginLeft: 4,
-  },
-  plainCard: {
-    backgroundColor: theme.neutral.surface,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: theme.neutral.border,
-    overflow: 'hidden',
-  },
-  controlGroup: {
-    padding: 14,
-    gap: 12,
-  },
-  controlHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-  },
-  rowIcon: {
-    width: 32,
-    height: 32,
-    borderRadius: 8,
-    backgroundColor: theme.neutral.surfaceDeep,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  rowBody: {
-    flex: 1,
-    gap: 2,
-  },
-  rowLabel: {
-    color: theme.neutral.textPrimary,
-    fontSize: 15,
-    fontWeight: '600',
-  },
-  rowHint: {
-    color: theme.neutral.textMuted,
-    fontSize: 12,
-  },
-  hapticGrid: {
+  grid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 8,
-  },
-  hapticButton: {
-    backgroundColor: theme.neutral.surfaceDeep,
-    borderWidth: 1,
-    borderColor: theme.neutral.border,
-    borderRadius: 8,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-  },
-  hapticButtonText: {
-    color: theme.neutral.textSecondary,
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 14,
-    paddingVertical: 14,
-    gap: 12,
+    gap: theme.space.sm,
+    padding: 14,
+    paddingTop: 0,
   },
 })

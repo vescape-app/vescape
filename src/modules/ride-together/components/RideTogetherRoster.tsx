@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Pressable, StyleSheet, View } from 'react-native'
+import { StyleSheet, View } from 'react-native'
 import {
   ArrowsHorizontalIcon,
   CaretRightIcon,
@@ -11,12 +11,14 @@ import {
 } from 'phosphor-react-native'
 
 import { Text } from '@/components/base/Text'
+import { Touchable } from '@/components/base/Touchable'
 import { theme, type ThemeColor } from '@/constants/theme'
 import { DASH, fmtTimeAgo } from '@/helpers/format'
 import { distanceMeters } from '@/helpers/mapGeometry'
 import { useFormat } from '@/hooks/useFormat'
 import { useMinuteNow } from '@/hooks/useMinuteNow'
 import { useResolvedAccentColors, useResolvedNeutralColors } from '@/hooks/useTheme'
+import { createThemedStyles } from '@/hooks/createThemedStyles'
 import { useRiderStats } from '@/modules/ride-together/hooks/useRiderStats'
 import { telemetry } from '@/modules/board/constants/telemetry'
 import { telemetryIcons } from '@/modules/board/constants/telemetryIcons'
@@ -85,6 +87,7 @@ interface Stat {
 }
 
 function StatColumn({ icon: StatIcon, color, weight, value, level = 'normal' }: Stat) {
+  const styles = useStyles()
   const alert = level !== 'normal'
   const iconColor = alert ? TELEMETRY_LEVEL_COLOR[level] : color
   const valueColor = alert
@@ -95,7 +98,12 @@ function StatColumn({ icon: StatIcon, color, weight, value, level = 'normal' }: 
   return (
     <View style={[styles.statColumn, { flex: weight }]}>
       <StatIcon size={12} color={iconColor} weight="bold" />
-      <Text style={[styles.statValue, { color: valueColor }]} numberOfLines={1}>
+      <Text
+        variant="hint"
+        weight="600"
+        style={[styles.statValue, { color: valueColor }]}
+        numberOfLines={1}
+      >
         {value ?? DASH}
       </Text>
     </View>
@@ -163,6 +171,7 @@ function DetailedRiderRow({
   divider?: string
   wrapStats: boolean
 }) {
+  const styles = useStyles()
   const signal = useActiveRiderSignal(rider.signal)
   const s = useRiderStats(rider.presence)
   const now = useMinuteNow(rider.away)
@@ -197,14 +206,18 @@ function DetailedRiderRow({
     <View style={[styles.row, divided]}>
       <View style={styles.head}>
         <View style={[styles.dot, { backgroundColor: dotColor }]} />
-        <Text style={styles.name} numberOfLines={1}>
+        <Text variant="label" weight="700" style={styles.name} numberOfLines={1}>
           {rider.name}
         </Text>
-        <SelfTag rider={rider} />
-        <Text style={styles.board} numberOfLines={1}>
+        {rider.isSelf && rider.name !== 'You' ? <SelfTag /> : null}
+        <Text variant="hint" tone="muted" style={styles.board} numberOfLines={1}>
           {boardName}
         </Text>
-        {rider.away ? <Text style={styles.awayTag}>{awayLabel(rider.lastSeen, now)}</Text> : null}
+        {rider.away ? (
+          <Text variant="micro" tone="amber" weight="800" style={[styles.tag, styles.awayTag]}>
+            {awayLabel(rider.lastSeen, now)}
+          </Text>
+        ) : null}
         {signal ? <SignalBadge kind={signal.kind} /> : null}
       </View>
       <View style={[styles.statLines, rider.away && styles.statsAway]}>
@@ -313,6 +326,7 @@ function CompactRiderRow({
   onPress?: () => void
   selfReadings?: RiderReadings
 }) {
+  const styles = useStyles()
   const presence = selfReadings ?? rider.presence
   const signal = useActiveRiderSignal(rider.signal)
   const s = useRiderStats(presence)
@@ -334,9 +348,9 @@ function CompactRiderRow({
     distance,
   })
   return (
-    <Pressable
+    <Touchable
       style={[styles.compactRow, divided]}
-      accessibilityRole={onPress ? 'button' : undefined}
+      accessibilityRole={onPress ? 'button' : 'none'}
       accessibilityLabel={onPress ? label : undefined}
       disabled={!onPress}
       onPress={onPress}
@@ -347,7 +361,7 @@ function CompactRiderRow({
       </View>
       <View style={styles.compactIdentity}>
         <View style={styles.compactHead}>
-          <Text style={styles.compactName} numberOfLines={1}>
+          <Text variant="detail" weight="700" style={styles.compactName} numberOfLines={1}>
             {rider.name}
           </Text>
           {signal ? <SignalBadge kind={signal.kind} /> : null}
@@ -362,13 +376,15 @@ function CompactRiderRow({
       </View>
       {rider.isSelf ? (
         <View style={styles.compactBadgeSlot}>
-          <Text style={[styles.selfTag, styles.compactSelfTag]}>You</Text>
+          <SelfTag outlined />
         </View>
       ) : !offline && distance ? (
-        <Text style={styles.distance}>{distance}</Text>
+        <Text variant="hint" tone="secondary" style={styles.distance}>
+          {distance}
+        </Text>
       ) : null}
       {onPress ? <CaretRightIcon size={14} color={theme.neutral.textSecondary} /> : null}
-    </Pressable>
+    </Touchable>
   )
 }
 
@@ -385,6 +401,7 @@ function CompactRiderStats({
   battery: ReturnType<typeof useRiderStats>['soc']
   metric: ReturnType<typeof compactMetric>
 }) {
+  const styles = useStyles()
   if (status === 'live' && !battery.value && !metric) return null
   const {
     icon: BatteryIcon,
@@ -397,14 +414,20 @@ function CompactRiderStats({
         <>
           <ClockIcon size={14} color={theme.palette.amber.color} />
           <View style={styles.disconnected}>
-            <Text style={[styles.caption, { color: theme.palette.amber.text }]}>Disconnected</Text>
-            {age ? <Text style={styles.caption}>{age}</Text> : null}
+            <Text variant="caption" tone="amber" style={styles.caption}>
+              Disconnected
+            </Text>
+            {age ? (
+              <Text variant="caption" tone="secondary" style={styles.caption}>
+                {age}
+              </Text>
+            ) : null}
           </View>
         </>
       ) : status === 'no-board' ? (
         <>
           <PlugIcon size={14} color={theme.neutral.textSecondary} />
-          <Text style={styles.caption} numberOfLines={1}>
+          <Text variant="caption" tone="secondary" style={styles.caption} numberOfLines={1}>
             No board connected
           </Text>
         </>
@@ -413,7 +436,11 @@ function CompactRiderStats({
           {battery.value ? (
             <View style={styles.metric}>
               <BatteryIcon size={16} color={batteryColor} />
-              <Text style={[styles.caption, batteryTextColor && { color: batteryTextColor }]}>
+              <Text
+                variant="caption"
+                tone="secondary"
+                style={[styles.caption, batteryTextColor && { color: batteryTextColor }]}
+              >
                 {battery.value}
               </Text>
             </View>
@@ -421,7 +448,12 @@ function CompactRiderStats({
           {metric ? (
             <View style={styles.metric}>
               <MetricIcon size={14} color={metricColor} />
-              <Text style={[styles.caption, { color: metricColor }]} numberOfLines={1}>
+              <Text
+                variant="caption"
+                tone="secondary"
+                style={[styles.caption, { color: metricColor }]}
+                numberOfLines={1}
+              >
                 {metric}
               </Text>
             </View>
@@ -432,11 +464,22 @@ function CompactRiderStats({
   )
 }
 
-function SelfTag({ rider }: { rider: RosterRider }) {
-  return rider.isSelf && rider.name !== 'You' ? <Text style={styles.selfTag}>You</Text> : null
+function SelfTag({ outlined = false }: { outlined?: boolean }) {
+  const styles = useStyles()
+  return (
+    <Text
+      variant="micro"
+      tone="mint"
+      weight="800"
+      style={[styles.tag, styles.selfTag, outlined && styles.selfTagOutlined]}
+    >
+      You
+    </Text>
+  )
 }
 
 function SignalBadge({ kind }: { kind: string }) {
+  const styles = useStyles()
   const accents = useResolvedAccentColors()
   const info = riderSignalKindInfo(kind)
   if (!info) return null
@@ -448,7 +491,12 @@ function SignalBadge({ kind }: { kind: string }) {
       accessibilityLabel={`Signal: ${info.label}`}
     >
       <KindIcon size={11} color={theme.palette[hue].light} weight="bold" />
-      <Text style={[styles.signalTagLabel, { color: theme.palette[hue].light }]} numberOfLines={1}>
+      <Text
+        variant="micro"
+        weight="800"
+        style={[styles.signalTagLabel, { color: theme.palette[hue].light }]}
+        numberOfLines={1}
+      >
         {info.label}
       </Text>
     </View>
@@ -458,7 +506,7 @@ function SignalBadge({ kind }: { kind: string }) {
 const DOT_SIZE = 8
 const HEAD_GAP = 6
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((t) => ({
   compactRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -468,23 +516,13 @@ const styles = StyleSheet.create({
   },
   compactIdentity: { flex: 1, minWidth: 0 },
   compactHead: { flexDirection: 'row', alignItems: 'center', gap: HEAD_GAP },
-  compactName: { flexShrink: 1, color: theme.neutral.textPrimary, fontSize: 13, fontWeight: '700' },
+  compactName: { flexShrink: 1 },
   compactStats: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   disconnected: { flexShrink: 1 },
   compactBadgeSlot: { width: 56, alignItems: 'center' },
-  compactSelfTag: {
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: theme.palette.rideTogether.border,
-  },
-  distance: { color: theme.neutral.textSecondary, fontSize: 12, width: 56, textAlign: 'center' },
+  distance: { width: 56, textAlign: 'center' },
   metric: { flexDirection: 'row', alignItems: 'center', gap: 3, flexShrink: 1 },
-  caption: {
-    color: theme.neutral.textSecondary,
-    fontSize: 11,
-    flexShrink: 1,
-    lineHeight: 17,
-    fontVariant: ['tabular-nums'],
-  },
+  caption: { flexShrink: 1, lineHeight: 17, fontVariant: ['tabular-nums'] },
   signalTag: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -494,28 +532,16 @@ const styles = StyleSheet.create({
     paddingHorizontal: 5,
     paddingVertical: 1,
   },
-  signalTagLabel: {
-    fontSize: 10,
-    fontWeight: '800',
-    letterSpacing: 0.3,
-  },
-  awayTag: {
-    color: theme.palette.amber.light,
-    backgroundColor: theme.palette.amber.bg,
+  signalTagLabel: { letterSpacing: 0.3 },
+  tag: {
     borderRadius: 6,
     paddingHorizontal: 5,
     paddingVertical: 1,
-    fontSize: 10,
-    fontWeight: '800',
     letterSpacing: 0.3,
     overflow: 'hidden',
   },
-  board: {
-    flexShrink: 1,
-    minWidth: 0,
-    color: theme.neutral.textMuted,
-    fontSize: 12,
-  },
+  awayTag: { backgroundColor: t.palette.amber.bg },
+  board: { flexShrink: 1, minWidth: 0 },
   dot: {
     width: DOT_SIZE,
     height: DOT_SIZE,
@@ -526,31 +552,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: HEAD_GAP,
   },
-  name: {
-    flexShrink: 1,
-    maxWidth: '45%',
-    color: theme.neutral.textPrimary,
-    fontSize: 15,
-    fontWeight: '700',
-  },
+  name: { flexShrink: 1, maxWidth: '45%' },
   row: {
     gap: 6,
     paddingVertical: 10,
   },
-  rowDivided: {
-    borderTopWidth: StyleSheet.hairlineWidth,
-  },
-  selfTag: {
-    color: theme.palette.rideTogether.light,
-    backgroundColor: theme.palette.rideTogether.bg,
-    borderRadius: 6,
-    paddingHorizontal: 5,
-    paddingVertical: 1,
-    fontSize: 10,
-    fontWeight: '800',
-    letterSpacing: 0.3,
-    overflow: 'hidden',
-  },
+  rowDivided: { borderTopWidth: StyleSheet.hairlineWidth },
+  selfTag: { backgroundColor: t.palette.mint.bg },
+  selfTagOutlined: { borderWidth: StyleSheet.hairlineWidth, borderColor: t.palette.mint.border },
   statColumn: {
     minWidth: 0,
     flexDirection: 'row',
@@ -562,16 +571,7 @@ const styles = StyleSheet.create({
     gap: 4,
     paddingLeft: DOT_SIZE + HEAD_GAP,
   },
-  statLines: {
-    gap: 4,
-  },
-  statsAway: {
-    opacity: 0.5,
-  },
-  statValue: {
-    flexShrink: 1,
-    fontSize: 12,
-    fontWeight: '600',
-    fontVariant: ['tabular-nums'],
-  },
-})
+  statLines: { gap: 4 },
+  statsAway: { opacity: 0.5 },
+  statValue: { flexShrink: 1, fontVariant: ['tabular-nums'] },
+}))

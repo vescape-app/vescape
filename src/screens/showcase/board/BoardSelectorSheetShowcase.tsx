@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { StyleSheet, View } from 'react-native'
+import { View } from 'react-native'
 
 import { Text } from '@/components/base/Text'
 import { ShowcaseCard } from '@/components/dev/ShowcaseCard'
@@ -10,7 +10,7 @@ import {
   type AccessorySelectorItem,
 } from '@/modules/accessories/components/AccessorySelectorSection'
 import type { Board } from '@/modules/board/store/boardStore'
-import { theme } from '@/constants/theme'
+import { createThemedStyles } from '@/hooks/createThemedStyles'
 
 const HOUR = 3_600_000
 
@@ -66,6 +66,7 @@ const ACCESSORIES: AccessorySelectorItem[] = [
 ]
 
 export function BoardSelectorSheetShowcase() {
+  const styles = useStyles()
   const [live, setLive] = useState(true)
   const [warningsOn, setWarningsOn] = useState(true)
   const [warningCount, setWarningCount] = useState(2)
@@ -150,27 +151,23 @@ export function BoardSelectorSheetShowcase() {
           onEditBoard={(id) => setLastAction(`Edit board ${id}`)}
         />
       </View>
-      <Text style={styles.action}>{lastAction}</Text>
+      <Text variant="caption" tone="muted" weight="600" style={styles.action}>
+        {lastAction}
+      </Text>
     </ShowcaseCard>
   )
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((t) => ({
   sheet: {
     alignSelf: 'stretch',
     padding: 12,
     gap: 12,
     borderRadius: 20,
     borderWidth: 1,
-    borderColor: theme.neutral.border,
-    backgroundColor: theme.alpha(theme.neutral.bg, 0.85),
+    borderColor: t.neutral.border,
+    backgroundColor: t.alpha(t.neutral.bg, 0.85),
     overflow: 'hidden',
   },
-  action: {
-    color: theme.neutral.textMuted,
-    fontSize: 11,
-    fontWeight: '600',
-    textAlign: 'center',
-    paddingTop: 8,
-  },
-})
+  action: { textAlign: 'center', paddingTop: 8 },
+}))

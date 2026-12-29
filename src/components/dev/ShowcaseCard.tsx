@@ -1,7 +1,7 @@
-import { StyleSheet, View } from 'react-native'
+import { View } from 'react-native'
 import { useFocusTarget } from '@/components/base/focusScroll'
 import { Text } from '@/components/base/Text'
-import { theme } from '@/constants/theme'
+import { createThemedStyles } from '@/hooks/createThemedStyles'
 
 interface ShowcaseCardProps {
   name: string
@@ -10,6 +10,7 @@ interface ShowcaseCardProps {
 }
 
 export function ShowcaseCard({ name, children, controls }: ShowcaseCardProps) {
+  const styles = useStyles()
   const { targetRef, onLayout, highlighted } = useFocusTarget(name)
 
   return (
@@ -19,42 +20,36 @@ export function ShowcaseCard({ name, children, controls }: ShowcaseCardProps) {
       collapsable={false}
       style={[styles.card, highlighted && styles.cardHighlighted]}
     >
-      <Text style={styles.name}>{name}</Text>
+      <Text variant="hint" tone="sky" weight="800" style={styles.name}>
+        {name}
+      </Text>
       <View style={styles.preview}>{children}</View>
       {controls ? <View style={styles.controls}>{controls}</View> : null}
     </View>
   )
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((t) => ({
   card: {
-    backgroundColor: theme.neutral.surface,
+    backgroundColor: t.neutral.surface,
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: theme.neutral.border,
+    borderColor: t.neutral.border,
     overflow: 'hidden',
   },
   cardHighlighted: {
-    borderColor: theme.palette.sky.color,
+    borderColor: t.palette.sky.color,
   },
-  name: {
-    color: theme.palette.sky.color,
-    fontSize: 12,
-    fontWeight: '800',
-    fontFamily: 'monospace',
-    paddingHorizontal: 14,
-    paddingTop: 10,
-    paddingBottom: 6,
-  },
+  name: { fontFamily: 'monospace', paddingHorizontal: 14, paddingTop: 10, paddingBottom: 6 },
   preview: {
     paddingHorizontal: 14,
     paddingBottom: 10,
   },
   controls: {
     borderTopWidth: 1,
-    borderTopColor: theme.neutral.border,
+    borderTopColor: t.neutral.border,
     paddingHorizontal: 14,
     paddingVertical: 8,
     gap: 6,
   },
-})
+}))

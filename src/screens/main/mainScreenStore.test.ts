@@ -1,83 +1,114 @@
 import { beforeEach, describe, expect, test } from 'bun:test'
 
-import { useMainScreenStore } from '@/screens/main/mainScreenStore'
+import type { MapSelection } from '@/modules/map/lib/mapSelection'
+import {
+  selectAddPanel,
+  selectTargetPanel,
+  useMainScreenStore,
+} from '@/screens/main/mainScreenStore'
+
+const target: MapSelection = {
+  type: 'coordinate',
+  id: 'target-1',
+  latitude: 54.35,
+  longitude: 18.64,
+  title: 'Dropped pin',
+  subtitle: null,
+}
+const targetPanel = { kind: 'target', target, editing: false } as const
 
 beforeEach(() => {
   useMainScreenStore.getState().reset()
 })
 
-describe('mainScreenStore', () => {
-  test('starts in live telemetry mode with collapsed map selectors', () => {
-    const state = useMainScreenStore.getState()
-
-    expect(state.mode).toBe('telemetry')
-    expect(state.historySheetVisible).toBe(false)
-    expect(state.mapSelector).toBe(null)
-    expect(state.perspectiveEnabled).toBe(true)
-  })
-
-  test('keeps only one compact map selector open', () => {
+describe('map panel', () => {
+  test('opening a panel replaces the one before it', () => {
     const store = useMainScreenStore.getState()
 
-    store.enterMap()
-    store.setMapSelector('navigation')
-    expect(useMainScreenStore.getState().mapSelector).toBe('navigation')
+    store.openMapPanel({ kind: 'search', over: null })
+    store.openMapPanel({ kind: 'filter' })
+    expect(useMainScreenStore.getState().mapPanel).toEqual({ kind: 'filter' })
 
-    store.setMapSelector('style')
-    expect(useMainScreenStore.getState().mapSelector).toBe('style')
-
-    store.enterTelemetry()
-    expect(useMainScreenStore.getState().mapSelector).toBe(null)
+    store.toggleMapSelector('style')
+    expect(useMainScreenStore.getState().mapPanel).toEqual({ kind: 'style', over: null })
   })
 
-  test('clears map selectors on map interaction and when leaving map mode', () => {
+  test('a selector opens above the add menu and gives it back', () => {
     const store = useMainScreenStore.getState()
-    let changes = 0
-    const unsubscribe = useMainScreenStore.subscribe(() => {
-      changes += 1
-    })
 
-    store.dismissMapSelector()
-    expect(changes).toBe(0)
-    unsubscribe()
+    store.openMapPanel({ kind: 'add', zoomed: true })
+    store.toggleMapSelector('style')
+    store.toggleMapSelector('navigation')
+    expect(selectAddPanel(useMainScreenStore.getState())).toEqual({ kind: 'add', zoomed: true })
 
-    store.enterMap()
-    store.setMapSelector('style')
-    store.dismissMapSelector()
-    expect(useMainScreenStore.getState().mapSelector).toBe(null)
-
-    store.setMapSelector('navigation')
-    store.enterWeather()
-    expect(useMainScreenStore.getState().mapSelector).toBe(null)
-
-    store.enterMap()
-    store.setMapSelector('style')
-    store.enterHistory()
-    expect(useMainScreenStore.getState().mapSelector).toBe(null)
+    store.toggleMapSelector('navigation')
+    expect(useMainScreenStore.getState().mapPanel).toEqual({ kind: 'add', zoomed: true })
   })
 
-  test('transitions between center screen modes', () => {
+  test('dismissTop closes one level at a time and reports it', () => {
     const store = useMainScreenStore.getState()
 
-    store.enterMap()
-    expect(useMainScreenStore.getState().mode).toBe('map')
-
-    store.enterHistory()
-    expect(useMainScreenStore.getState().mode).toBe('history')
-
-    store.enterTelemetry()
-    expect(useMainScreenStore.getState().mode).toBe('telemetry')
+    store.openMapPanel(targetPanel)
+    store.toggleMapSelector('style')
+    expect(store.dismissTop()?.kind).toBe('style')
+    expect(store.dismissTop()).toEqual(targetPanel)
+    expect(store.dismissTop()).toBeNull()
   })
 
-  test('clears ride review UI state when returning to telemetry', () => {
+  test('touching the map keeps the add menu and the selected target', () => {
     const store = useMainScreenStore.getState()
 
+    for (const panel of [targetPanel, { kind: 'add', zoomed: false } as const]) {
+      store.openMapPanel(panel)
+      store.toggleMapSelector('style')
+      store.dismissTransientPanel()
+      store.dismissTransientPanel()
+      expect(useMainScreenStore.getState().mapPanel).toEqual(panel)
+    }
+
+    store.openMapPanel({ kind: 'search', over: null })
+    store.dismissTransientPanel()
+    expect(useMainScreenStore.getState().mapPanel).toBeNull()
+  })
+
+  test('only a selected target survives a mode change, until the live screen', () => {
+    const store = useMainScreenStore.getState()
+
+    store.enterMode('map')
+    store.openMapPanel(targetPanel)
+    store.toggleMapSelector('style')
+    store.enterMode('weather')
+    expect(useMainScreenStore.getState().mapPanel).toEqual(targetPanel)
+
+    store.enterMode('telemetry')
+    expect(selectTargetPanel(useMainScreenStore.getState())).toBeNull()
+
+    store.enterMode('map')
+    store.openMapPanel({ kind: 'add', zoomed: true })
+    store.enterMode('weather')
+    expect(useMainScreenStore.getState().mapPanel).toBeNull()
+  })
+})
+
+describe('history session', () => {
+  test('returning to the live screen closes the ride review', () => {
+    const store = useMainScreenStore.getState()
+
+    store.enterMode('history')
+    store.setHistoryTab('favorites')
+    store.openFavorite('favorite-1')
     store.setHistorySheetVisible(true)
-    store.enterTelemetry()
+    store.beginTrim({ startMs: 1_000, endMs: 2_000 }, 'favorite-1')
+    store.enterMode('telemetry')
 
-    const state = useMainScreenStore.getState()
-    expect(state.mode).toBe('telemetry')
-    expect(state.historySheetVisible).toBe(false)
+    expect(useMainScreenStore.getState()).toMatchObject({
+      mode: 'telemetry',
+      historyTab: 'history',
+      openFavoriteId: null,
+      historySheetVisible: false,
+      trimRange: null,
+      trimFavoriteId: null,
+    })
   })
 
   test('ends Favorite trimming when the ride context changes', () => {
@@ -87,8 +118,8 @@ describe('mainScreenStore', () => {
     store.setHistoryTab('favorites')
     expect(useMainScreenStore.getState().trimRange).toBe(null)
 
-    useMainScreenStore.getState().beginTrim({ startMs: 3_000, endMs: 4_000 })
-    useMainScreenStore.getState().openFavorite('favorite-1')
+    store.beginTrim({ startMs: 3_000, endMs: 4_000 })
+    store.openFavorite('favorite-1')
     expect(useMainScreenStore.getState().trimRange).toBe(null)
   })
 })

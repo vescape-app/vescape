@@ -11,8 +11,7 @@ import Animated, {
 import { scheduleOnRN } from 'react-native-worklets'
 
 import { Text } from '@/components/base/Text'
-import { theme } from '@/constants/theme'
-import { useResolvedNeutralColors } from '@/hooks/useTheme'
+import { createThemedStyles } from '@/hooks/createThemedStyles'
 import { useUserPreferences } from '@/hooks/useUserPreferences'
 import { rideDistanceFromMeters, rideDistanceUnit } from '@/helpers/units'
 import { odometerWheelPosition } from '@/modules/board/lib/odometerWheels'
@@ -31,30 +30,17 @@ function wheelCountFor(steps: number): number {
   return DECIMALS + Math.max(MIN_INTEGER_WHEELS, String(whole).length)
 }
 
-function OdometerWheel({
-  steps,
-  wheel,
-  dividerColor,
-}: {
-  steps: SharedValue<number>
-  wheel: number
-  dividerColor: string
-}) {
+function OdometerWheel({ steps, wheel }: { steps: SharedValue<number>; wheel: number }) {
+  const styles = useStyles()
   const strip = useAnimatedStyle(() => ({
     transform: [{ translateY: -odometerWheelPosition(steps.value, wheel) * DIGIT_HEIGHT }],
   }))
-  const digitStyle = wheel < DECIMALS ? [styles.digit, styles.decimal] : styles.digit
+  const tone = wheel < DECIMALS ? 'secondary' : 'primary'
   return (
-    <View
-      style={[
-        styles.wheel,
-        wheel > 0 &&
-          wheel !== DECIMALS && [styles.wheelDivider, { borderRightColor: dividerColor }],
-      ]}
-    >
+    <View style={[styles.wheel, wheel > 0 && wheel !== DECIMALS && styles.wheelDivider]}>
       <Animated.View style={strip}>
         {STRIP_DIGITS.map((digit, i) => (
-          <Text key={i} style={digitStyle}>
+          <Text key={i} variant="detail" mono weight="600" tone={tone} style={styles.digit}>
             {digit}
           </Text>
         ))}
@@ -65,7 +51,7 @@ function OdometerWheel({
 
 export function OdometerCounter({ meters }: { meters: SharedValue<number | null> }) {
   const { distanceUnit } = useUserPreferences()
-  const neutral = useResolvedNeutralColors()
+  const styles = useStyles()
   const stepsPerMeter = rideDistanceFromMeters(10 ** DECIMALS, distanceUnit)
   const steps = useSharedValue(0)
   const shownWheelCount = useSharedValue(0)
@@ -94,36 +80,22 @@ export function OdometerCounter({ meters }: { meters: SharedValue<number | null>
   const wheels = Array.from({ length: wheelCount }, (_, i) => wheelCount - 1 - i)
   return (
     <View style={styles.row} accessibilityRole="text" accessibilityLabel="Board odometer">
-      <View
-        style={[
-          styles.wheels,
-          {
-            borderColor: theme.alpha(neutral.border, 0.7),
-            backgroundColor: theme.alpha(neutral.bg, 0.3),
-          },
-        ]}
-      >
+      <View style={styles.wheels}>
         {wheels.map((wheel) => (
           <Fragment key={wheel}>
-            <OdometerWheel
-              steps={steps}
-              wheel={wheel}
-              dividerColor={theme.alpha(neutral.border, 0.6)}
-            />
-            {wheel === DECIMALS && <Text style={styles.point}>.</Text>}
+            <OdometerWheel steps={steps} wheel={wheel} />
+            {wheel === DECIMALS && (
+              <Text variant="detail" mono weight="700" tone="secondary" style={styles.point}>
+                .
+              </Text>
+            )}
           </Fragment>
         ))}
-        <View
-          pointerEvents="none"
-          style={[
-            StyleSheet.absoluteFill,
-            {
-              experimental_backgroundImage: `linear-gradient(to bottom, ${theme.alpha(neutral.bg, 0.85)} 0%, ${theme.alpha(neutral.bg, 0)} 38%, ${theme.alpha(neutral.bg, 0)} 62%, ${theme.alpha(neutral.bg, 0.85)} 100%)`,
-            },
-          ]}
-        />
+        <View pointerEvents="none" style={styles.shade} />
       </View>
-      <Text style={styles.unit}>{rideDistanceUnit(distanceUnit)}</Text>
+      <Text variant="caption" tone="muted">
+        {rideDistanceUnit(distanceUnit)}
+      </Text>
     </View>
   )
 }
@@ -134,7 +106,7 @@ export function SavedOdometerCounter({ meters }: { meters: number }) {
   return <OdometerCounter meters={value} />
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((t) => ({
   row: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -143,7 +115,9 @@ const styles = StyleSheet.create({
   wheels: {
     flexDirection: 'row',
     borderWidth: StyleSheet.hairlineWidth * 2,
-    borderRadius: 5,
+    borderRadius: 4,
+    borderColor: t.alpha(t.neutral.border, 0.7),
+    backgroundColor: t.alpha(t.neutral.bg, 0.3),
     overflow: 'hidden',
   },
   wheel: {
@@ -153,30 +127,21 @@ const styles = StyleSheet.create({
   },
   wheelDivider: {
     borderRightWidth: StyleSheet.hairlineWidth,
+    borderRightColor: t.alpha(t.neutral.border, 0.6),
+  },
+  shade: {
+    ...StyleSheet.absoluteFill,
+    experimental_backgroundImage: `linear-gradient(to bottom, ${t.alpha(t.neutral.bg, 0.85)} 0%, ${t.alpha(t.neutral.bg, 0)} 38%, ${t.alpha(t.neutral.bg, 0)} 62%, ${t.alpha(t.neutral.bg, 0.85)} 100%)`,
   },
   point: {
     width: 5,
     height: DIGIT_HEIGHT,
     lineHeight: DIGIT_HEIGHT,
     textAlign: 'center',
-    fontFamily: theme.mono('700'),
-    fontSize: 13,
-    color: theme.neutral.textSecondary,
   },
   digit: {
     height: DIGIT_HEIGHT,
     lineHeight: DIGIT_HEIGHT,
     textAlign: 'center',
-    fontFamily: theme.mono('600'),
-    fontSize: 13,
-    color: theme.neutral.textPrimary,
   },
-  decimal: {
-    color: theme.neutral.textSecondary,
-  },
-  unit: {
-    color: theme.neutral.textMuted,
-    fontSize: 11,
-    lineHeight: 14,
-  },
-})
+}))

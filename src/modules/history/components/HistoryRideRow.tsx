@@ -1,9 +1,10 @@
-import { forwardRef } from 'react'
-import { Pressable, StyleSheet, View } from 'react-native'
+import type { Ref } from 'react'
+import { View } from 'react-native'
 import { CaretRightIcon, CheckSquareIcon, SquareIcon } from 'phosphor-react-native'
 
-import { interaction, theme, type ThemeColor } from '@/constants/theme'
-import { useResolvedNeutralColors } from '@/hooks/useTheme'
+import { Touchable } from '@/components/base/Touchable'
+import { theme, type ThemeColor } from '@/constants/theme'
+import { createThemedStyles } from '@/hooks/createThemedStyles'
 import { HistoryRideLabel } from '@/modules/history/components/HistoryRideLabel'
 import { RouteSparkline } from '@/modules/history/components/RouteSparkline'
 import { HISTORY_RIDE_ROW_HEIGHT } from '@/modules/history/lib/historyList'
@@ -15,6 +16,7 @@ const PREVIEW_WIDTH = 86
 const ROW_HEIGHT = HISTORY_RIDE_ROW_HEIGHT
 
 interface HistoryRideRowProps {
+  ref?: Ref<View>
   title: string
   subtitle: string
   details?: string
@@ -28,36 +30,31 @@ interface HistoryRideRowProps {
   weather?: RideWeather | null
 }
 
-export const HistoryRideRow = forwardRef<View, HistoryRideRowProps>(function HistoryRideRow(
-  {
-    title,
-    subtitle,
-    details,
-    routePoints,
-    selected = false,
-    accent,
-    onPress,
-    onLongPress,
-    checked,
-    testID,
-    weather = null,
-  },
+export function HistoryRideRow({
   ref,
-) {
-  const neutral = useResolvedNeutralColors()
+  title,
+  subtitle,
+  details,
+  routePoints,
+  selected = false,
+  accent,
+  onPress,
+  onLongPress,
+  checked,
+  testID,
+  weather = null,
+}: HistoryRideRowProps) {
+  const styles = useStyles()
   return (
-    <Pressable
+    <Touchable
       ref={ref}
       testID={testID}
       accessibilityRole={checked === undefined ? 'button' : 'checkbox'}
-      accessibilityState={checked === undefined ? { selected } : { checked }}
+      selected={checked === undefined ? selected : undefined}
+      checked={checked}
       accessibilityLabel={title}
-      style={({ pressed }) => [
-        styles.row,
-        { borderColor: neutral.border },
-        selected && styles.rowSelected,
-        pressed && styles.rowPressed,
-      ]}
+      feedback="row"
+      style={[styles.row, selected && styles.rowSelected]}
       onPress={onPress}
       onLongPress={onLongPress}
     >
@@ -84,15 +81,15 @@ export const HistoryRideRow = forwardRef<View, HistoryRideRowProps>(function His
       ) : (
         <SquareIcon size={22} color={theme.neutral.textDim} />
       )}
-    </Pressable>
+    </Touchable>
   )
-})
+}
 
 export function HistoryRideRowSkeleton() {
-  const neutral = useResolvedNeutralColors()
+  const styles = useStyles()
   return (
     <View
-      style={[styles.row, { borderColor: neutral.border }]}
+      style={styles.row}
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
     >
@@ -105,10 +102,10 @@ export function HistoryRideRowSkeleton() {
   )
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((t) => ({
   skeletonBlock: {
     opacity: 0.5,
-    backgroundColor: theme.neutral.border,
+    backgroundColor: t.neutral.border,
   },
   skeletonDetails: {
     gap: 8,
@@ -127,7 +124,8 @@ const styles = StyleSheet.create({
     height: ROW_HEIGHT,
     borderRadius: 12,
     borderWidth: 1,
-    backgroundColor: theme.neutral.surfaceDeep,
+    borderColor: t.neutral.border,
+    backgroundColor: t.neutral.surfaceDeep,
     paddingRight: 12,
     flexDirection: 'row',
     alignItems: 'center',
@@ -135,10 +133,7 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   rowSelected: {
-    borderColor: theme.palette.sky.color,
-  },
-  rowPressed: {
-    backgroundColor: interaction.pressedBg,
+    borderColor: t.palette.sky.color,
   },
   main: {
     flex: 1,
@@ -148,10 +143,10 @@ const styles = StyleSheet.create({
   preview: {
     width: PREVIEW_WIDTH,
     height: ROW_HEIGHT - 2,
-    backgroundColor: theme.control.background,
+    backgroundColor: t.control.background,
     overflow: 'hidden',
   },
   previewImage: {
     borderRadius: 0,
   },
-})
+}))

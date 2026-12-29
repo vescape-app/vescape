@@ -1,7 +1,10 @@
-import { Pressable, StyleSheet, View } from 'react-native'
+import { StyleSheet, View } from 'react-native'
 import { devClearRideNotice, devPostRideNotice, type RideNotice } from 'vescape-core'
 
+import { Button } from '@/components/base/Button'
+import { Card } from '@/components/base/Card'
 import { Text } from '@/components/base/Text'
+import { SettingsSectionTitle } from '@/components/settings/SettingsSectionTitle'
 import { theme } from '@/constants/theme'
 import { offsetCoordinate } from '@/helpers/mapGeometry'
 import { useLocationStore } from '@/modules/location/store/locationStore'
@@ -42,64 +45,48 @@ export function RideNoticeProbe() {
 
   return (
     <>
-      <Text style={styles.sectionTitle}>Ride Notices</Text>
-      <View style={styles.card}>
-        <Text style={styles.hint}>
+      <SettingsSectionTitle>Ride Notices</SettingsSectionTitle>
+      <Card raised style={styles.card}>
+        <Text variant="caption" tone="dim" style={styles.hint}>
           Posts a test notice through the native engine. Re-posting a button bumps its revision,
           showing it again if dismissed. Expires in 10 min.
         </Text>
         {[true, false].map((located) => (
           <View key={String(located)} style={styles.row}>
             {SEVERITIES.map((severity) => (
-              <Pressable
+              <Button
                 key={severity}
+                label={`${severity}${located ? ' + loc' : ''}`}
+                size="sm"
                 style={styles.button}
                 onPress={() => post(severity, located)}
-              >
-                <Text style={styles.buttonText}>
-                  {severity}
-                  {located ? ' + loc' : ''}
-                </Text>
-              </Pressable>
+              />
             ))}
           </View>
         ))}
         {notices.map((notice) => (
           <View key={notice.id} style={styles.noticeRow}>
-            <Text style={styles.noticeText} numberOfLines={1}>
+            <Text variant="hint" tone="secondary" style={styles.noticeText} numberOfLines={1}>
               #{notice.id} r{notice.rev} · {notice.severity} · {notice.key}
             </Text>
-            <Pressable onPress={() => devClearRideNotice(notice.key)}>
-              <Text style={styles.clear}>Clear</Text>
-            </Pressable>
+            <Button
+              label="Clear"
+              variant="link"
+              accent={theme.status.error.color}
+              onPress={() => devClearRideNotice(notice.key)}
+            />
           </View>
         ))}
-      </View>
+      </Card>
     </>
   )
 }
 
 const styles = StyleSheet.create({
-  sectionTitle: {
-    color: theme.neutral.textMuted,
-    fontSize: 13,
-    fontWeight: '700',
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
-    marginTop: 8,
-    marginBottom: 4,
-    marginLeft: 4,
-  },
   card: {
-    backgroundColor: theme.neutral.surface,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: theme.neutral.border,
     padding: 14,
   },
   hint: {
-    color: theme.neutral.textDim,
-    fontSize: 11,
     lineHeight: 16,
   },
   row: {
@@ -109,17 +96,6 @@ const styles = StyleSheet.create({
   },
   button: {
     flex: 1,
-    alignItems: 'center',
-    backgroundColor: theme.neutral.surfaceDeep,
-    borderWidth: 1,
-    borderColor: theme.neutral.border,
-    borderRadius: 8,
-    paddingVertical: 12,
-  },
-  buttonText: {
-    color: theme.neutral.textPrimary,
-    fontSize: 13,
-    fontWeight: '700',
   },
   noticeRow: {
     flexDirection: 'row',
@@ -129,12 +105,5 @@ const styles = StyleSheet.create({
   },
   noticeText: {
     flex: 1,
-    color: theme.neutral.textSecondary,
-    fontSize: 12,
-  },
-  clear: {
-    color: theme.status.error.text,
-    fontSize: 12,
-    fontWeight: '700',
   },
 })

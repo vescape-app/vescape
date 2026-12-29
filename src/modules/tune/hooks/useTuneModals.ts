@@ -1,8 +1,8 @@
 import type { ThemeColor } from '@/constants/theme'
 import { useCallback, useMemo, useState } from 'react'
-import type { View } from 'react-native'
 import type { TuneProfile, TuneProfileFieldValue } from 'vescape-core'
 
+import { useOverlay } from '@/components/overlays/useOverlay'
 import type { FieldEditorTarget } from '@/modules/tune/components/FieldEditorPopover'
 import { basicSliderColor, basicSliderIcon } from '@/modules/tune/components/basicSliderIcons'
 import type { Board } from '@/modules/board/store/boardStore'
@@ -24,7 +24,6 @@ import {
   DEFAULT_TUNE_PROFILE_ICON,
 } from '@/modules/tune/lib/profileMetadata'
 
-type InfoModalState = { title: string; message: string } | null
 type EditorKind =
   { kind: 'field'; fieldId: string; displayScale: number } | { kind: 'basic'; sliderId: string }
 
@@ -42,38 +41,44 @@ export function useTuneModals(
   const storeDeleteProfile = useTuneProfileStore((s) => s.deleteProfile)
   const storeCopyProfile = useTuneProfileStore((s) => s.copyProfileToBoard)
 
-  const [infoModal, setInfoModal] = useState<InfoModalState>(null)
+  const infoModal = useOverlay<{ title: string; message: string }>()
+  const openInfo = infoModal.open
   const [editor, setEditor] = useState<FieldEditorTarget | null>(null)
   const [editorKind, setEditorKind] = useState<EditorKind | null>(null)
-  const [metadataModalProfile, setMetadataModalProfile] = useState<TuneProfile | null>(null)
-  const [createModalOpen, setCreateModalOpen] = useState(false)
-  const [createCloneFromId, setCreateCloneFromId] = useState<string | undefined>()
-  const [copySourceProfile, setCopySourceProfile] = useState<TuneProfile | null>(null)
-  const [copyTargetBoard, setCopyTargetBoard] = useState<Board | null>(null)
-  const [deleteConfirmProfile, setDeleteConfirmProfile] = useState<TuneProfile | null>(null)
+  const createProfile = useOverlay<string>()
+  const editProfile = useOverlay<TuneProfile>()
+  const copyPicker = useOverlay<TuneProfile>()
+  const copyPrompt = useOverlay<{ profile: TuneProfile; board: Board }>()
+  const deleteConfirm = useOverlay<TuneProfile>()
 
-  const showBadgeInfo = useCallback((title: string, message: string) => {
-    setInfoModal({ title, message })
-  }, [])
+  const showBadgeInfo = useCallback(
+    (title: string, message: string) => {
+      openInfo({ title, message })
+    },
+    [openInfo],
+  )
 
-  const showFieldInfo = useCallback((field: ResolvedBoardConfigField) => {
-    const scale = field.displayScale
-    const limits =
-      field.min != null || field.max != null
-        ? `\n\nRange: ${field.min != null ? formatTuneValue(field.min * scale) : DASH} to ${
-            field.max != null ? formatTuneValue(field.max * scale) : DASH
-          }${field.unit ? ` ${field.unit}` : ''}`
-        : ''
-    const units = field.unit ? `\nUnit: ${field.unit}` : ''
-    const enums = field.enumNames.length > 0 ? `\nOptions: ${field.enumNames.join(', ')}` : ''
-    setInfoModal({
-      title: field.label,
-      message: `${fieldHelp(field)}${units}${limits}${enums}\nField ID: ${field.id}`,
-    })
-  }, [])
+  const showFieldInfo = useCallback(
+    (field: ResolvedBoardConfigField) => {
+      const scale = field.displayScale
+      const limits =
+        field.min != null || field.max != null
+          ? `\n\nRange: ${field.min != null ? formatTuneValue(field.min * scale) : DASH} to ${
+              field.max != null ? formatTuneValue(field.max * scale) : DASH
+            }${field.unit ? ` ${field.unit}` : ''}`
+          : ''
+      const units = field.unit ? `\nUnit: ${field.unit}` : ''
+      const enums = field.enumNames.length > 0 ? `\nOptions: ${field.enumNames.join(', ')}` : ''
+      openInfo({
+        title: field.label,
+        message: `${fieldHelp(field)}${units}${limits}${enums}\nField ID: ${field.id}`,
+      })
+    },
+    [openInfo],
+  )
 
   const openFieldEditor = useCallback(
-    (field: ResolvedBoardConfigField, ref: { current: View | null }, color?: ThemeColor) => {
+    (field: ResolvedBoardConfigField, color?: ThemeColor) => {
       if (!activeProfile) {
         showFieldInfo(field)
         return
@@ -92,7 +97,6 @@ export function useTuneModals(
           : null
       setEditorKind({ kind: 'field', fieldId: field.id, displayScale: scale })
       setEditor({
-        triggerRef: ref as React.RefObject<View | null>,
         label: field.label,
         fieldId: field.id,
         value: (field.value as number) * scale,
@@ -110,14 +114,13 @@ export function useTuneModals(
   )
 
   const openBasicSliderEditor = useCallback(
-    (sliderId: string, ref: { current: View | null }) => {
+    (sliderId: string) => {
       if (!activeProfile) return
       const def = BASIC_SLIDER_BY_ID.get(sliderId)
       const item = basicSliders.find((s) => s.id === sliderId)
       if (!def || !item) return
       setEditorKind({ kind: 'basic', sliderId })
       setEditor({
-        triggerRef: ref as React.RefObject<View | null>,
         label: item.label,
         description: item.description,
         fieldId: item.id,
@@ -184,25 +187,6 @@ export function useTuneModals(
     [activeProfile, draftFields, setDraftField],
   )
 
-  const handleCreateProfile = useCallback((cloneFromId?: string) => {
-    setCreateCloneFromId(cloneFromId)
-    setCreateModalOpen(true)
-  }, [])
-
-  const handleCopyToBoard = useCallback((board: Board) => {
-    setCopyTargetBoard(board)
-  }, [])
-
-  const handleCopyConfirm = useCallback(
-    async (name: string) => {
-      if (!copySourceProfile || !copyTargetBoard) return
-      await storeCopyProfile(copySourceProfile.id, copyTargetBoard.id, name)
-      setCopySourceProfile(null)
-      setCopyTargetBoard(null)
-    },
-    [copySourceProfile, copyTargetBoard, storeCopyProfile],
-  )
-
   const otherBoards = useMemo(
     () => allBoards.filter((b) => b.id !== selectedBoardId),
     [allBoards, selectedBoardId],
@@ -210,20 +194,13 @@ export function useTuneModals(
 
   return {
     infoModal,
-    setInfoModal,
     editor,
     editorKind,
-    metadataModalProfile,
-    setMetadataModalProfile,
-    createModalOpen,
-    setCreateModalOpen,
-    createCloneFromId,
-    copySourceProfile,
-    setCopySourceProfile,
-    copyTargetBoard,
-    setCopyTargetBoard,
-    deleteConfirmProfile,
-    setDeleteConfirmProfile,
+    createProfile,
+    editProfile,
+    copyPicker,
+    copyPrompt,
+    deleteConfirm,
     showBadgeInfo,
     showFieldInfo,
     openFieldEditor,
@@ -231,13 +208,11 @@ export function useTuneModals(
     handleEditorApply,
     closeEditor,
     handleBasicSliderReset,
-    handleCreateProfile,
-    handleCopyToBoard,
-    handleCopyConfirm,
     otherBoards,
     storeCreateProfile,
     storeRenameProfile,
     storeDeleteProfile,
+    storeCopyProfile,
     defaultTuneIcon: DEFAULT_TUNE_PROFILE_ICON,
     defaultTuneColor: DEFAULT_TUNE_PROFILE_COLOR,
   }

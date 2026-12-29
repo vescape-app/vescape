@@ -1,7 +1,4 @@
-import { StyleSheet } from 'react-native'
-
-import { PageScrollView } from '@/components/base/PageScrollView'
-import { theme } from '@/constants/theme'
+import { Page } from '@/components/base/Page'
 import { FriendRides } from '@/modules/ride-together/components/FriendRides'
 import { RideStatsSection } from '@/modules/profile/screens/RideStatsSection'
 import { useRiderProfileStore } from '@/modules/profile/store/riderProfileStore'
@@ -11,21 +8,9 @@ export function ProfileStatsScreen() {
   const ownAccountId = useRiderProfileStore((s) => s.profile?.accountId ?? null)
 
   return (
-    <PageScrollView style={styles.container} contentContainerStyle={styles.content}>
+    <Page padding="lg">
       <RideStatsSection onOpenRecordRide={openRecordRide} />
       {ownAccountId ? <FriendRides accountId={ownAccountId} /> : null}
-    </PageScrollView>
+    </Page>
   )
 }
-
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: theme.neutral.bg,
-  },
-  content: {
-    padding: 16,
-    paddingBottom: 32,
-    gap: 12,
-  },
-})

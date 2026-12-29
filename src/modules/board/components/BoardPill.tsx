@@ -1,4 +1,4 @@
-import { forwardRef, useEffect, useRef, useState, type RefObject } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native'
 import * as Haptics from 'expo-haptics'
 import {
@@ -13,6 +13,7 @@ import type { BoardWarningSeverity } from 'vescape-core'
 
 import { ProgressRing } from '@/components/base/ProgressRing'
 import { Text } from '@/components/base/Text'
+import { Touchable } from '@/components/base/Touchable'
 import { useAccentColor } from '@/components/controls/accent'
 import { SurfaceProvider, useSurfaceColors } from '@/components/controls/surface'
 import { severityStatus } from '@/modules/board/constants/boardWarnings'
@@ -20,7 +21,6 @@ import { theme, type ThemeColor } from '@/constants/theme'
 
 interface PillAction {
   onPress: () => void
-  ref?: RefObject<View | null>
 }
 
 export interface BoardPillAccessory {
@@ -52,23 +52,20 @@ export function boardStatusDotColor(bleStatus: string | null | undefined): Theme
       : theme.control.textMuted
 }
 
-export const BoardPill = forwardRef<View, BoardPillProps>(function BoardPill(
-  {
-    maxWidth,
-    name,
-    bleStatus,
-    onOpenSelector,
-    onDisconnect,
-    onPowerOff,
-    poweringOff = false,
-    onConnect,
-    onStopRecording,
-    warning,
-    fault,
-    accessory,
-  },
-  ref,
-) {
+export function BoardPill({
+  maxWidth,
+  name,
+  bleStatus,
+  onOpenSelector,
+  onDisconnect,
+  onPowerOff,
+  poweringOff = false,
+  onConnect,
+  onStopRecording,
+  warning,
+  fault,
+  accessory,
+}: BoardPillProps) {
   const canDisconnect =
     bleStatus === 'connected' ||
     bleStatus === 'stale' ||
@@ -79,7 +76,7 @@ export const BoardPill = forwardRef<View, BoardPillProps>(function BoardPill(
   const statusColor = useAccentColor(boardStatusDotColor(bleStatus), 'icon', 'control')
 
   return (
-    <View ref={ref} collapsable={false} style={[styles.pill, { maxWidth }]}>
+    <View style={[styles.pill, { maxWidth }]}>
       <SurfaceProvider surface="control">
         {accessory && (
           <BoardPillButton
@@ -131,7 +128,6 @@ export const BoardPill = forwardRef<View, BoardPillProps>(function BoardPill(
           <BoardPillButton
             icon={EngineIcon}
             onPress={warning.onPress}
-            anchorRef={warning.ref}
             label="Board warnings"
             testID="board-warnings-button"
             color={severityStatus(warning.severity).color}
@@ -141,7 +137,6 @@ export const BoardPill = forwardRef<View, BoardPillProps>(function BoardPill(
           <BoardPillButton
             icon={WarningDiamondIcon}
             onPress={fault.onPress}
-            anchorRef={fault.ref}
             label="VESC faults"
             testID="vesc-faults-button"
             color={theme.status.caution.color}
@@ -150,7 +145,7 @@ export const BoardPill = forwardRef<View, BoardPillProps>(function BoardPill(
       </SurfaceProvider>
     </View>
   )
-})
+}
 
 const POWER_OFF_HOLD_GRACE_MS = 300
 const POWER_OFF_HOLD_DURATION_MS = 1000
@@ -245,18 +240,14 @@ function BoardPillPowerButton({
     <>
       <View style={styles.divider} />
       <View collapsable={false}>
-        <Pressable
-          style={({ pressed }) => [
-            styles.button,
-            poweringOff && styles.disabled,
-            pressed && !poweringOff && styles.pressed,
-          ]}
+        <Touchable
+          style={[styles.button, poweringOff && styles.disabled]}
           disabled={poweringOff}
+          busy={poweringOff}
           onPress={handlePress}
           onPressIn={handlePressIn}
           onPressOut={handlePressOut}
           testID="board-disconnect-button"
-          accessibilityRole="button"
           accessibilityLabel="Disconnect board"
           accessibilityHint={onPowerOff ? 'Hold to power off controller' : undefined}
           accessibilityActions={
@@ -267,7 +258,6 @@ function BoardPillPowerButton({
               onPowerOff()
             }
           }}
-          accessibilityState={{ disabled: poweringOff, busy: poweringOff }}
         >
           {activeHolding ? (
             <View pointerEvents="none" style={styles.holdRing}>
@@ -279,7 +269,7 @@ function BoardPillPowerButton({
           ) : (
             <PowerIcon size={14} color={foreground} weight="bold" />
           )}
-        </Pressable>
+        </Touchable>
       </View>
     </>
   )
@@ -288,7 +278,6 @@ function BoardPillPowerButton({
 function BoardPillButton({
   icon: IconComponent,
   onPress,
-  anchorRef,
   label,
   testID,
   color,
@@ -296,7 +285,6 @@ function BoardPillButton({
 }: {
   icon: Icon
   onPress?: () => void
-  anchorRef?: RefObject<View | null>
   label: string
   testID: string
   color?: ThemeColor
@@ -313,23 +301,21 @@ function BoardPillButton({
   return (
     <>
       {dividerSide === 'before' && divider}
-      <View ref={anchorRef} collapsable={false}>
-        <Pressable
-          style={({ pressed }) => [
-            styles.button,
-            !onPress && styles.disabled,
-            pressed && styles.pressed,
-          ]}
-          disabled={!onPress}
-          onPress={onPress}
-          testID={testID}
-          accessibilityRole="button"
-          accessibilityLabel={label}
-          accessibilityState={{ disabled: !onPress }}
-        >
-          <IconComponent size={14} color={foreground} weight="bold" />
-        </Pressable>
-      </View>
+      <Pressable
+        style={({ pressed }) => [
+          styles.button,
+          !onPress && styles.disabled,
+          pressed && styles.pressed,
+        ]}
+        disabled={!onPress}
+        onPress={onPress}
+        testID={testID}
+        accessibilityRole="button"
+        accessibilityLabel={label}
+        accessibilityState={{ disabled: !onPress }}
+      >
+        <IconComponent size={14} color={foreground} weight="bold" />
+      </Pressable>
       {dividerSide === 'after' && divider}
     </>
   )

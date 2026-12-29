@@ -1,6 +1,7 @@
-import { Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native'
+import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native'
 
 import { Text } from '@/components/base/Text'
+import { Touchable } from '@/components/base/Touchable'
 import { useAccent } from '@/components/controls/accent'
 import { interaction, theme, type ThemeColor } from '@/constants/theme'
 import {
@@ -59,20 +60,19 @@ export function SegmentedToggle<T extends string>({
       {options.map((option) => {
         const selected = option.value === value
         return (
-          <Pressable
+          <Touchable
             key={option.value}
-            style={({ pressed }) => [
+            style={[
               styles.segment,
               fullWidth && styles.fullWidthSegment,
               selected && {
                 backgroundColor: disabled ? disabledColors.background : theme.alpha(accent, 0.12),
               },
-              pressed && !selected && styles.pressed,
             ]}
             disabled={disabled}
             onPress={() => onChange(option.value)}
-            accessibilityRole="button"
-            accessibilityState={{ selected, disabled }}
+            feedback={selected ? 'none' : 'opacity'}
+            selected={selected}
             accessibilityLabel={option.label}
           >
             <Text
@@ -89,7 +89,7 @@ export function SegmentedToggle<T extends string>({
             >
               {option.label}
             </Text>
-          </Pressable>
+          </Touchable>
         )
       })}
     </View>
@@ -123,9 +123,6 @@ const styles = StyleSheet.create({
   fullWidthSegment: {
     flex: 1,
     paddingHorizontal: 4,
-  },
-  pressed: {
-    backgroundColor: interaction.pressedBg,
   },
   label: {
     color: theme.control.textMuted,

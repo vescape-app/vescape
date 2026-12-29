@@ -115,22 +115,12 @@ export function useMapSearch({
     }
   }, [normalizedSearchQuery, searchProximity, searchProximityKey])
 
-  const resetSearch = useCallback(() => {
-    searchRequestIdRef.current += 1
-    setSearchQuery('')
-    setSearchResults([])
-    setSearchError(null)
-    setSearchLoading(false)
-  }, [])
-
   return {
     searchQuery,
-    setSearchQuery,
     searchResults,
     searchLoading,
     searchError,
     handleSearchQueryChange,
     submitSearch,
-    resetSearch,
   }
 }

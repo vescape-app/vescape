@@ -1,10 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, StyleSheet, View } from 'react-native'
 import { InlineError } from '@/components/base/InlineError'
-import { PageScrollView } from '@/components/base/PageScrollView'
-import { SafeAreaView } from 'react-native-safe-area-context'
 import { useShallow } from 'zustand/react/shallow'
 
+import { Page } from '@/components/base/Page'
 import { Text } from '@/components/base/Text'
 import { DeviceRow } from '@/components/base/DeviceRow'
 import { IconHero } from '@/components/settings/IconHero'
@@ -108,79 +107,77 @@ export function AccessoryScanScreen({
                 : 'Scan stopped'
 
   return (
-    <SafeAreaView style={styles.container} edges={[]}>
-      <PageScrollView contentContainerStyle={styles.list}>
-        <View style={styles.header}>
-          <IconHero
-            icons={ACCESSORY_ICONS}
-            description="Accessories are found by the service they advertise, not by their name."
-          />
-          <View style={styles.statusLine}>
-            {(scanning || inspecting || enrolling) && (
-              <ActivityIndicator color={theme.palette.sky.color} size="small" />
-            )}
-            <Text style={styles.subtitle}>{subtitle}</Text>
-          </View>
-          {result && !result.manifest && result.error ? (
-            <InlineError
-              message={`${result.advertisedName ?? result.deviceId}: ${inspectionErrorCopy(result.error)}`}
-            />
-          ) : null}
-          <InlineError message={enrollError ? inspectionErrorCopy(enrollError) : null} />
-          {result?.manifest ? (
-            <View style={styles.preview}>
-              <AccessoryCompatibilityNotice
-                compatibility={result.manifest.compatibility}
-                supportedVersions={result.manifest.supportedVersions}
-              />
-              {result.manifest.capabilities.map((capability) => (
-                <AccessoryCapabilityRow key={capability.id} capability={capability} />
-              ))}
-              <Button
-                label={`Add ${result.manifest.name}`}
-                onPress={() => onAdd(result.deviceId)}
-                loading={enrolling === result.deviceId}
-                disabled={enrolling !== null}
-                testID="accessory-add"
-              />
-            </View>
-          ) : null}
+    <Page padding="lg" contentContainerStyle={styles.list}>
+      <View style={styles.header}>
+        <IconHero
+          icons={ACCESSORY_ICONS}
+          description="Accessories are found by the service they advertise, not by their name."
+        />
+        <View style={styles.statusLine}>
+          {(scanning || inspecting || enrolling) && (
+            <ActivityIndicator color={theme.palette.sky.color} size="small" />
+          )}
+          <Text variant="body" tone="secondary">
+            {subtitle}
+          </Text>
         </View>
-        {devices.length > 0 ? (
-          <SettingsCard>
-            {devices.map((device) => (
-              <DeviceRow
-                key={device.id}
-                id={device.id}
-                icon={AccessoryIcon}
-                accent={theme.palette.teal.color}
-                name={device.name ?? 'Unnamed accessory'}
-                rssi={device.rssi}
-                onPress={() => {
-                  if (!inspecting && !enrolling) void onSelect(device.id)
-                }}
-              />
-            ))}
-          </SettingsCard>
-        ) : scanning ? (
-          <Text style={styles.empty}>Accessories will appear here as they are found</Text>
+        {result && !result.manifest && result.error ? (
+          <InlineError
+            message={`${result.advertisedName ?? result.deviceId}: ${inspectionErrorCopy(result.error)}`}
+          />
         ) : null}
-      </PageScrollView>
-    </SafeAreaView>
+        <InlineError message={enrollError ? inspectionErrorCopy(enrollError) : null} />
+        {result?.manifest ? (
+          <View style={styles.preview}>
+            <AccessoryCompatibilityNotice
+              compatibility={result.manifest.compatibility}
+              supportedVersions={result.manifest.supportedVersions}
+            />
+            {result.manifest.capabilities.map((capability) => (
+              <AccessoryCapabilityRow key={capability.id} capability={capability} />
+            ))}
+            <Button
+              label={`Add ${result.manifest.name}`}
+              onPress={() => onAdd(result.deviceId)}
+              loading={enrolling === result.deviceId}
+              disabled={enrolling !== null}
+              testID="accessory-add"
+            />
+          </View>
+        ) : null}
+      </View>
+      {devices.length > 0 ? (
+        <SettingsCard>
+          {devices.map((device) => (
+            <DeviceRow
+              key={device.id}
+              id={device.id}
+              icon={AccessoryIcon}
+              accent={theme.palette.teal.color}
+              name={device.name ?? 'Unnamed accessory'}
+              rssi={device.rssi}
+              onPress={() => {
+                if (!inspecting && !enrolling) void onSelect(device.id)
+              }}
+            />
+          ))}
+        </SettingsCard>
+      ) : scanning ? (
+        <Text variant="body" tone="dim" style={styles.empty}>
+          Accessories will appear here as they are found
+        </Text>
+      ) : null}
+    </Page>
   )
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: theme.neutral.bg },
-  list: { padding: 16, flexGrow: 1 },
-  header: { gap: 12, marginBottom: 12 },
-  statusLine: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  subtitle: { color: theme.neutral.textSecondary, fontSize: 14 },
-  preview: { gap: 8 },
+  list: { flexGrow: 1 },
+  header: { gap: theme.space.md },
+  statusLine: { flexDirection: 'row', alignItems: 'center', gap: theme.space.sm },
+  preview: { gap: theme.space.sm },
   empty: {
-    color: theme.neutral.textDim,
     textAlign: 'center',
     marginTop: 40,
-    fontSize: 14,
   },
 })

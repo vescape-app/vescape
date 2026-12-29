@@ -1,4 +1,4 @@
-import { Pressable, StyleSheet, View } from 'react-native'
+import { View } from 'react-native'
 import {
   ArrowsClockwiseIcon,
   BluetoothIcon,
@@ -15,11 +15,12 @@ import type { BoardCandidate, BoardProbeProgressEvent } from 'vescape-core'
 
 import { StepTimeline } from '@/components/base/StepTimeline'
 import { Text } from '@/components/base/Text'
+import { Touchable } from '@/components/base/Touchable'
 import { TransferRoute, type TransferTone } from '@/components/base/TransferRoute'
 import { FLOATING_ACTION_CLEARANCE } from '@/components/controls/FloatingAction'
 import { OnewheelIcon } from '@/components/icons/OnewheelIcon'
-import { interaction, theme } from '@/constants/theme'
-import { useResolvedNeutralColors } from '@/hooks/useTheme'
+import { theme } from '@/constants/theme'
+import { createThemedStyles } from '@/hooks/createThemedStyles'
 import type { BoardLinkPhase } from '@/modules/board/hooks/useBoardLink'
 import {
   boardLinkStatus,
@@ -77,6 +78,7 @@ export function BoardLinkTimeline({
   failureNote,
   testIDPrefix,
 }: Props) {
+  const styles = useStyles()
   const link: BoardLinkState = { phase, progress, candidate: selected, linked }
   const failed = phase === 'failed'
   const { icon, tone } = LOOK[linked ? 'linked' : failed ? 'failed' : 'busy']
@@ -110,7 +112,11 @@ export function BoardLinkTimeline({
       <Animated.View entering={FadeIn.duration(TIMELINE_FADE_MS)}>
         <StepTimeline steps={steps} />
       </Animated.View>
-      {failed && failureNote ? <Text style={styles.failureNote}>{failureNote}</Text> : null}
+      {failed && failureNote ? (
+        <Text variant="detail" weight="600" tone="secondary" style={styles.failureNote}>
+          {failureNote}
+        </Text>
+      ) : null}
     </View>
   )
 }
@@ -126,43 +132,34 @@ function ControllerPicker({
   onSelect: (candidate: BoardCandidate) => void
   testIDPrefix: string
 }) {
-  const neutral = useResolvedNeutralColors()
+  const styles = useStyles()
   return (
     <View style={styles.picker} accessibilityRole="radiogroup">
       {candidates.map((candidate) => {
         const checked = candidate.transport === selected?.transport
         return (
-          <Pressable
+          <Touchable
             key={String(candidate.transport)}
-            style={({ pressed }) => [
-              styles.pickerOption,
-              { borderColor: checked ? theme.palette.sky.color : neutral.border },
-              pressed && { opacity: interaction.pressedOpacity },
-            ]}
+            style={[styles.pickerOption, checked && styles.pickerChecked]}
             onPress={() => {
               if (!checked) onSelect(candidate)
             }}
             hitSlop={4}
             accessibilityRole="radio"
-            accessibilityState={{ checked }}
+            checked={checked}
             testID={`${testIDPrefix}-option-${candidate.transport}`}
           >
-            <Text
-              style={[
-                styles.pickerLabel,
-                { color: checked ? theme.palette.sky.text : neutral.textSecondary },
-              ]}
-            >
+            <Text variant="detail" weight="700" tone={checked ? 'sky' : 'secondary'}>
               {formatCandidateTransport(candidate.transport)}
             </Text>
-          </Pressable>
+          </Touchable>
         )
       })}
     </View>
   )
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((t) => ({
   container: {
     gap: 36,
   },
@@ -175,17 +172,14 @@ const styles = StyleSheet.create({
     minHeight: 38,
     justifyContent: 'center',
     paddingHorizontal: 14,
-    borderRadius: 999,
+    borderRadius: theme.radius.pill,
     borderWidth: 1,
+    borderColor: t.neutral.border,
   },
-  pickerLabel: {
-    fontSize: 13,
-    fontWeight: '700',
+  pickerChecked: {
+    borderColor: t.palette.sky.color,
   },
   failureNote: {
-    color: theme.neutral.textSecondary,
-    fontSize: 13,
-    fontWeight: '600',
     textAlign: 'center',
   },
-})
+}))

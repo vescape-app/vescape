@@ -48,11 +48,11 @@ interface EdgeDrawerVirtualizedContent {
 
 interface EdgeDrawerProps {
   visible: boolean
-  triggerRef: React.RefObject<View | null>
   beforeClose?: () => Promise<boolean>
-  onClose: () => void
+  onRequestClose: () => void
+  onClosed?: () => void
   onBack?: () => void
-  edge?: 'auto' | 'top' | 'bottom'
+  edge?: 'top' | 'bottom'
   header?: React.ReactNode
   stickyHeader?: React.ReactNode
   stickyFooter?: React.ReactNode
@@ -62,8 +62,6 @@ interface EdgeDrawerProps {
   autoScrollOnContentExpand?: boolean
   openFully?: boolean
   contentPageKey?: string
-  initialFocusRef?: React.RefObject<View | null>
-  onReachContentEnd?: () => void
   keyboardShouldPersistTaps?: React.ComponentProps<
     typeof Reanimated.ScrollView
   >['keyboardShouldPersistTaps']
@@ -75,9 +73,9 @@ interface EdgeDrawerProps {
 
 export function EdgeDrawer({
   visible,
-  triggerRef,
   beforeClose,
-  onClose,
+  onRequestClose,
+  onClosed,
   onBack,
   edge = 'bottom',
   title,
@@ -89,20 +87,19 @@ export function EdgeDrawer({
   autoScrollOnContentExpand = false,
   openFully,
   contentPageKey,
-  initialFocusRef,
-  onReachContentEnd,
   backdropTestID,
   keyboardShouldPersistTaps,
   testID,
   children,
   virtualizedContent,
 }: EdgeDrawerProps) {
+  const opensFromTop = edge === 'top'
   const [listHeaderHeight, setListHeaderHeight] = useState(0)
   const [chromeHeights, setChromeHeights] = useState({ leading: 0, trailing: 0 })
   const {
     mounted,
     closing,
-    opensFromTop,
+    reportClosed,
     scrollRef,
     nativeScrollGesture,
     backdropStyle,
@@ -122,17 +119,15 @@ export function EdgeDrawer({
     dismissAreaHeight,
   } = useEdgeDrawerDismissal({
     visible,
-    edge,
-    triggerRef,
-    initialFocusRef,
+    opensFromTop,
     virtualized: virtualizedContent != null,
     initialFocusLayout: listFocusLayout(listHeaderHeight, virtualizedContent),
     autoScrollOnContentExpand,
     openFully,
     contentPageKey,
     beforeClose,
-    onClose,
-    onReachContentEnd,
+    onRequestClose,
+    onClosed,
   })
 
   const chrome = useEdgeDrawerChrome({
@@ -151,8 +146,6 @@ export function EdgeDrawer({
   const neutral = useResolvedNeutralColors()
   const blurTint = useThemeStore((state) => state.resolvedTheme)
   const { blurTarget, canBlur } = useDrawerBlurTarget()
-
-  if (!mounted) return null
 
   const emptyDismissArea = (
     <Pressable
@@ -222,7 +215,8 @@ export function EdgeDrawer({
 
   return (
     <Modal
-      visible
+      visible={mounted}
+      onDismiss={reportClosed}
       transparent
       animationType="none"
       statusBarTranslucent

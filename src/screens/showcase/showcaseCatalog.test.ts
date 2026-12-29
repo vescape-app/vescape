@@ -44,7 +44,7 @@ describe('showcaseCatalog', () => {
     expect(searchShowcase('SearchInput')[0]?.label).toBe('SearchInput')
     expect(searchShowcase('search input')[0]?.label).toBe('SearchInput')
     expect(searchShowcase('search input')[0]?.focus).toBe('SearchInput')
-    expect(searchShowcase('sparklne')[0]?.label).toBe('Sparkline')
+    expect(searchShowcase('skeletn')[0]?.label).toBe('Skeleton')
     expect(searchShowcase('empty state')[0]?.label).toBe('EmptyState')
     expect(
       searchShowcase('bottom sheet').some((hit) => hit.route === '/settings/components/drawers'),

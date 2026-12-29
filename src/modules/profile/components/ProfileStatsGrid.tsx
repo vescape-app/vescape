@@ -1,8 +1,9 @@
-import { Pressable, StyleSheet, View } from 'react-native'
+import { StyleSheet, View } from 'react-native'
 
 import { CaretRightIcon } from 'phosphor-react-native'
 
 import { Text } from '@/components/base/Text'
+import { Touchable } from '@/components/base/Touchable'
 import { theme } from '@/constants/theme'
 import type { ProfileStatItem } from '@/modules/profile/hooks/useProfileStatItems'
 
@@ -24,18 +25,17 @@ export function ProfileStatsGrid({
       {items.map((item) => {
         const ItemIcon = item.icon
         return (
-          <Pressable
+          <Touchable
             key={item.key}
             disabled={item.onPress == null}
             onPress={item.onPress}
-            accessibilityRole={item.onPress ? 'button' : undefined}
+            accessibilityRole={item.onPress ? 'button' : 'none'}
             testID={item.onPress ? `profile-stat-${item.key}` : undefined}
-            style={({ pressed }) => [
+            style={[
               styles.cell,
               columns === 3 && styles.cellThird,
               columns === 4 && styles.cellFourth,
               emphasis && styles.cellEmphasis,
-              pressed && styles.cellPressed,
             ]}
           >
             <ItemIcon
@@ -59,7 +59,10 @@ export function ProfileStatsGrid({
             </Text>
             <View style={styles.labelRow}>
               <Text
-                style={[styles.label, columns === 4 && styles.labelFourth]}
+                variant={columns === 4 ? 'micro' : 'caption'}
+                tone="muted"
+                weight="600"
+                style={styles.label}
                 numberOfLines={columns > 2 ? 1 : undefined}
               >
                 {item.label}
@@ -72,7 +75,7 @@ export function ProfileStatsGrid({
                 />
               ) : null}
             </View>
-          </Pressable>
+          </Touchable>
         )
       })}
     </View>
@@ -101,17 +104,13 @@ const styles = StyleSheet.create({
     width: '25%',
     paddingHorizontal: 3,
   },
-  cellPressed: {
-    opacity: 0.6,
-  },
   cellEmphasis: {
     paddingVertical: 6,
   },
   value: {
-    color: theme.neutral.textPrimary,
     fontSize: 18,
     fontWeight: '700',
-    marginTop: 4,
+    marginTop: theme.space.xs,
   },
   valueEmphasis: {
     fontSize: 20,
@@ -130,11 +129,5 @@ const styles = StyleSheet.create({
   },
   label: {
     flexShrink: 1,
-    color: theme.neutral.textMuted,
-    fontSize: 11,
-    fontWeight: '600',
-  },
-  labelFourth: {
-    fontSize: 10,
   },
 })

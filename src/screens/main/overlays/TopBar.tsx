@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { AccessibilityInfo, Platform, StyleSheet, useWindowDimensions, View } from 'react-native'
+import { AccessibilityInfo, Platform, useWindowDimensions, View } from 'react-native'
 import {
   ArrowFatLinesUpIcon,
   ArrowsClockwiseIcon,
@@ -14,6 +14,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Text } from '@/components/base/Text'
 import { BoardSelectorSheet } from '@/modules/board/components/BoardSelectorSheet'
 import { EdgeDrawer } from '@/components/overlays/EdgeDrawer'
+import { useOverlay } from '@/components/overlays/useOverlay'
 import { IconButton } from '@/components/base/IconButton'
 import { SocialTrigger } from '@/screens/main/overlays/SocialTrigger'
 import { SettingsSheet } from '@/screens/main/overlays/SettingsSheet'
@@ -44,6 +45,7 @@ import { useBackupSlot } from '@/modules/profile/hooks/useBackupSlot'
 import type { MapSelection } from '@/modules/map/lib/mapSelection'
 import { DASH } from '@/helpers/format'
 import { useFormat } from '@/hooks/useFormat'
+import { createThemedStyles } from '@/hooks/createThemedStyles'
 import { useMapStore } from '@/modules/map/store/mapStore'
 import { useSelectedBoardRailColor } from '@/modules/ride-together/lib/selectedBoardRailColor'
 import { ActiveNavigationTopBar } from '@/screens/main/overlays/ActiveNavigationTopBar'
@@ -86,16 +88,16 @@ export function TopBar({
   onNavigationPress,
   onCancelNavigation,
 }: TopBarProps) {
+  const styles = useStyles()
   const { formatDistance } = useFormat()
   const insets = useSafeAreaInsets()
   const { width } = useWindowDimensions()
   const boardPillMaxWidth = width - 116
-  const pillRef = useRef<View>(null)
-  const warningRef = useRef<View>(null)
-  const faultRef = useRef<View>(null)
-  const [selectorOpen, setSelectorOpen] = useState(false)
-  const [warningsOpen, setWarningsOpen] = useState(false)
-  const [faultsOpen, setFaultsOpen] = useState(false)
+  const selector = useOverlay()
+  const { open: openSelector, closeThen: closeSelectorThen } = selector
+  const warningsDrawer = useOverlay()
+  const faultsDrawer = useOverlay()
+  const settingsDrawer = useOverlay()
   const [powerOffFeedback, setPowerOffFeedback] = useState<BoardPowerOffFeedback | null>(null)
   const powerOffTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
@@ -123,13 +125,6 @@ export function TopBar({
     'icon',
     'control',
   )
-  const pendingExit = useRef<{
-    kind: 'warnings' | 'faults' | 'edit' | 'config' | 'accessory'
-    boardId?: string
-    accessoryId?: string
-  } | null>(null)
-  const settingsRef = useRef<View>(null)
-  const [settingsOpen, setSettingsOpen] = useState(false)
   const riderColor = useSelectedBoardRailColor() ?? theme.palette.green.color
   const routeProgress = useMapStore((s) => s.routeProgress)
 
@@ -166,13 +161,14 @@ export function TopBar({
     () =>
       hasAccessories ? (
         <BoardSelectorAccessories
-          onOpenAccessory={(accessoryId) => {
-            pendingExit.current = { kind: 'accessory', accessoryId }
-            setSelectorOpen(false)
-          }}
+          onOpenAccessory={(accessoryId) =>
+            closeSelectorThen(() =>
+              router.push({ pathname: routes.accessory, params: { accessoryId } }),
+            )
+          }
         />
       ) : undefined,
-    [hasAccessories],
+    [closeSelectorThen, hasAccessories],
   )
   const connectedAccessories = useConnectedAccessories()
   const accessoryBadge = useMemo(() => {
@@ -186,65 +182,58 @@ export function TopBar({
       onPress: () =>
         only
           ? router.push({ pathname: routes.accessory, params: { accessoryId: only.accessoryId } })
-          : setSelectorOpen(true),
+          : openSelector(),
     }
-  }, [connectedAccessories])
+  }, [connectedAccessories, openSelector])
 
   return (
     <View style={[styles.wrap, { paddingTop: Math.max(insets.top, 8) }]} pointerEvents="box-none">
       <View style={styles.row}>
         <SocialTrigger />
         {activeNavigationTarget ? (
-          <View ref={pillRef} collapsable={false}>
-            <ActiveNavigationTopBar
-              boardPill={
-                <ConnectedBoardPill
-                  maxWidth={boardPillMaxWidth}
-                  accessory={accessoryBadge}
-                  activeBoard={activeBoard}
-                  bleStatus={bleStatus}
-                  issues={issues}
-                  warningTriggerRef={warningRef}
-                  faultTriggerRef={faultRef}
-                  onOpenWarnings={() => setWarningsOpen(true)}
-                  onOpenFaults={() => setFaultsOpen(true)}
-                  onOpenSelector={() => setSelectorOpen(true)}
-                  onDisconnect={onDisconnect}
-                  onConnect={onConnect}
-                  onPowerOffFeedback={handlePowerOffFeedback}
-                />
-              }
-              maxWidth={Math.min(boardPillMaxWidth, 240)}
-              boardName={activeBoard?.name ?? 'No board'}
-              connected={bleStatus === 'connected' || bleStatus === 'stale'}
-              targetTitle={activeNavigationTarget.title}
-              targetIcon={navigationTargetIcon}
-              distanceLabel={navigationDistance}
-              remainingDurationSeconds={routeProgress?.remainingDurationSeconds}
-              riderColor={riderColor}
-              onNavigationPress={onNavigationPress}
-              onCancel={onCancelNavigation}
-            />
-          </View>
+          <ActiveNavigationTopBar
+            boardPill={
+              <ConnectedBoardPill
+                maxWidth={boardPillMaxWidth}
+                accessory={accessoryBadge}
+                activeBoard={activeBoard}
+                bleStatus={bleStatus}
+                issues={issues}
+                onOpenWarnings={warningsDrawer.open}
+                onOpenFaults={faultsDrawer.open}
+                onOpenSelector={openSelector}
+                onDisconnect={onDisconnect}
+                onConnect={onConnect}
+                onPowerOffFeedback={handlePowerOffFeedback}
+              />
+            }
+            maxWidth={Math.min(boardPillMaxWidth, 240)}
+            boardName={activeBoard?.name ?? 'No board'}
+            connected={bleStatus === 'connected' || bleStatus === 'stale'}
+            targetTitle={activeNavigationTarget.title}
+            targetIcon={navigationTargetIcon}
+            distanceLabel={navigationDistance}
+            remainingDurationSeconds={routeProgress?.remainingDurationSeconds}
+            riderColor={riderColor}
+            onNavigationPress={onNavigationPress}
+            onCancel={onCancelNavigation}
+          />
         ) : (
           <ConnectedBoardPill
-            ref={pillRef}
             maxWidth={boardPillMaxWidth}
             accessory={accessoryBadge}
             activeBoard={activeBoard}
             bleStatus={bleStatus}
             issues={issues}
-            warningTriggerRef={warningRef}
-            faultTriggerRef={faultRef}
-            onOpenWarnings={() => setWarningsOpen(true)}
-            onOpenFaults={() => setFaultsOpen(true)}
-            onOpenSelector={() => setSelectorOpen(true)}
+            onOpenWarnings={warningsDrawer.open}
+            onOpenFaults={faultsDrawer.open}
+            onOpenSelector={openSelector}
             onDisconnect={onDisconnect}
             onConnect={onConnect}
             onPowerOffFeedback={handlePowerOffFeedback}
           />
         )}
-        <View ref={settingsRef} collapsable={false} style={styles.iconRight}>
+        <View style={styles.iconRight}>
           <IconButton
             icon={GearSixIcon}
             takeover={
@@ -256,7 +245,7 @@ export function TopBar({
                   }
                 : null
             }
-            onPress={() => setSettingsOpen(true)}
+            onPress={settingsDrawer.open}
             onLongPress={() => router.push(routes.settingsComponents)}
             dot={trigger.dot}
             accessibilityLabel={trigger.accessibilityLabel}
@@ -272,25 +261,18 @@ export function TopBar({
             accessibilityLiveRegion="polite"
           >
             <PowerIcon size={13} color={powerOffIconColor} weight="bold" />
-            <Text style={[styles.feedbackText, { color: controlSurface.text }]}>
+            <Text variant="hint" weight="700" style={{ color: controlSurface.text }}>
               {powerOffFeedback.message}
             </Text>
           </View>
         </View>
       ) : null}
-      <EdgeDrawer
-        visible={settingsOpen}
-        triggerRef={settingsRef}
-        edge="top"
-        backdropTestID="settings-drawer-backdrop"
-        onClose={() => setSettingsOpen(false)}
-      >
-        <SettingsSheet backup={backup} onNavigate={() => setSettingsOpen(false)} />
+      <EdgeDrawer {...settingsDrawer.props} edge="top" backdropTestID="settings-drawer-backdrop">
+        <SettingsSheet backup={backup} onNavigate={settingsDrawer.close} />
       </EdgeDrawer>
 
       <BoardSelectorSheet
-        visible={selectorOpen}
-        triggerRef={pillRef}
+        overlay={selector}
         boards={boards}
         accessories={accessoriesSection}
         activeBoardId={activeBoardId}
@@ -300,10 +282,7 @@ export function TopBar({
             ? {
                 count: issues.warningCount,
                 severity: issues.severity,
-                onPress: () => {
-                  pendingExit.current = { kind: 'warnings' }
-                  setSelectorOpen(false)
-                },
+                onPress: () => closeSelectorThen(warningsDrawer.open),
               }
             : undefined
         }
@@ -311,62 +290,39 @@ export function TopBar({
           issues.faultsEnabled && activeBoardId
             ? {
                 count: issues.faultCount,
-                onPress: () => {
-                  pendingExit.current = { kind: 'faults' }
-                  setSelectorOpen(false)
-                },
+                onPress: () => closeSelectorThen(faultsDrawer.open),
               }
             : undefined
         }
-        onClose={() => {
-          setSelectorOpen(false)
-          const exit = pendingExit.current
-          pendingExit.current = null
-          if (exit?.kind === 'warnings') setWarningsOpen(true)
-          if (exit?.kind === 'faults') setFaultsOpen(true)
-          if (exit?.kind === 'edit' && exit.boardId) {
-            router.push({ pathname: routes.editBoard, params: { boardId: exit.boardId } })
-          }
-          if (exit?.kind === 'config' && exit.boardId) {
-            router.push({ pathname: routes.boardConfig, params: { boardId: exit.boardId } })
-          }
-          if (exit?.kind === 'accessory' && exit.accessoryId) {
-            router.push({ pathname: routes.accessory, params: { accessoryId: exit.accessoryId } })
-          }
-        }}
         onSelectBoard={(id) => {
           onSelectBoard(id)
-          setSelectorOpen(false)
+          selector.close()
         }}
         onAddBoard={() => {
-          setSelectorOpen(false)
+          selector.close()
           onAddBoard()
         }}
-        onBoardConfig={(id) => {
-          pendingExit.current = { kind: 'config', boardId: id }
-          setSelectorOpen(false)
-        }}
-        onEditBoard={(id) => {
-          pendingExit.current = { kind: 'edit', boardId: id }
-          setSelectorOpen(false)
-        }}
+        onBoardConfig={(boardId) =>
+          closeSelectorThen(() =>
+            router.push({ pathname: routes.boardConfig, params: { boardId } }),
+          )
+        }
+        onEditBoard={(boardId) =>
+          closeSelectorThen(() => router.push({ pathname: routes.editBoard, params: { boardId } }))
+        }
       />
 
       <BoardIssueDrawers
         issues={issues}
         activeBoardId={activeBoardId}
-        warningsOpen={warningsOpen}
-        faultsOpen={faultsOpen}
-        warningTriggerRef={warningRef}
-        faultTriggerRef={faultRef}
-        onCloseWarnings={() => setWarningsOpen(false)}
-        onCloseFaults={() => setFaultsOpen(false)}
+        warningsDrawer={warningsDrawer}
+        faultsDrawer={faultsDrawer}
       />
     </View>
   )
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((t) => ({
   wrap: {
     position: 'absolute',
     top: 0,
@@ -398,11 +354,7 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
     borderRadius: 16,
     borderWidth: 1,
-    borderColor: theme.control.border,
-    backgroundColor: theme.control.background,
+    borderColor: t.control.border,
+    backgroundColor: t.control.background,
   },
-  feedbackText: {
-    fontSize: 12,
-    fontWeight: '700',
-  },
-})
+}))

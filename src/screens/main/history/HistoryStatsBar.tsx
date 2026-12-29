@@ -1,7 +1,8 @@
 import { useFormat } from '@/hooks/useFormat'
 import { useMemo, useState, type ReactNode } from 'react'
-import { Pressable, StyleSheet, View } from 'react-native'
+import { View } from 'react-native'
 import { Text } from '@/components/base/Text'
+import { Touchable } from '@/components/base/Touchable'
 import {
   BatteryChargingIcon,
   BatteryMediumIcon,
@@ -22,7 +23,7 @@ import { telemetry } from '@/modules/board/constants/telemetry'
 import { telemetryIcons } from '@/modules/board/constants/telemetryIcons'
 import { useRideFormat } from '@/modules/history/hooks/useRideFormat'
 import { rideDurationMs } from '@/modules/history/lib/sessions'
-import { interaction, theme, type ThemeColor } from '@/constants/theme'
+import { theme, type ThemeColor } from '@/constants/theme'
 import { DASH } from '@/helpers/format'
 import {
   speedUnit as speedUnitFor,
@@ -31,6 +32,7 @@ import {
   type TemperatureUnit,
   type DistanceUnit,
 } from '@/helpers/units'
+import { createThemedStyles } from '@/hooks/createThemedStyles'
 import { useUserPreferences } from '@/hooks/useUserPreferences'
 import { useSettingsStore } from '@/modules/settings/store/settingsStore'
 import { rideGustValue, rideTemperatureValue } from '@/modules/history/lib/rideWeather'
@@ -53,36 +55,36 @@ interface StatItem {
 }
 
 export function HistoryStatsBar({ session, children }: HistoryStatsBarProps) {
+  const styles = useStyles()
   const insets = useSafeAreaInsets()
   const [expanded, setExpanded] = useState(false)
   const stats = useSessionStats(session)
   const primaryStats = stats.slice(0, 5)
   const secondaryStats = stats.slice(5)
+  const ToggleIcon = expanded ? CaretUpIcon : CaretDownIcon
 
   return (
     <View style={[styles.wrap, { top: Math.max(insets.top, 8) + 46 }]} pointerEvents="box-none">
-      <Pressable
+      <Touchable
         testID="history-stats-bar"
-        accessibilityRole="button"
-        accessibilityState={{ expanded }}
+        feedback="control"
+        expanded={expanded}
         accessibilityLabel={expanded ? 'Collapse ride stats' : 'Expand ride stats'}
         onPress={() => setExpanded((value) => !value)}
-        android_ripple={interaction.ripple}
-        style={styles.bar}
+        style={[styles.bar, expanded && styles.expandedBar]}
       >
-        {expanded ? (
-          <View style={styles.expandedPanel}>
-            <View style={styles.row}>
-              {primaryStats.map((item) => (
-                <CompactStat key={item.key} item={item} />
-              ))}
-              <View style={styles.toggleCell}>
-                <View style={styles.toggle}>
-                  <CaretUpIcon size={16} color={theme.control.icon} weight="bold" />
-                </View>
-              </View>
+        <View style={styles.row}>
+          {primaryStats.map((item) => (
+            <CompactStat key={item.key} item={item} />
+          ))}
+          <View style={styles.toggleCell}>
+            <View style={styles.toggle}>
+              <ToggleIcon size={16} color={theme.control.icon} weight="bold" />
             </View>
-            {chunk(secondaryStats, primaryStats.length).map((row) => (
+          </View>
+        </View>
+        {expanded
+          ? chunk(secondaryStats, primaryStats.length).map((row) => (
               <View key={row[0].key} style={styles.row}>
                 {row.map((item) => (
                   <CompactStat key={item.key} item={item} />
@@ -92,21 +94,9 @@ export function HistoryStatsBar({ session, children }: HistoryStatsBarProps) {
                 ))}
                 <View style={styles.toggleCell} />
               </View>
-            ))}
-          </View>
-        ) : (
-          <View style={styles.row}>
-            {primaryStats.map((item) => (
-              <CompactStat key={item.key} item={item} />
-            ))}
-            <View style={styles.toggleCell}>
-              <View style={styles.toggle}>
-                <CaretDownIcon size={16} color={theme.control.icon} weight="bold" />
-              </View>
-            </View>
-          </View>
-        )}
-      </Pressable>
+            ))
+          : null}
+      </Touchable>
       {children}
     </View>
   )
@@ -117,19 +107,33 @@ interface CompactStatProps {
 }
 
 function CompactStat({ item }: CompactStatProps) {
+  const styles = useStyles()
   const IconComponent = item.icon
   return (
     <View testID={`history-stat-${item.key}`} style={styles.compactCell} pointerEvents="none">
-      <Text style={styles.compactLabel} numberOfLines={1} adjustsFontSizeToFit>
+      <Text
+        tone="muted"
+        weight="700"
+        style={styles.compactLabel}
+        numberOfLines={1}
+        adjustsFontSizeToFit
+      >
         {item.label}
       </Text>
       <View style={styles.valueRow}>
         <IconComponent size={14} color={item.accent} weight="duotone" style={styles.icon} />
-        <Text style={styles.compactValue} numberOfLines={1} adjustsFontSizeToFit>
+        <Text
+          variant="detail"
+          weight="700"
+          mono
+          style={styles.compactValue}
+          numberOfLines={1}
+          adjustsFontSizeToFit
+        >
           {item.value}
         </Text>
         {item.unit ? (
-          <Text style={styles.compactUnit} numberOfLines={1}>
+          <Text tone="secondary" weight="800" style={styles.compactUnit} numberOfLines={1}>
             {item.unit}
           </Text>
         ) : null}
@@ -329,7 +333,7 @@ function formatWh(value: number): Pick<StatItem, 'value' | 'unit'> {
   return { value: String(Math.round(value)), unit: 'Wh' }
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((t) => ({
   wrap: {
     position: 'absolute',
     left: 0,
@@ -340,27 +344,15 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   compactValue: {
-    color: theme.neutral.textPrimary,
-    fontFamily: 'monospace',
-    fontSize: 13,
-    fontWeight: '700',
-    fontVariant: ['tabular-nums'],
     lineHeight: 16,
-    textAlign: 'left',
   },
   compactUnit: {
-    color: theme.neutral.textSecondary,
     fontSize: 9,
-    fontWeight: '800',
     lineHeight: 11,
     marginBottom: 1,
-    textAlign: 'left',
   },
   compactLabel: {
-    color: theme.neutral.textMuted,
     fontSize: 8,
-    fontWeight: '700',
-    textAlign: 'left',
     textTransform: 'uppercase',
   },
   compactCell: {
@@ -384,19 +376,11 @@ const styles = StyleSheet.create({
     width: '100%',
     overflow: 'hidden',
     paddingTop: 8,
-    paddingBottom: 0,
     paddingLeft: 10,
-    paddingRight: 0,
     gap: 8,
   },
-  expandedPanel: {
-    backgroundColor: theme.alpha(theme.palette.mono.black, 0),
-    paddingTop: 0,
+  expandedBar: {
     paddingBottom: 8,
-    paddingLeft: 10,
-    paddingRight: 0,
-    marginLeft: -10,
-    gap: 8,
   },
   row: {
     width: '100%',
@@ -417,8 +401,8 @@ const styles = StyleSheet.create({
     borderRadius: 19,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: theme.control.background,
+    backgroundColor: t.control.background,
     borderWidth: 1,
-    borderColor: theme.control.border,
+    borderColor: t.control.border,
   },
-})
+}))
