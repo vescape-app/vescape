@@ -8,6 +8,12 @@ final class AlertTestSession {
   private var player: AlertAudioPlayer?
   private var coordinator: AlertCoordinator?
   private var controlId: String?
+  private var previewPlayer: AlertAudioPlayer?
+  private let makePreviewPlayer: () -> AlertAudioPlayer
+
+  init(makePreviewPlayer: @escaping () -> AlertAudioPlayer = { AlertAudioPlayer(speedScaleAllowed: false) }) {
+    self.makePreviewPlayer = makePreviewPlayer
+  }
 
   func start(_ ruleMaps: [[String: Any]], appData: AppDataRepository = .shared) {
     stop()
@@ -55,6 +61,40 @@ final class AlertTestSession {
 
   func setTemperatureUnit(_ unit: String) {
     coordinator?.temperatureUnit = unit
+  }
+
+  @MainActor
+  func startGeigerSimulation(
+    spec: String,
+    rangeDepth: Double,
+    appData: AppDataRepository = .shared
+  ) {
+    let settings: [String: Any?]
+    do { settings = try appData.getSettings() }
+    catch {
+      RecordingStorageFailure.reportRead(operation: "geiger_preview_settings", error: error)
+      return
+    }
+    let player = previewPlayer ?? {
+      let created = makePreviewPlayer()
+      previewPlayer = created
+      return created
+    }()
+    player.applySoundSettings(settings)
+    player.updateGeiger(ruleId: "preview", spec: spec, rangeDepth: rangeDepth, ignoreSpeedScale: true)
+  }
+
+  @MainActor
+  func stopGeigerSimulation() {
+    previewPlayer?.stopGeiger(ruleId: "preview")
+    previewPlayer?.goIdle()
+  }
+
+  @MainActor
+  func releasePreview() {
+    previewPlayer?.stopGeiger(ruleId: "preview")
+    previewPlayer?.release()
+    previewPlayer = nil
   }
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/alerts/AlertTestSession.kt `toAlertTestRule`

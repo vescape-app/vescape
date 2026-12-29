@@ -1,9 +1,12 @@
 import { accentColors, theme } from '@/constants/theme'
 import { dutyPercent } from '@/helpers/format'
+import {
+  telemetryByHistoryKey,
+  type TelemetryHistoryKey,
+} from '@/modules/board/constants/telemetry'
 import type { TelemetrySample } from '@/modules/history/store/historyStore'
 
-export type HistoryMetricKey =
-  'speed' | 'duty' | 'battery' | 'tempMotor' | 'tempController' | 'motorCurrent' | 'batteryCurrent'
+export type HistoryMetricKey = TelemetryHistoryKey
 
 export interface MetricColorRange {
   min: number
@@ -19,14 +22,11 @@ export interface MetricHotRange {
 
 export type HistoryMetricHotRanges = Partial<Record<HistoryMetricKey, MetricHotRange>>
 
-export const DEFAULT_HISTORY_METRIC_HOT_RANGES: HistoryMetricHotRanges = {
-  speed: { start: 30, end: 40 },
-  duty: { start: 60, end: 80 },
-  tempMotor: { start: 70, end: 90 },
-  tempController: { start: 60, end: 80 },
-  motorCurrent: { start: 35, end: 55 },
-  batteryCurrent: { start: 25, end: 45 },
-}
+export const DEFAULT_HISTORY_METRIC_HOT_RANGES: HistoryMetricHotRanges = Object.fromEntries(
+  Object.entries(telemetryByHistoryKey).flatMap(([key, { hotRange }]) =>
+    hotRange ? [[key, hotRange]] : [],
+  ),
+)
 
 function clamp01(value: number): number {
   return Math.max(0, Math.min(1, value))
@@ -120,31 +120,6 @@ export function getHistoryMetricColorRange(
     getHistoryMetricHotRange(metric, hotRanges, enabled),
     hotColor,
   )
-}
-
-export function getHistoryMetricKeyForControlId(
-  controlId: string | undefined,
-): HistoryMetricKey | null {
-  switch (controlId) {
-    case 'speed':
-      return 'speed'
-    case 'duty':
-      return 'duty'
-    case 'motor-temp':
-      return 'tempMotor'
-    case 'controller-temp':
-      return 'tempController'
-    case 'motor-current':
-      return 'motorCurrent'
-    case 'batt-current':
-      return 'batteryCurrent'
-    case 'battery':
-      return 'battery'
-    case undefined:
-      return null
-    default:
-      return null
-  }
 }
 
 export function getMetricRampColor(value: number, range: MetricColorRange | null): string {

@@ -753,7 +753,7 @@ const BRIDGE_CASES: SmokeCase[] = [
 ]
 
 const SUITES: Record<SuiteName, SmokeCase[]> = { bridge: BRIDGE_CASES, connect: CONNECT_CASES }
-const CASES = Object.values(SUITES).flat()
+export const CASES = Object.values(SUITES).flat()
 
 function printHelp(): void {
   console.log(`bun run smoke:core [options]
@@ -773,41 +773,44 @@ Options:
 `)
 }
 
-async function main(): Promise<void> {
-  const args = readArgs(Bun.argv.slice(2))
-  if (args.help) {
-    printHelp()
-    return
+export function selectSmokeCoreCases(
+  requested: readonly string[],
+  platform: Platform = 'android',
+  suite: SuiteName | null = null,
+): SmokeCase[] {
+  if (requested.length === 0) {
+    return (suite ? SUITES[suite] : CASES).filter(
+      (item) => !item.platform || item.platform === platform,
+    )
   }
-  if (args.list) {
-    for (const item of CASES) {
-      console.log(`${item.name.padEnd(22)} ${item.description}`)
+  return requested.map((name) => {
+    const match = CASES.find((item) => item.name === name)
+    if (!match) {
+      throw new Error(
+        `Unknown case "${name}". Available: ${CASES.map((item) => item.name).join(', ')}`,
+      )
     }
-    return
-  }
+    if (match.platform && match.platform !== platform) {
+      throw new Error(`Case "${name}" runs on ${match.platform} only`)
+    }
+    return match
+  })
+}
 
-  const selected =
-    args.cases.length === 0
-      ? (args.suite ? SUITES[args.suite] : CASES).filter(
-          ({ platform }) => !platform || platform === args.platform,
-        )
-      : args.cases.map((name) => {
-          const match = CASES.find((item) => item.name === name)
-          if (!match) {
-            throw new Error(
-              `Unknown case "${name}". Available: ${CASES.map((item) => item.name).join(', ')}`,
-            )
-          }
-          if (match.platform && match.platform !== args.platform) {
-            throw new Error(`Case "${name}" runs on ${match.platform} only`)
-          }
-          return match
-        })
-
+export async function runSmokeCore(options: {
+  label?: string
+  platform: Platform
+  device: string | null
+  metroPort: number
+  cases: readonly SmokeCase[]
+  parkOnAbout?: boolean
+}): Promise<{ passed: number; failed: number; total: number }> {
+  const label = options.label ?? 'smoke:core'
+  const selected = options.cases
   const device =
-    args.platform === 'android'
-      ? AndroidSmokeDevice.resolve(args.device, args.metroPort)
-      : await IosSmokeDevice.resolve(args.device, args.metroPort)
+    options.platform === 'android'
+      ? AndroidSmokeDevice.resolve(options.device, options.metroPort)
+      : await IosSmokeDevice.resolve(options.device, options.metroPort)
   const hubServer = await startTestHub()
   const hubPort = hubServer.server.port
   if (!hubPort) throw new Error('Virtual Hub failed to bind a port')
@@ -831,12 +834,12 @@ async function main(): Promise<void> {
     exposed = true
 
     const app = await startupStep('wait for the app to mount', () =>
-      connectInspector(args.metroPort, device),
+      connectInspector(options.metroPort, device),
     )
     inspector = app
     await startupStep('wait for the home screen to settle', () => settleApp(app))
 
-    if (device instanceof AndroidSmokeDevice && args.parkOnAbout) {
+    if (device instanceof AndroidSmokeDevice && options.parkOnAbout) {
       await startupStep('park on About', async () => {
         await device.adb([
           'shell',
@@ -879,13 +882,13 @@ async function main(): Promise<void> {
 
     const runId = Date.now()
     const ctx: SmokeContext = {
-      platform: args.platform,
+      platform: options.platform,
       inspector: app,
       device,
       relaunch: async () => {
         ctx.inspector.close()
         await device.launch()
-        ctx.inspector = await connectInspector(args.metroPort, device)
+        ctx.inspector = await connectInspector(options.metroPort, device)
         inspector = ctx.inspector
       },
       boardA,
@@ -935,10 +938,11 @@ async function main(): Promise<void> {
     }
 
     const totalMs = Date.now() - suiteStart
+    const passed = selected.length - failures
     console.log(
-      `\nsmoke:core (${args.platform}): ${selected.length - failures}/${selected.length} passed in ${(totalMs / 1000).toFixed(1)}s`,
+      `\n${label} (${options.platform}): ${passed}/${selected.length} passed in ${(totalMs / 1000).toFixed(1)}s`,
     )
-    if (failures > 0) process.exitCode = 1
+    return { passed, failed: failures, total: selected.length }
   } finally {
     if (inspector) {
       await inspector
@@ -970,7 +974,7 @@ async function main(): Promise<void> {
           15_000,
         )
         .catch((error: unknown) => {
-          console.warn('smoke:core cleanup failed:', error)
+          console.warn(`${label} cleanup failed:`, error)
         })
       inspector.close()
     }
@@ -985,4 +989,31 @@ async function main(): Promise<void> {
   }
 }
 
-await main()
+async function main(): Promise<void> {
+  const args = readArgs(Bun.argv.slice(2))
+  if (args.help) {
+    printHelp()
+    return
+  }
+  if (args.list) {
+    for (const item of CASES) {
+      console.log(`${item.name.padEnd(22)} ${item.description}`)
+    }
+    return
+  }
+
+  const selected = selectSmokeCoreCases(args.cases, args.platform, args.suite)
+  const result = await runSmokeCore({
+    label: 'smoke:core',
+    platform: args.platform,
+    device: args.device,
+    metroPort: args.metroPort,
+    cases: selected,
+    parkOnAbout: args.parkOnAbout,
+  })
+  if (result.failed > 0) process.exitCode = 1
+}
+
+if (import.meta.main) {
+  await main()
+}

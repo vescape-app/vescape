@@ -174,7 +174,7 @@ export const MainMap = memo(
 
     const {
       selectedHistoryMarker,
-      selectedLegalCountry,
+      selectedLegalCountryCode,
       setSelectedHistoryMarker,
       handleSelectLegalCountry,
       dismissHistoryMarker,
@@ -532,7 +532,7 @@ export const MainMap = memo(
           onFocusDirectionPoint={handleFocusDirectionPoint}
           overlays={{
             selectedHistoryMarker,
-            selectedLegalCountry,
+            selectedLegalCountryCode,
             legalLimitsActive,
             weatherActive,
             showOffscreenIndicators: mode !== 'telemetry',

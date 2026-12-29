@@ -5,6 +5,7 @@ import expo.modules.kotlin.modules.ModuleDefinition
 import expo.modules.vescapecore.appstatus.AppStatusCoordinator
 import expo.modules.vescapecore.connection.BoardSessionLaunch
 import expo.modules.vescapecore.location.LegalModeService
+import expo.modules.vescapecore.location.LegalPolicyCoordinator
 import expo.modules.vescapecore.navigation.NavigationController
 import expo.modules.vescapecore.navigation.NavigationTargetService
 import expo.modules.vescapecore.runtime.FrontendOwner
@@ -24,6 +25,7 @@ import expo.modules.vescapecore.weather.WeatherCoordinator
 class VescapeSettingsModule : VescapeModuleBase() {
   private var appStatusUnsub: (() -> Unit)? = null
   private var serviceConfigUnsub: (() -> Unit)? = null
+  private var legalPoliciesUnsub: (() -> Unit)? = null
   private var weatherUnsub: (() -> Unit)? = null
   private val legalModeService by lazy { LegalModeService(appCtx) }
 
@@ -36,11 +38,16 @@ class VescapeSettingsModule : VescapeModuleBase() {
       when (event) {
         "onAppStatus" -> sendEvent("onAppStatus", mapOf("status" to AppStatusCoordinator.get(context).current?.toMap()))
         "onServiceConfig" -> sendEvent("onServiceConfig", mapOf("config" to ServiceConfigCoordinator.get(context).current.toMap()))
+        "onLegalPolicies" -> sendEvent(
+          "onLegalPolicies",
+          mapOf("json" to LegalPolicyCoordinator.get(context).current.json),
+        )
         "onNavigation" -> sendEvent(
           "onNavigation",
           mapOf(
             "navigation" to NavigationController.get(context).current?.toMap(),
             "computing" to NavigationController.get(context).computing,
+            "nearTarget" to NavigationController.get(context).nearTarget,
           ),
         )
         "onRouteProgress" -> sendEvent(
@@ -65,6 +72,12 @@ class VescapeSettingsModule : VescapeModuleBase() {
       serviceConfigUnsub = ServiceConfigCoordinator.get(context).addChangeListener { config ->
         emitIfObserved("onServiceConfig", mapOf("config" to config.toMap()))
       }
+      // @parity /modules/vescape-core/ios/VescapeSettingsModule.swift `sendLegalPolicies`
+      // @parity /modules/vescape-core/src/index.ts `LegalPoliciesEvent`
+      legalPoliciesUnsub?.invoke()
+      legalPoliciesUnsub = LegalPolicyCoordinator.get(context).addChangeListener { document ->
+        emitIfObserved("onLegalPolicies", mapOf("json" to document.json))
+      }
       // @parity /modules/vescape-core/ios/VescapeSettingsModule.swift `sendWeather`
       // @parity /modules/vescape-core/src/index.ts `WeatherEvent`
       weatherUnsub?.invoke()
@@ -82,6 +95,8 @@ class VescapeSettingsModule : VescapeModuleBase() {
       appStatusUnsub = null
       serviceConfigUnsub?.invoke()
       serviceConfigUnsub = null
+      legalPoliciesUnsub?.invoke()
+      legalPoliciesUnsub = null
       weatherUnsub?.invoke()
       weatherUnsub = null
       teardownBase()
@@ -251,6 +266,9 @@ class VescapeSettingsModule : VescapeModuleBase() {
     // @parity /modules/vescape-core/ios/VescapeSettingsModule.swift `getServiceConfig`
     Function("getServiceConfig") { ServiceConfigCoordinator.get(context).current.toMap() }
 
+    // @parity /modules/vescape-core/ios/VescapeSettingsModule.swift `getLegalPolicies`
+    Function("getLegalPolicies") { LegalPolicyCoordinator.get(context).current.json }
+
     // @parity /modules/vescape-core/ios/VescapeSettingsModule.swift `getWeather`
     Function("getWeather") { WeatherCoordinator.get().current?.toMap() }
 
@@ -276,6 +294,7 @@ class VescapeSettingsModule : VescapeModuleBase() {
         mapOf(
           "navigation" to navigation?.toMap(),
           "computing" to NavigationController.get(appCtx).computing,
+          "nearTarget" to NavigationController.get(appCtx).nearTarget,
         ),
       )
     }
@@ -291,6 +310,7 @@ class VescapeSettingsModule : VescapeModuleBase() {
     val SETTINGS_EVENTS = arrayOf(
       "onAppStatus",
       "onServiceConfig",
+      "onLegalPolicies",
       "onNavigation",
       "onRouteProgress",
       "onWeather",

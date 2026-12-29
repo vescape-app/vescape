@@ -25,11 +25,14 @@ import {
   IconButtonExtension,
   IconButtonExtensionStat,
 } from '@/components/controls/IconButtonExtension'
+import { SurfaceProvider } from '@/components/controls/surface'
 import { ShowcaseCard } from '@/components/dev/ShowcaseCard'
 import { ChipRow, ToggleRow } from '@/components/dev/ShowcaseControls'
+import type { Surface } from '@/constants/surfaceColors'
 import { theme } from '@/constants/theme'
 
-const ICON_BUTTON_VARIANTS: IconButtonVariant[] = ['soft', 'solid', 'outline', 'ghost']
+const ICON_BUTTON_VARIANTS: IconButtonVariant[] = ['soft', 'ghost']
+const SURFACES: Surface[] = ['neutral', 'control']
 
 const noop = () => undefined
 
@@ -40,6 +43,7 @@ export function IconButtonShowcase() {
   const [takeover, setTakeover] = useState('backup')
   const [progress, setProgress] = useState('40%')
   const [variant, setVariant] = useState<IconButtonVariant>('soft')
+  const [surface, setSurface] = useState<Surface>('neutral')
 
   const activeTakeover =
     takeover === 'none'
@@ -64,6 +68,12 @@ export function IconButtonShowcase() {
             selected={variant}
             onSelect={(v) => setVariant(v as IconButtonVariant)}
           />
+          <ChipRow
+            label="surface"
+            options={SURFACES}
+            selected={surface}
+            onSelect={(v) => setSurface(v as Surface)}
+          />
           <ToggleRow label="loading" value={loading} onToggle={setLoading} />
           <ToggleRow label="disabled" value={disabled} onToggle={setDisabled} />
           <ToggleRow label="dot" value={dot} onToggle={setDot} />
@@ -82,128 +92,132 @@ export function IconButtonShowcase() {
         </>
       }
     >
-      <View style={{ flexDirection: 'row', gap: 12, alignItems: 'center' }}>
-        <View style={{ gap: 8, alignItems: 'center' }}>
-          <IconButton
-            icon={ArrowLeftIcon}
-            variant={variant}
-            onPress={() => {}}
-            loading={loading}
-            disabled={disabled}
-          />
-          <IconButton
-            icon={GearSixIcon}
-            size="lg"
-            variant={variant}
-            onPress={() => {}}
-            loading={loading}
-            disabled={disabled}
-          />
+      <SurfaceProvider surface={surface}>
+        <View style={surface === 'control' ? styles.controlStage : undefined}>
+          <View style={{ flexDirection: 'row', gap: 12, alignItems: 'center' }}>
+            <View style={{ gap: 8, alignItems: 'center' }}>
+              <IconButton
+                icon={ArrowLeftIcon}
+                variant={variant}
+                onPress={() => {}}
+                loading={loading}
+                disabled={disabled}
+              />
+              <IconButton
+                icon={GearSixIcon}
+                size="lg"
+                variant={variant}
+                onPress={() => {}}
+                loading={loading}
+                disabled={disabled}
+              />
+            </View>
+            <View style={{ gap: 8, alignItems: 'center' }}>
+              <IconButton
+                icon={TrashIcon}
+                destructive
+                variant={variant}
+                onPress={() => {}}
+                loading={loading}
+                disabled={disabled}
+              />
+              <IconButton
+                icon={TrashIcon}
+                size="lg"
+                destructive
+                variant={variant}
+                onPress={() => {}}
+                loading={loading}
+                disabled={disabled}
+              />
+            </View>
+            <View style={{ gap: 8, alignItems: 'center' }}>
+              <IconButton
+                icon={GearSixIcon}
+                takeover={activeTakeover}
+                dot={dot ? theme.status.upgrade.color : undefined}
+                accessibilityLabel="Settings"
+                variant={variant}
+                onPress={() => {}}
+                loading={loading}
+                disabled={disabled}
+              />
+              <IconButton
+                icon={GearSixIcon}
+                size="lg"
+                takeover={activeTakeover}
+                dot={dot ? theme.status.upgrade.color : undefined}
+                accessibilityLabel="Settings"
+                variant={variant}
+                onPress={() => {}}
+                loading={loading}
+                disabled={disabled}
+              />
+            </View>
+            <View style={{ gap: 8, alignItems: 'center' }}>
+              <IconButton
+                icon={UsersThreeIcon}
+                dot={dot ? theme.palette.rideTogether.color : undefined}
+                accessibilityLabel="Nearby ride"
+                variant={variant}
+                onPress={() => {}}
+                loading={loading}
+                disabled={disabled}
+              />
+              <IconButton
+                icon={UsersThreeIcon}
+                size="lg"
+                dot={dot ? theme.palette.rideTogether.color : undefined}
+                accessibilityLabel="Nearby ride"
+                variant={variant}
+                onPress={() => {}}
+                loading={loading}
+                disabled={disabled}
+              />
+            </View>
+          </View>
+          <View style={styles.accentRow}>
+            <IconButton
+              icon={CameraIcon}
+              accessibilityLabel="Add photo"
+              accent={theme.palette.purple.color}
+              variant={variant}
+              onPress={() => {}}
+              loading={loading}
+              disabled={disabled}
+            />
+            <IconButton
+              icon={HeartIcon}
+              accessibilityLabel="Favorite"
+              accent={theme.palette.amber.color}
+              variant={variant}
+              onPress={() => {}}
+              loading={loading}
+              disabled={disabled}
+            />
+            <IconButton
+              icon={RecordIcon}
+              accessibilityLabel="Record"
+              accent={theme.palette.red.color}
+              size="md"
+              variant={variant}
+              onPress={() => {}}
+              loading={loading}
+              disabled={disabled}
+            />
+            <IconButton
+              icon={StopIcon}
+              accessibilityLabel="Stop recording"
+              accent={theme.palette.red.color}
+              size="lg"
+              variant={variant}
+              onPress={() => {}}
+              loading={loading}
+              disabled={disabled}
+            />
+          </View>
         </View>
-        <View style={{ gap: 8, alignItems: 'center' }}>
-          <IconButton
-            icon={TrashIcon}
-            destructive
-            variant={variant}
-            onPress={() => {}}
-            loading={loading}
-            disabled={disabled}
-          />
-          <IconButton
-            icon={TrashIcon}
-            size="lg"
-            destructive
-            variant={variant}
-            onPress={() => {}}
-            loading={loading}
-            disabled={disabled}
-          />
-        </View>
-        <View style={{ gap: 8, alignItems: 'center' }}>
-          <IconButton
-            icon={GearSixIcon}
-            takeover={activeTakeover}
-            dot={dot ? theme.status.upgrade.color : undefined}
-            accessibilityLabel="Settings"
-            variant={variant}
-            onPress={() => {}}
-            loading={loading}
-            disabled={disabled}
-          />
-          <IconButton
-            icon={GearSixIcon}
-            size="lg"
-            takeover={activeTakeover}
-            dot={dot ? theme.status.upgrade.color : undefined}
-            accessibilityLabel="Settings"
-            variant={variant}
-            onPress={() => {}}
-            loading={loading}
-            disabled={disabled}
-          />
-        </View>
-        <View style={{ gap: 8, alignItems: 'center' }}>
-          <IconButton
-            icon={UsersThreeIcon}
-            dot={dot ? theme.palette.rideTogether.color : undefined}
-            accessibilityLabel="Nearby ride"
-            variant={variant}
-            onPress={() => {}}
-            loading={loading}
-            disabled={disabled}
-          />
-          <IconButton
-            icon={UsersThreeIcon}
-            size="lg"
-            dot={dot ? theme.palette.rideTogether.color : undefined}
-            accessibilityLabel="Nearby ride"
-            variant={variant}
-            onPress={() => {}}
-            loading={loading}
-            disabled={disabled}
-          />
-        </View>
-      </View>
-      <View style={styles.accentRow}>
-        <IconButton
-          icon={CameraIcon}
-          accessibilityLabel="Add photo"
-          accent={theme.palette.purple.color}
-          variant={variant}
-          onPress={() => {}}
-          loading={loading}
-          disabled={disabled}
-        />
-        <IconButton
-          icon={HeartIcon}
-          accessibilityLabel="Favorite"
-          accent={theme.palette.amber.color}
-          variant={variant}
-          onPress={() => {}}
-          loading={loading}
-          disabled={disabled}
-        />
-        <IconButton
-          icon={RecordIcon}
-          accessibilityLabel="Record"
-          accent={theme.palette.red.color}
-          size="md"
-          variant={variant}
-          onPress={() => {}}
-          loading={loading}
-          disabled={disabled}
-        />
-        <IconButton
-          icon={StopIcon}
-          accessibilityLabel="Stop recording"
-          accent={theme.palette.red.color}
-          size="lg"
-          variant={variant}
-          onPress={() => {}}
-          loading={loading}
-          disabled={disabled}
-        />
-      </View>
+      </SurfaceProvider>
     </ShowcaseCard>
   )
 }
@@ -402,4 +416,11 @@ export function IconButtonExtensionShowcase() {
 const styles = StyleSheet.create({
   accentRow: { flexDirection: 'row', gap: 12, alignItems: 'center', marginTop: 12 },
   centeredPreview: { alignItems: 'center', paddingVertical: 12 },
+  controlStage: {
+    backgroundColor: theme.control.background,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: theme.control.border,
+    padding: 12,
+  },
 })

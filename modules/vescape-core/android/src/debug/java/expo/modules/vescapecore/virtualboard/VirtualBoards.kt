@@ -40,8 +40,7 @@ internal object VirtualBoards {
         handler: Handler,
         listener: SessionTransportListener,
         dispatchListener: ((() -> Unit) -> Unit),
-        onLocation: (ReplayLocation) -> Unit,
-    ): VirtualBoardLink? = RemoteVirtualBoard(context, deviceId, handler, listener, dispatchListener, onLocation)
+    ): VirtualBoardLink? = RemoteVirtualBoard(context, deviceId, handler, listener, dispatchListener)
 
     fun scan(
         context: Context,
@@ -57,6 +56,14 @@ internal object VirtualBoards {
         val digest = bleId.encodeUtf8().sha256().toByteArray().take(5)
         return "02:" + digest.joinToString(":") { "%02X".format(it) }
     }
+
+    fun world(
+        context: Context,
+        handler: Handler,
+        onState: (VirtualWorldState) -> Unit,
+        onLocation: (ReplayLocation) -> Unit,
+        onHeading: (Double?) -> Unit,
+    ): VirtualWorldHandle? = VirtualWorldClient(context, handler, onState, onLocation, onHeading)
 }
 
 /**
@@ -68,7 +75,6 @@ internal class RemoteVirtualBoard(
     private val handler: Handler,
     private val listener: SessionTransportListener,
     private val dispatchListener: ((() -> Unit) -> Unit),
-    private val onLocation: (ReplayLocation) -> Unit,
     private val sockets: WebSocket.Factory = virtualHubHttp,
 ) : VirtualBoardLink {
     private val context = context.applicationContext
@@ -236,7 +242,6 @@ internal class RemoteVirtualBoard(
                 scan = null
                 onFound(ReconnectScanMatch(targetId, rssi = message.optInt("rssi").takeIf { message.has("rssi") }))
             }
-            "fix" -> message.optJSONObject("fix")?.let { fix -> onLocation(fix.toLocation()) }
         }
     }
 
@@ -266,16 +271,3 @@ internal class RemoteVirtualBoard(
         onHandler { openSocket() }
     }
 }
-
-private fun JSONObject.optNumber(key: String): Double? =
-    if (has(key) && !isNull(key)) optDouble(key).takeIf { !it.isNaN() } else null
-
-private fun JSONObject.toLocation(): ReplayLocation = ReplayLocation(
-    t = 0L,
-    latitude = getDouble("latitude"),
-    longitude = getDouble("longitude"),
-    speedMps = optNumber("speedMps")?.toFloat(),
-    bearingDeg = optNumber("bearingDeg")?.toFloat(),
-    accuracyM = optNumber("accuracyM")?.toFloat(),
-    altitudeM = optNumber("altitudeM"),
-)

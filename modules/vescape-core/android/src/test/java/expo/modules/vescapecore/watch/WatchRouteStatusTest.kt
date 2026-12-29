@@ -29,4 +29,18 @@ class WatchRouteStatusTest {
         assertNull(WatchRouteStatusCodec.decode(encoded.copyOf().also { it[1] = 99 }))
         assertEquals(0x4f9f2cab, WatchRouteStatusCodec.routeId("hello".toByteArray()))
     }
+
+    @Test fun `direction point wire preserves coordinates and proximity flag and rejects invalid input`() {
+        val far = WatchDirectionPoint(51.13185, 16.98653, nearTarget = false)
+        val near = WatchDirectionPoint(-33.8688, 151.2093, nearTarget = true)
+        val encodedFar = WatchDirectionPointCodec.encode(far)
+        val encodedNear = WatchDirectionPointCodec.encode(near)
+        assertEquals(18, encodedFar.size)
+        assertEquals(far, WatchDirectionPointCodec.decode(encodedFar))
+        assertEquals(near, WatchDirectionPointCodec.decode(encodedNear))
+        assertNull(WatchDirectionPointCodec.decode(encodedFar.copyOf(17)))
+        assertNull(WatchDirectionPointCodec.decode(encodedFar.copyOf().also { it[0] = 2 }))
+        assertNull(WatchDirectionPointCodec.decode(WatchDirectionPointCodec.encode(WatchDirectionPoint(Double.NaN, 16.0))))
+        assertNull(WatchDirectionPointCodec.decode(WatchDirectionPointCodec.encode(WatchDirectionPoint(95.0, 16.0))))
+    }
 }

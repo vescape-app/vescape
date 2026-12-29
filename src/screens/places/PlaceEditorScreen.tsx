@@ -21,6 +21,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import { Button } from '@/components/base/Button'
 import { IconButton } from '@/components/base/IconButton'
+import { InlineError } from '@/components/base/InlineError'
 import { Text } from '@/components/base/Text'
 import { GlassBlurScope, GlassBlurTarget, GlassSurface } from '@/components/overlays/GlassSurface'
 import { ConfirmModal } from '@/components/modals/ConfirmModal'
@@ -332,7 +333,7 @@ export function PlaceEditorScreen() {
             onSliderChange={editor.handleSliderChange}
           />
 
-          {editor.saveError ? <Text style={styles.error}>{editor.saveError}</Text> : null}
+          <InlineError message={editor.saveError} align="center" />
 
           <Button
             label="Save place"
@@ -493,10 +494,5 @@ const styles = StyleSheet.create({
   nameInput: {
     minHeight: 46,
     fontSize: 15,
-  },
-  error: {
-    color: theme.status.error.text,
-    fontSize: 12,
-    textAlign: 'center',
   },
 })

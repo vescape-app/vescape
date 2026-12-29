@@ -27,7 +27,6 @@ internal class AlertTestSession(
   private var testSettingsJob: Job? = null
   private var testGeneration = 0L
 
-  // @platform-diff Android previews Geiger sound from the module rather than BoardSessionController.
   private var previewFeedback: AlertFeedback? = null
   private var previewGeigerJob: Job? = null
   private var previewGeneration = 0L

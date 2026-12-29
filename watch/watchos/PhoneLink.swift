@@ -26,6 +26,7 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
   /// @parity /watch/wearos/src/main/java/app/vescape/wear/WatchRoute.kt `RouteState`
   @Published private(set) var route: WatchRoute?
   @Published private(set) var routeStatus: WatchRouteStatus?
+  @Published private(set) var directionPoint: WatchDirectionPoint?
 
   /// @parity /watch/wearos/src/main/java/app/vescape/wear/WatchBoard.kt `BoardState`
   @Published private(set) var board = WatchBoardLights()
@@ -141,6 +142,7 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
     if mirror != intake.mirror { mirror = intake.mirror }
     if route != intake.route { route = intake.route }
     if routeStatus != intake.routeStatus { routeStatus = intake.routeStatus }
+    if directionPoint != intake.directionPoint { directionPoint = intake.directionPoint }
     if settings != intake.settings { settings = intake.settings }
     if weather != intake.weather || weather?.fetchedAtMs != intake.weather?.fetchedAtMs { weather = intake.weather }
     if board != intake.board { board = intake.board }
@@ -324,6 +326,13 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
     if let bytes = message[watchRouteStatusMessageKey] as? Data {
       DispatchQueue.main.async {
         self.intake.acceptRouteStatus(bytes)
+        self.publishIntake()
+      }
+      return
+    }
+    if let payload = message[watchDirectionPointChannel] as? [String: Any] {
+      DispatchQueue.main.async {
+        self.intake.acceptDirectionPoint(payload)
         self.publishIntake()
       }
       return

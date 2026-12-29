@@ -2,17 +2,14 @@ import { CarIcon, PersonSimpleBikeIcon, PersonSimpleWalkIcon } from 'phosphor-re
 import { useState, type ComponentType } from 'react'
 import type { NavigationProfile } from 'vescape-core'
 
+import { useAccentColor } from '@/components/controls/accent'
 import {
   ExpandableCircleMenu,
   type ExpandableCircleMenuSize,
 } from '@/components/controls/ExpandableCircleMenu'
+import { useSurfaceColors } from '@/components/controls/surface'
 import { theme } from '@/constants/theme'
-import {
-  useColoredActionForeground,
-  useResolvedAccentColors,
-  useResolvedControlColors,
-  useThemeStore,
-} from '@/hooks/useTheme'
+import { useThemeStore } from '@/hooks/useTheme'
 
 export function NavigationProfileSelector({
   activeProfile,
@@ -25,11 +22,11 @@ export function NavigationProfileSelector({
   open?: boolean
   onSelect: (profile: NavigationProfile) => void
 }) {
-  const accents = useResolvedAccentColors()
-  const control = useResolvedControlColors()
+  const controlSurface = useSurfaceColors('control')
   const appearance = useThemeStore((state) => state.resolvedTheme)
   const light = appearance === 'light'
-  const activeForeground = useColoredActionForeground(theme.palette.green.color)
+  const activeForeground = useAccentColor('green', 'icon', 'control')
+  const inactiveLightForeground = useAccentColor('green', 'icon', 'neutral')
   const [expanded, setExpanded] = useState(false)
   const iconSize = size === 'sm' ? 18 : 21
   const optionIconSize = size === 'sm' ? 17 : 20
@@ -42,12 +39,10 @@ export function NavigationProfileSelector({
         size={optionIconSize}
         color={
           activeProfile === key
-            ? light
-              ? activeForeground
-              : accents.green.color
+            ? activeForeground
             : light
-              ? accents.green.color
-              : control.textMuted
+              ? inactiveLightForeground
+              : controlSurface.textMuted
         }
         weight="bold"
       />

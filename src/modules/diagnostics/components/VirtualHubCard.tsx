@@ -3,6 +3,7 @@ import { StyleSheet, View } from 'react-native'
 import { getVirtualHubSettings, setVirtualHubOverrideUrl } from 'vescape-core'
 
 import { Button } from '@/components/base/Button'
+import { InlineError } from '@/components/base/InlineError'
 import { Text } from '@/components/base/Text'
 import { Input } from '@/components/forms/Input'
 import { SettingsCard } from '@/components/settings/SettingsCard'
@@ -62,7 +63,7 @@ export function VirtualHubCard() {
             returnKeyType="done"
             onSubmitEditing={save}
           />
-          {error ? <Text style={styles.error}>{error}</Text> : null}
+          <InlineError message={error} />
           <View style={styles.row}>
             <Button label="Save" size="sm" onPress={save} style={styles.button} />
             <Button
@@ -94,10 +95,6 @@ const styles = StyleSheet.create({
     color: theme.neutral.textDim,
     fontSize: 12,
     lineHeight: 16,
-  },
-  error: {
-    color: theme.status.error.text,
-    fontSize: 12,
   },
   row: {
     flexDirection: 'row',

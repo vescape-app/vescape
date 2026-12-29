@@ -472,7 +472,7 @@ export const SETTINGS_GROUPS: readonly SettingsGroup[] = [
           ),
           item(
             'hot-range-duty',
-            'Duty hot range',
+            'Duty cycle hot range',
             'Graph color ramp start and end for duty',
             'gradient, color, threshold, duty cycle',
           ),

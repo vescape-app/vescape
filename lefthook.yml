@@ -40,6 +40,9 @@ pre-commit:
     test-bun:
       glob: '*.{ts,tsx}'
       run: bun run test:bun
+    native-checks:
+      glob: '*.{swift,kt}'
+      run: bun test scripts/no-swallowed-errors.test.ts scripts/core-isolation.test.ts
     test-android:
       glob: '*.{kt,kts,gradle}'
       run: >-

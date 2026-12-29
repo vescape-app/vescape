@@ -382,7 +382,7 @@ internal object CoreIntegration {
             probeId = "core-it-probe-${UUID.randomUUID()}",
             deviceId = bleId,
             openTransport = { listener ->
-                checkNotNull(VirtualBoards.create(context, bleId, handler, listener, { it() }, {})) {
+                checkNotNull(VirtualBoards.create(context, bleId, handler, listener) { it() }) {
                     "Virtual Boards are unavailable"
                 }
             },

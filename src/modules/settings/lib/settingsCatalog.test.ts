@@ -26,18 +26,13 @@ function collectCodeFocusIds(): Set<string> {
   const ids = new Set<string>()
   for (const rel of SETTINGS_FOCUS_FILES) {
     const source = readFileSync(join(root, rel), 'utf8')
-    for (const match of source.matchAll(/focusId=(?:"([^"]+)"|'([^']+)')/g)) {
+    for (const match of source.matchAll(/focusId(?:=|: )(?:"([^"]+)"|'([^']+)')/g)) {
       const id = match[1] ?? match[2]
       if (id) ids.add(id)
     }
     for (const match of source.matchAll(/useFocusTarget\((?:"([^"]+)"|'([^']+)')\)/g)) {
       const id = match[1] ?? match[2]
       if (id) ids.add(id)
-    }
-    for (const match of source.matchAll(/key:\s*'([^']+)',\s*label:/g)) {
-      if (rel === 'app/settings/graphs.tsx' && match[1]) {
-        ids.add(`hot-range-${match[1]}`)
-      }
     }
   }
   return ids

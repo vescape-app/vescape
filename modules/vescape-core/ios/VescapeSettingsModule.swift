@@ -9,6 +9,7 @@ public class VescapeSettingsModule: VescapeModuleBase, AnyModule {
   private let coordinator = BoardSessionController.shared
   private var appStatusUnsubscribe: (() -> Void)?
   private var serviceConfigUnsubscribe: (() -> Void)?
+  private var legalPoliciesUnsubscribe: (() -> Void)?
 
   public override func onStartObserving(event: String) {
     switch event {
@@ -16,10 +17,13 @@ public class VescapeSettingsModule: VescapeModuleBase, AnyModule {
       sendEvent("onAppStatus", ["status": AppStatusCoordinator.shared.current?.toMap()])
     case "onServiceConfig":
       sendEvent("onServiceConfig", ["config": ServiceConfigCoordinator.shared.current.toMap()])
+    case "onLegalPolicies":
+      sendEvent("onLegalPolicies", ["json": LegalPolicyCoordinator.shared.current.json])
     case "onNavigation":
       sendEvent("onNavigation", [
         "navigation": NavigationController.shared.current?.toMap(),
         "computing": NavigationController.shared.computing,
+        "nearTarget": NavigationController.shared.nearTarget,
       ])
     case "onRouteProgress":
       sendEvent("onRouteProgress", ["progress": NavigationController.shared.currentProgress?.toMap()])
@@ -38,6 +42,7 @@ public class VescapeSettingsModule: VescapeModuleBase, AnyModule {
     Events(
       "onAppStatus",
       "onServiceConfig",
+      "onLegalPolicies",
       "onNavigation",
       "onRouteProgress",
       "onWeather"
@@ -53,6 +58,10 @@ public class VescapeSettingsModule: VescapeModuleBase, AnyModule {
       self.serviceConfigUnsubscribe = ServiceConfigCoordinator.shared.addChangeListener { [weak self] config in
         self?.sendServiceConfig(config)
       }
+      self.legalPoliciesUnsubscribe?()
+      self.legalPoliciesUnsubscribe = LegalPolicyCoordinator.shared.addChangeListener { [weak self] document in
+        self?.sendLegalPolicies(document)
+      }
     }
 
     OnDestroy {
@@ -65,6 +74,8 @@ public class VescapeSettingsModule: VescapeModuleBase, AnyModule {
       self.appStatusUnsubscribe = nil
       self.serviceConfigUnsubscribe?()
       self.serviceConfigUnsubscribe = nil
+      self.legalPoliciesUnsubscribe?()
+      self.legalPoliciesUnsubscribe = nil
       self.clearObservedEvents()
     }
 
@@ -255,6 +266,11 @@ public class VescapeSettingsModule: VescapeModuleBase, AnyModule {
       ServiceConfigCoordinator.shared.current.toMap()
     }
 
+    // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeSettingsModule.kt `getLegalPolicies`
+    Function("getLegalPolicies") { () -> String in
+      LegalPolicyCoordinator.shared.current.json
+    }
+
     // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeSettingsModule.kt `getWeather`
     Function("getWeather") { () -> [String: Any?]? in
       WeatherCoordinator.shared.current?.map
@@ -302,12 +318,19 @@ public class VescapeSettingsModule: VescapeModuleBase, AnyModule {
     emitIfObserved("onServiceConfig", ["config": config.toMap()])
   }
 
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeSettingsModule.kt `OnCreate`
+  /// @parity /modules/vescape-core/src/index.ts `LegalPoliciesEvent`
+  private func sendLegalPolicies(_ document: LegalPolicyDocument) {
+    emitIfObserved("onLegalPolicies", ["json": document.json])
+  }
+
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeSettingsModule.kt `attachNavigationCallbacks`
   /// @parity /modules/vescape-core/src/index.ts `NavigationEvent`
   private func sendNavigation(_ navigation: Navigation?) {
     emitIfObserved("onNavigation", [
       "navigation": navigation?.toMap(),
       "computing": NavigationController.shared.computing,
+      "nearTarget": NavigationController.shared.nearTarget,
     ])
   }
 

@@ -36,7 +36,6 @@ beforeEach(() => {
   write('assets/images/icon.png', 'icon')
   write('shared/alerts/packs/effects-arc/severity.warning.m4a', 'beep')
   write('shared/data/cell-presets.json', '{}')
-  write('shared/data/legal-policies.json', '{}')
   write('modules/vescape-core/expo-module.config.json', '{}')
   write('modules/vescape-core/ios/VescapeNative.podspec', 'spec')
   write('modules/vescape-core/ios/VescapeCoreModule.swift', 'class VescapeCoreModule {}')
@@ -230,8 +229,6 @@ describe('shared assets', () => {
     expect(missingSharedOutputs(root)).toEqual([
       'modules/vescape-core/android/src/main/assets/alert-packs/effects-arc/severity.warning.m4a',
       'modules/vescape-core/ios/alert-packs/effects-arc/severity.warning.m4a',
-      'modules/vescape-core/android/src/main/assets/data/legal-policies.json',
-      'modules/vescape-core/android/src/test/resources/data/legal-policies.json',
     ])
   })
 

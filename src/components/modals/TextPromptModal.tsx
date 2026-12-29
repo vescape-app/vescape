@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Modal, Pressable, View, StyleSheet } from 'react-native'
+import { InlineError } from '@/components/base/InlineError'
 import { Text } from '@/components/base/Text'
 import { CheckIcon } from 'phosphor-react-native'
 import { theme } from '@/constants/theme'
@@ -51,7 +52,7 @@ function TextPromptModalContent({
           selectTextOnFocus
           editable={!loading}
         />
-        {error ? <Text style={styles.error}>{error}</Text> : null}
+        <InlineError message={error} />
         <View style={styles.promptActions}>
           <Pressable style={styles.promptCancelBtn} onPress={onDismiss} disabled={loading}>
             <Text style={styles.promptCancelText}>Cancel</Text>
@@ -143,7 +144,6 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: '900',
   },
-  error: { color: theme.status.error.text, fontSize: 12 },
   promptInput: {
     fontSize: 16,
     fontWeight: '700',

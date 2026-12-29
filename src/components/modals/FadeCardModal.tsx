@@ -13,6 +13,7 @@ import {
 import { XIcon, type Icon } from 'phosphor-react-native'
 
 import { Text } from '@/components/base/Text'
+import { SurfaceProvider } from '@/components/controls/surface'
 import { theme, type ThemeColor } from '@/constants/theme'
 
 const FADE_DURATION = 120
@@ -132,22 +133,24 @@ export function FadeCardModal({
       animationType="none"
       onRequestClose={() => dismiss?.()}
     >
-      <Animated.View style={[styles.overlay, { opacity }]}>
-        {onDismiss ? (
-          <Pressable style={styles.backdrop} onPress={dismiss} disabled={dismissDisabled} />
-        ) : null}
-        <Animated.View style={[styles.card, cardStyle, { transform: [{ scale }] }]}>
-          {header}
-          {scrollable ? (
-            <ScrollView style={{ maxHeight: bodyMaxHeight }} contentContainerStyle={styles.body}>
-              {children}
-            </ScrollView>
-          ) : (
-            children
-          )}
-          {footer}
+      <SurfaceProvider surface="neutral">
+        <Animated.View style={[styles.overlay, { opacity }]}>
+          {onDismiss ? (
+            <Pressable style={styles.backdrop} onPress={dismiss} disabled={dismissDisabled} />
+          ) : null}
+          <Animated.View style={[styles.card, cardStyle, { transform: [{ scale }] }]}>
+            {header}
+            {scrollable ? (
+              <ScrollView style={{ maxHeight: bodyMaxHeight }} contentContainerStyle={styles.body}>
+                {children}
+              </ScrollView>
+            ) : (
+              children
+            )}
+            {footer}
+          </Animated.View>
         </Animated.View>
-      </Animated.View>
+      </SurfaceProvider>
     </Modal>
   )
 }

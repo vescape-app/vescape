@@ -1,5 +1,5 @@
 import { PageScrollView } from '@/components/base/PageScrollView'
-import { useCallback, useState } from 'react'
+import { useState } from 'react'
 import { StyleSheet, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 
@@ -18,6 +18,7 @@ import { fmtTimeAgo } from '@/helpers/format'
 import { theme } from '@/constants/theme'
 import { ACCESSORY_ICONS } from '@/modules/accessories/constants/accessoryIcon'
 import { EmptyState } from '@/components/base/EmptyState'
+import { useAsyncAction } from '@/hooks/useAsyncAction'
 
 export function AccessoryDetailScreen({
   accessoryId,
@@ -30,24 +31,23 @@ export function AccessoryDetailScreen({
 }) {
   const accessory = useSavedAccessory(accessoryId)
   const forget = useAccessoryStore((s) => s.forget)
-  const [forgetting, setForgetting] = useState(false)
-  const [forgetFailed, setForgetFailed] = useState(false)
+  const { run, pending: forgetting, error, clearError } = useAsyncAction()
   const [confirming, setConfirming] = useState(false)
 
-  const onForget = useCallback(async () => {
-    setForgetting(true)
-    setForgetFailed(false)
-    try {
-      if (await forget(accessoryId)) {
-        onForgotten?.()
-        return
-      }
-      setForgetFailed(true)
-    } finally {
-      setForgetting(false)
-      setConfirming(false)
-    }
-  }, [accessoryId, forget, onForgotten])
+  const showConfirm = (visible: boolean) => {
+    clearError()
+    setConfirming(visible)
+  }
+
+  const onForget = async () => {
+    const forgotten = await run(
+      () => forget(accessoryId),
+      'This accessory could not be removed. It is still saved and still connecting; try again.',
+    )
+    if (!forgotten) return
+    setConfirming(false)
+    onForgotten?.()
+  }
 
   if (!accessory) {
     return (
@@ -136,17 +136,10 @@ export function AccessoryDetailScreen({
             variant="secondary"
             size="sm"
             icon={TrashIcon}
-            onPress={() => setConfirming(true)}
-            loading={forgetting}
+            onPress={() => showConfirm(true)}
             testID="accessory-forget"
           />
         </View>
-
-        {forgetFailed ? (
-          <Text style={styles.warning}>
-            This accessory could not be removed. It is still saved and still connecting; try again.
-          </Text>
-        ) : null}
       </PageScrollView>
       <ConfirmModal
         visible={confirming}
@@ -155,8 +148,9 @@ export function AccessoryDetailScreen({
         confirmLabel="Forget"
         destructive
         loading={forgetting}
+        error={error}
         onConfirm={onForget}
-        onCancel={() => setConfirming(false)}
+        onCancel={() => showConfirm(false)}
       />
     </SafeAreaView>
   )

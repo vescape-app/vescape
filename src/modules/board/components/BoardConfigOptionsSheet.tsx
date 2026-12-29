@@ -1,4 +1,3 @@
-import { useState } from 'react'
 import { StyleSheet, View } from 'react-native'
 import {
   ArrowCounterClockwiseIcon,
@@ -10,13 +9,14 @@ import {
 
 import { Button } from '@/components/base/Button'
 import { IconButton } from '@/components/base/IconButton'
+import { InlineError } from '@/components/base/InlineError'
 import { Placeholder } from '@/components/base/Placeholder'
-import { Text } from '@/components/base/Text'
 import { SettingsCard } from '@/components/settings/SettingsCard'
 import { SettingsRow } from '@/components/settings/SettingsRow'
 import { SettingsSectionTitle } from '@/components/settings/SettingsSectionTitle'
 import { useBoardStore } from '@/modules/board/store/boardStore'
 import { theme } from '@/constants/theme'
+import { useAsyncAction } from '@/hooks/useAsyncAction'
 
 interface BoardConfigOptionsSheetViewProps {
   ignoredFields: string[]
@@ -124,7 +124,7 @@ export function BoardConfigOptionsSheetView({
         </>
       )}
 
-      {error ? <Text style={styles.error}>{error}</Text> : null}
+      <InlineError message={error} />
     </View>
   )
 }
@@ -146,7 +146,7 @@ export function BoardConfigOptionsSheet({
   onExportXml,
   onImportXml,
 }: BoardConfigOptionsSheetProps) {
-  const [mutationError, setMutationError] = useState<string | null>(null)
+  const { run, error } = useAsyncAction<string>()
   const ignoredFields = useBoardStore(
     (s) => s.boards.find((b) => b.id === boardId)?.ignoredConfigChangeFields ?? EMPTY_FIELDS,
   )
@@ -157,23 +157,25 @@ export function BoardConfigOptionsSheet({
     <BoardConfigOptionsSheetView
       ignoredFields={ignoredFields}
       fieldLabels={fieldLabels}
-      error={mutationError}
+      error={error}
       canTransferXml={canTransferXml}
       onOpenRawConfig={onOpenRawConfig}
       onExportXml={onExportXml}
       onImportXml={onImportXml}
-      onRestoreField={(fieldId) => {
-        setMutationError(null)
-        void setConfigChangeFieldIgnored(boardId, fieldId, false).catch(() => {
-          setMutationError('Ignored fields could not be updated.')
-        })
-      }}
-      onRestoreAll={() => {
-        setMutationError(null)
-        void clearIgnoredConfigChangeFields(boardId).catch(() => {
-          setMutationError('Ignored fields could not be cleared.')
-        })
-      }}
+      onRestoreField={(fieldId) =>
+        void run(
+          () => setConfigChangeFieldIgnored(boardId, fieldId, false),
+          'Ignored fields could not be updated.',
+          fieldId,
+        )
+      }
+      onRestoreAll={() =>
+        void run(
+          () => clearIgnoredConfigChangeFields(boardId),
+          'Ignored fields could not be cleared.',
+          'all',
+        )
+      }
     />
   )
 }
@@ -186,9 +188,5 @@ const styles = StyleSheet.create({
   },
   empty: {
     paddingVertical: 8,
-  },
-  error: {
-    color: theme.status.error.text,
-    fontSize: 12,
   },
 })

@@ -5,6 +5,7 @@ enum ManualBoardStop {
   private static let suppressedBoardKey = "vesc_manual_disconnect_auto_start_board_id"
 
   static func suppressAutoStart(boardId: String, defaults: UserDefaults = .standard) {
+    guard !boardId.isEmpty else { return }
     defaults.set(boardId, forKey: suppressedBoardKey)
   }
 

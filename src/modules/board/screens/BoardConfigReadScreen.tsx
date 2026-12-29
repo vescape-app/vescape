@@ -1,3 +1,4 @@
+import { InlineError } from '@/components/base/InlineError'
 import { PageScrollView } from '@/components/base/PageScrollView'
 import { useMemo } from 'react'
 import { StyleSheet } from 'react-native'
@@ -6,7 +7,6 @@ import { useLocalSearchParams } from 'expo-router'
 
 import { IconHero } from '@/components/settings/IconHero'
 import { RawSection } from '@/components/settings/RawSection'
-import { Text } from '@/components/base/Text'
 import { theme } from '@/constants/theme'
 import {
   useBoardConfigFields,
@@ -40,7 +40,7 @@ export default function BoardConfigReadScreen() {
           icons={RAW_BOARD_CONFIG_ICONS}
           description="Details of the current or last saved Refloat configuration read for this board."
         />
-        {configError ? <Text style={styles.error}>{configError}</Text> : null}
+        <InlineError message={configError} />
 
         <RawSection
           title="Config read"
@@ -61,9 +61,5 @@ const styles = StyleSheet.create({
   content: {
     padding: 16,
     gap: 8,
-  },
-  error: {
-    color: theme.status.error.text,
-    fontSize: 12,
   },
 })

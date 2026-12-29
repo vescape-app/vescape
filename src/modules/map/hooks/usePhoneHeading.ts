@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef } from 'react'
+import { addVirtualHeadingListener, getVirtualHeading } from 'vescape-core'
 
 import { useAppActive } from '@/hooks/useAppActive'
 import { deviceMotionPhoneHeadingAdapter } from '@/modules/map/lib/deviceMotionPhoneHeadingAdapter'
@@ -35,26 +36,71 @@ export function usePhoneHeading({
     }
 
     let disposed = false
-    let remove: (() => void) | null = null
+    let removeDeviceMotion: (() => void) | null = null
+    let motionEpoch = 0
+    let usingVirtualHeading = false
 
-    void startPhoneHeadingUpdates(deviceMotionPhoneHeadingAdapter, (rawHeadingDeg) => {
+    const stopDeviceMotion = () => {
+      motionEpoch += 1
+      removeDeviceMotion?.()
+      removeDeviceMotion = null
+    }
+
+    const startDeviceMotion = () => {
+      if (removeDeviceMotion != null) return
+      const epoch = ++motionEpoch
+      void startPhoneHeadingUpdates(deviceMotionPhoneHeadingAdapter, (rawHeadingDeg) => {
+        if (disposed || epoch !== motionEpoch) return
+        const headingDeg = deadBandPhoneHeading(headingDegRef.current, rawHeadingDeg)
+        if (headingDeg === headingDegRef.current) return
+        headingDegRef.current = headingDeg
+        callbacksRef.current.onHeadingChange(headingDeg)
+      }).then((subscription) => {
+        if (disposed || epoch !== motionEpoch) {
+          subscription.remove()
+          return
+        }
+        removeDeviceMotion = subscription.remove
+        callbacksRef.current.onStatusChange(subscription.status)
+      })
+    }
+
+    const applyVirtualHeading = (headingDeg: number | null) => {
       if (disposed) return
-      const headingDeg = deadBandPhoneHeading(headingDegRef.current, rawHeadingDeg)
-      if (headingDeg === headingDegRef.current) return
-      headingDegRef.current = headingDeg
-      callbacksRef.current.onHeadingChange(headingDeg)
-    }).then((subscription) => {
-      if (disposed) {
-        subscription.remove()
+      if (headingDeg != null && Number.isFinite(headingDeg)) {
+        stopDeviceMotion()
+        if (!usingVirtualHeading) {
+          usingVirtualHeading = true
+          callbacksRef.current.onStatusChange('ready')
+        }
+        const normalized = ((headingDeg % 360) + 360) % 360
+        if (normalized !== headingDegRef.current) {
+          headingDegRef.current = normalized
+          callbacksRef.current.onHeadingChange(normalized)
+        }
         return
       }
-      remove = subscription.remove
-      callbacksRef.current.onStatusChange(subscription.status)
+      if (usingVirtualHeading) {
+        usingVirtualHeading = false
+        headingDegRef.current = null
+        callbacksRef.current.onHeadingChange(null)
+        startDeviceMotion()
+        return
+      }
+      if (removeDeviceMotion == null) {
+        startDeviceMotion()
+      }
+    }
+
+    const virtualSub = addVirtualHeadingListener((event) => {
+      applyVirtualHeading(event.headingDeg)
     })
+    applyVirtualHeading(getVirtualHeading())
 
     return () => {
       disposed = true
-      remove?.()
+      virtualSub.remove()
+      stopDeviceMotion()
     }
   }, [subscribed])
 }

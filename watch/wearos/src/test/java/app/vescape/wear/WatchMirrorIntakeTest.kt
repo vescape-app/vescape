@@ -2,6 +2,8 @@ package app.vescape.wear
 
 import expo.modules.vescapecore.watch.RideTogetherFrame
 import expo.modules.vescapecore.watch.RideTogetherFrameCodec
+import expo.modules.vescapecore.watch.WatchDirectionPoint
+import expo.modules.vescapecore.watch.WatchDirectionPointCodec
 import expo.modules.vescapecore.watch.WatchMapPosition
 import expo.modules.vescapecore.watch.WatchRoutePhase
 import expo.modules.vescapecore.watch.WatchRouteStatus
@@ -151,5 +153,30 @@ class WatchMirrorIntakeTest {
         assertNull(WatchMirrorReplayAdapter.route(WatchRoute(listOf(RoutePoint(1f, 2f))), origin))
         intake.acceptRoute(byteArrayOf(99))
         assertNull(intake.route)
+    }
+
+    @Test
+    fun `direction point restores on cold start, survives disconnect, and updates or clears on reconnect`() {
+        val intake = WatchMirrorIntake()
+        val first = WatchDirectionPoint(51.13185, 16.98653, nearTarget = false)
+        val second = WatchDirectionPoint(51.14, 16.99, nearTarget = true)
+        intake.restoreColdState(null, null, null, null, null, WatchDirectionPointCodec.encode(first))
+        assertEquals(first, intake.directionPoint)
+
+        intake.frame(at = 1_000)
+        intake.refresh(6_001)
+        assertEquals(MirrorStatus.DISCONNECTED, intake.mirror.status)
+        assertEquals(first, intake.directionPoint)
+
+        intake.acceptDirectionPoint(WatchDirectionPointCodec.encode(second))
+        assertEquals(second, intake.directionPoint)
+
+        intake.acceptDirectionPoint(null)
+        assertNull(intake.directionPoint)
+
+        intake.restoreColdState(null, null, null, null, null, WatchDirectionPointCodec.encode(second))
+        assertEquals(second, intake.directionPoint)
+        intake.restoreColdState(null, null, null, null, null, null)
+        assertNull(intake.directionPoint)
     }
 }

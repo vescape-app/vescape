@@ -1,6 +1,7 @@
 import { formatClock, formatDateTime } from '@/helpers/time'
+import { useAsyncAction } from '@/hooks/useAsyncAction'
 import { useUserPreferences } from '@/hooks/useUserPreferences'
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useState } from 'react'
 import {
   ActivityIndicator,
   Pressable,
@@ -8,6 +9,7 @@ import {
   View,
   type ListRenderItemInfo,
 } from 'react-native'
+import { InlineError } from '@/components/base/InlineError'
 import { PageFlatList } from '@/components/base/PageFlatList'
 import { Text } from '@/components/base/Text'
 import { useNavigation } from 'expo-router'
@@ -179,13 +181,13 @@ function EventItem({ event, expanded, onToggle }: EventItemProps) {
 export default function DiagnosticEventsScreen() {
   const navigation = useNavigation()
   const [events, setEvents] = useState<LocalDiagnosticEvent[]>([])
-  const [loading, setLoading] = useState(false)
-  const [clearing, setClearing] = useState(false)
+  const { run, pendingKeys, error } = useAsyncAction<'load' | 'clear'>()
+  const loading = pendingKeys.includes('load')
+  const clearing = pendingKeys.includes('clear')
   const { share, sharing, shareError } = useShareEventLog(installedAppVersion())
   const [clearConfirmVisible, setClearConfirmVisible] = useState(false)
   const [hasMore, setHasMore] = useState(true)
   const [expandedId, setExpandedId] = useState<number | null>(null)
-  const loadingRef = useRef(false)
 
   useLayoutEffect(() => {
     navigation.setOptions({
@@ -211,19 +213,19 @@ export default function DiagnosticEventsScreen() {
     })
   }, [clearing, events.length, navigation, share, sharing])
 
-  const loadPage = useCallback(async (loaded: readonly LocalDiagnosticEvent[]) => {
-    if (loadingRef.current) return
-    loadingRef.current = true
-    setLoading(true)
-    try {
-      const page = await olderEvents(loaded, PAGE_SIZE)
-      setHasMore(page.hasMore)
-      setEvents([...loaded, ...page.events])
-    } finally {
-      setLoading(false)
-      loadingRef.current = false
-    }
-  }, [])
+  const loadPage = useCallback(
+    (loaded: readonly LocalDiagnosticEvent[]) =>
+      run(
+        async () => {
+          const page = await olderEvents(loaded, PAGE_SIZE)
+          setHasMore(page.hasMore)
+          setEvents([...loaded, ...page.events])
+        },
+        'Could not load the event log',
+        'load',
+      ),
+    [run],
+  )
 
   useEffect(() => {
     void loadPage([])
@@ -231,7 +233,7 @@ export default function DiagnosticEventsScreen() {
   }, [])
 
   const loadMore = useCallback(() => {
-    if (!hasMore || loadingRef.current || events.length === 0) return
+    if (!hasMore || events.length === 0) return
     void loadPage(events)
   }, [hasMore, events, loadPage])
 
@@ -244,18 +246,19 @@ export default function DiagnosticEventsScreen() {
     setExpandedId((prev) => (prev === id ? null : id))
   }, [])
 
-  const clearEvents = useCallback(async () => {
+  const clearEvents = () => {
     setClearConfirmVisible(false)
-    setClearing(true)
-    try {
-      await clearDiagnosticEvents()
-      setEvents([])
-      setExpandedId(null)
-      setHasMore(false)
-    } finally {
-      setClearing(false)
-    }
-  }, [])
+    void run(
+      async () => {
+        await clearDiagnosticEvents()
+        setEvents([])
+        setExpandedId(null)
+        setHasMore(false)
+      },
+      'Could not clear the event log',
+      'clear',
+    )
+  }
 
   const renderItem = useCallback(
     ({ item }: ListRenderItemInfo<LocalDiagnosticEvent>) => (
@@ -277,7 +280,7 @@ export default function DiagnosticEventsScreen() {
               icons={EVENT_LOG_ICONS}
               description="Browse locally persisted diagnostic events."
             />
-            {shareError ? <Text style={styles.shareError}>{shareError}</Text> : null}
+            <InlineError message={shareError ?? error} align="center" style={styles.error} />
           </>
         }
         data={events}
@@ -309,7 +312,7 @@ export default function DiagnosticEventsScreen() {
         message="Delete all local diagnostic events?"
         confirmLabel="Clear"
         destructive
-        onConfirm={() => void clearEvents()}
+        onConfirm={clearEvents}
         onCancel={() => setClearConfirmVisible(false)}
       />
     </>
@@ -322,12 +325,7 @@ const styles = StyleSheet.create({
     gap: 8,
     marginRight: 4,
   },
-  shareError: {
-    color: theme.status.error.text,
-    fontSize: 13,
-    textAlign: 'center',
-    paddingBottom: 12,
-  },
+  error: { paddingBottom: 12 },
   list: {
     flex: 1,
     backgroundColor: theme.neutral.bg,

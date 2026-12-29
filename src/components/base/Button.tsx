@@ -7,13 +7,11 @@ import {
   type ViewStyle,
 } from 'react-native'
 import { Text } from '@/components/base/Text'
-import {
-  useColoredAction,
-  useColoredActionForeground,
-  useDisabledControlColors,
-} from '@/hooks/useTheme'
+import { useAccentColor } from '@/components/controls/accent'
+import { SurfaceProvider, useSurfaceColors } from '@/components/controls/surface'
+import { useColoredAction, useDisabledControlColors } from '@/hooks/useTheme'
 
-import { interaction, theme, type ThemeColor } from '@/constants/theme'
+import { interaction, theme, type AccentName, type ThemeColor } from '@/constants/theme'
 
 interface ButtonProps {
   label: string
@@ -52,14 +50,20 @@ function useButtonColors({
   isDisabled: boolean
 }) {
   const disabledColors = useDisabledControlColors()
-  const variantColors = accentColors[variant]
-  const isColored = accent !== undefined || variantColors.colored
-  const accentToken = accent ?? variantColors.border
+  const controlColors = useSurfaceColors('control')
+  const variantHue = VARIANT_HUE[variant]
+  const isColored = accent !== undefined || variantHue !== undefined
+  const accentSource = accent ?? variantHue
+  const accentToken =
+    accent ?? (variantHue ? theme.palette[variantHue].color : theme.control.border)
   const coloredAction = useColoredAction(accentToken)
-  const coloredBorder = useColoredActionForeground(accentToken)
-  const coloredForeground = useColoredActionForeground(accent ?? variantColors.foreground)
-  const foreground = isColored ? coloredForeground : variantColors.foreground
-  const iconForeground = useColoredActionForeground(iconColor ?? foreground)
+  const coloredBorder = useAccentColor(accentSource, 'icon', 'control')
+  const coloredText = useAccentColor(accentSource, 'text', 'control')
+  const coloredIcon = useAccentColor(iconColor ?? accentSource, 'icon', 'control')
+  const plainForeground = variant === 'secondary' ? controlColors.textMuted : controlColors.text
+  const plainIcon = variant === 'secondary' ? controlColors.textMuted : controlColors.icon
+  const foreground = isColored ? coloredText : plainForeground
+  const iconForeground = iconColor !== undefined ? coloredIcon : isColored ? coloredIcon : plainIcon
 
   if (isDisabled) {
     return {
@@ -78,11 +82,11 @@ function useButtonColors({
     surface: {
       backgroundColor: isColored ? coloredAction : theme.control.background,
       borderWidth: 1,
-      borderColor: isColored ? coloredBorder : variantColors.border,
+      borderColor: isColored ? coloredBorder : theme.control.border,
     },
     foreground,
     iconForeground,
-    text: isColored ? coloredForeground : variantColors.text,
+    text: foreground,
   }
 }
 
@@ -130,78 +134,40 @@ export function Button({
       testID={testID}
       accessibilityLabel={accessibilityLabel ?? label}
     >
-      {loading ? (
-        <ActivityIndicator size="small" color={foreground} />
-      ) : iconPosition === 'left' ? (
-        icon
-      ) : null}
-      <Text
-        numberOfLines={1}
-        style={[
-          styles.label,
-          size === 'sm' ? styles.labelSm : size === 'lg' ? styles.labelLg : styles.labelMd,
-          { color: text },
-        ]}
-      >
-        {label}
-      </Text>
-      {!loading && iconPosition === 'right' ? icon : null}
+      <SurfaceProvider surface="control">
+        {loading ? (
+          <ActivityIndicator size="small" color={foreground} />
+        ) : iconPosition === 'left' ? (
+          icon
+        ) : null}
+        <Text
+          numberOfLines={1}
+          style={[
+            styles.label,
+            size === 'sm' ? styles.labelSm : size === 'lg' ? styles.labelLg : styles.labelMd,
+            { color: text },
+          ]}
+        >
+          {label}
+        </Text>
+        {!loading && iconPosition === 'right' ? icon : null}
+      </SurfaceProvider>
     </Pressable>
   )
 }
 
 const ICON_SIZE = { sm: 13, md: 15, lg: 17 } as const
 
-const accentColors = {
-  primary: {
-    colored: false,
-    border: theme.control.border,
-    foreground: theme.control.icon,
-    text: theme.control.text,
-  },
-  accent: {
-    colored: true,
-    border: theme.palette.cyan.color,
-    foreground: theme.palette.cyan.light,
-    text: theme.palette.cyan.light,
-  },
-  tune: {
-    colored: true,
-    border: theme.tune.color,
-    foreground: theme.tune.light,
-    text: theme.tune.light,
-  },
-  secondary: {
-    colored: false,
-    border: theme.control.border,
-    foreground: theme.control.textMuted,
-    text: theme.control.textMuted,
-  },
-  success: {
-    colored: true,
-    border: theme.palette.green.color,
-    foreground: theme.palette.green.light,
-    text: theme.palette.green.light,
-  },
-  caution: {
-    colored: true,
-    border: theme.status.caution.border,
-    foreground: theme.status.caution.text,
-    text: theme.status.caution.text,
-  },
-  destructive: {
-    colored: true,
-    border: theme.palette.red.color,
-    foreground: theme.palette.red.light,
-    text: theme.palette.red.light,
-  },
-  rideTogether: {
-    colored: true,
-    border: theme.palette.rideTogether.color,
-    foreground: theme.palette.rideTogether.light,
-    text: theme.palette.rideTogether.light,
-  },
-} as const
+const VARIANT_HUE: Record<NonNullable<ButtonProps['variant']>, AccentName | undefined> = {
+  primary: undefined,
+  secondary: undefined,
+  accent: 'cyan',
+  tune: 'purple',
+  success: 'green',
+  caution: 'yellow',
+  destructive: 'red',
+  rideTogether: 'mint',
+}
 
 const styles = StyleSheet.create({
   base: {

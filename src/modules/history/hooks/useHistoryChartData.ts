@@ -7,11 +7,11 @@ import { buildTimeline, type ChartTimeline } from '@/components/charts/line/time
 import type { ChartBand, ChartColorRamp, ChartSeriesData } from '@/components/charts/line/types'
 import { accentColors, resolveAdaptiveColor, theme } from '@/constants/theme'
 import { useResolvedAccentColors, useResolvedNeutralColors, useThemeStore } from '@/hooks/useTheme'
+import { buildMetricChart } from '@/modules/board/components/metricDetailData'
 import { telemetry } from '@/modules/board/constants/telemetry'
 import {
   EXTRA_CHART_METRICS,
   HISTORY_CHART_DEFS,
-  historyChartPresentation,
   OPTIONAL_CHART_METRICS,
   SPEED_CHART_DEF,
   type ChartToggleMetric,
@@ -222,7 +222,7 @@ export function useChartExclusionBands() {
     const bands = {} as Record<HistoryMetricKey, ChartBand[] | undefined>
     for (const def of HISTORY_CHART_DEFS) {
       bands[def.key] = def.statKeys
-        ? toExcludedRanges(sessionExclusions, def.statKeys).map((range) => ({
+        ? toExcludedRanges(sessionExclusions, [...def.statKeys]).map((range) => ({
             startMs: range.startMs,
             endMs: range.endMs,
             color: range.reason === 'free_spin' ? accents.yellow.color : neutral.textSecondary,
@@ -295,83 +295,76 @@ export function useHistoryChartStack({
   metricHeight = METRIC_CHART_HEIGHT,
   gpsGapBands,
 }: HistoryChartStackInput): ChartSpec[] {
-  const { distanceUnit, temperatureUnit } = useUserPreferences()
+  const preferences = useUserPreferences()
   return useMemo(() => {
-    const speedPresentation = historyChartPresentation('speed', distanceUnit, temperatureUnit)
-    const speed: ChartSpec = {
-      key: 'speed',
-      label: SPEED_CHART_DEF.label,
-      height: speedHeight,
-      series: [
-        {
-          key: 'speed',
-          data: series.speed,
-          color: SPEED_CHART_DEF.color,
-          ...speedPresentation,
-          decimals: telemetry.speed.decimals,
-          ramp: ramps.speed,
-        },
-      ],
-      left: { range: ranges.speed, displayScale: speedPresentation.displayScale },
-      bands: [...(exclusionBands.speed ?? []), ...(gpsGapBands ?? [])],
-    }
+    const showSpeed = !speedOptional || activeMetrics.has('speed')
+    const speed = showSpeed
+      ? [
+          buildMetricChart(
+            {
+              key: 'speed',
+              metric: SPEED_CHART_DEF,
+              data: series.speed,
+              range: ranges.speed,
+              ramp: ramps.speed,
+              height: speedHeight,
+              bands: [...(exclusionBands.speed ?? []), ...(gpsGapBands ?? [])],
+            },
+            preferences,
+          ),
+        ]
+      : []
 
     const optional = OPTIONAL_CHART_METRICS.filter((def) => activeMetrics.has(def.key)).map(
       (def) => {
-        if (def.key === 'battery') return batteryChart(series, ranges, ramps, metricHeight)
-        const presentation = historyChartPresentation(def.key, distanceUnit, temperatureUnit)
-        return {
-          key: def.key,
-          label: def.label,
+        const { key } = def
+        const chart = {
+          key,
+          metric: def,
+          data: series[key],
+          range: ranges[key],
+          ramp: ramps[key],
           height: metricHeight,
-          series: [
-            {
-              key: def.key,
-              data: series[def.key],
-              color: def.color,
-              ramp: ramps[def.key],
-              ...presentation,
-              decimals: def.decimals,
-            },
-          ],
-          left: {
-            range: ranges[def.key],
-            displayScale: presentation.displayScale,
-            displayOffset: presentation.displayOffset,
-          },
-          bands: exclusionBands[def.key],
-        } satisfies ChartSpec
+          bands: exclusionBands[key],
+        }
+        return buildMetricChart(
+          key === 'battery' && series.batteryPercent.vs.length > 0
+            ? {
+                key,
+                metric: telemetry.batteryPercent,
+                data: series.batteryPercent,
+                range: telemetry.batteryPercent.chartRange,
+                height: metricHeight,
+                secondary: {
+                  key: 'voltage',
+                  metric: { ...def, color: theme.palette.slate.textMuted },
+                  data: series.battery,
+                  range: ranges.battery,
+                },
+              }
+            : chart,
+          preferences,
+        )
       },
     )
 
     const extra =
       extraSeries && extraRanges
-        ? EXTRA_CHART_METRICS.filter((def) => activeMetrics.has(def.key)).map((def) => {
-            const presentation = historyChartPresentation(def.key, distanceUnit, temperatureUnit)
-            return {
-              key: def.key,
-              label: def.label,
-              height: metricHeight,
-              series: [
-                {
-                  key: def.key,
-                  data: extraSeries[def.key],
-                  color: def.color,
-                  ...presentation,
-                  decimals: def.decimals,
-                },
-              ],
-              left: {
+        ? EXTRA_CHART_METRICS.filter((def) => activeMetrics.has(def.key)).map((def) =>
+            buildMetricChart(
+              {
+                key: def.key,
+                metric: def,
+                data: extraSeries[def.key],
                 range: extraRanges[def.key],
-                displayScale: presentation.displayScale,
-                displayOffset: presentation.displayOffset,
+                height: metricHeight,
               },
-            } satisfies ChartSpec
-          })
+              preferences,
+            ),
+          )
         : []
 
-    const showSpeed = !speedOptional || activeMetrics.has('speed')
-    return [...(showSpeed ? [speed] : []), ...optional, ...extra]
+    return [...speed, ...optional, ...extra]
   }, [
     activeMetrics,
     exclusionBands,
@@ -384,51 +377,6 @@ export function useHistoryChartStack({
     series,
     speedHeight,
     speedOptional,
-    distanceUnit,
-    temperatureUnit,
+    preferences,
   ])
-}
-
-function batteryChart(
-  series: HistorySeries,
-  ranges: HistoryRanges,
-  ramps: HistoryRamps,
-  height: number,
-): ChartSpec {
-  const hasPercent = series.batteryPercent.vs.length > 0
-  const voltage: ChartSpec['series'][number] = {
-    key: 'voltage',
-    data: series.battery,
-    color: telemetry.battVoltage.color,
-    unit: telemetry.battVoltage.unit,
-    decimals: telemetry.battVoltage.decimals,
-  }
-
-  if (!hasPercent) {
-    return {
-      key: 'battery',
-      label: 'Battery',
-      height,
-      series: [{ ...voltage, ramp: ramps.battery, label: undefined }],
-      left: { range: ranges.battery },
-    }
-  }
-
-  return {
-    key: 'battery',
-    label: 'Battery',
-    height,
-    series: [
-      {
-        key: 'percent',
-        data: series.batteryPercent,
-        color: telemetry.battVoltage.color,
-        unit: telemetry.batteryPercent.unit,
-        decimals: telemetry.batteryPercent.decimals,
-      },
-      { ...voltage, axis: 'right', color: theme.palette.slate.textMuted },
-    ],
-    left: { range: { min: 0, max: 100 } },
-    right: { range: ranges.battery },
-  }
 }

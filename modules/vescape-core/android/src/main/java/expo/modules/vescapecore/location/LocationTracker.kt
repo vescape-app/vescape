@@ -25,6 +25,8 @@ internal class LocationTracker(
         private set
     var latestPreciseLocation: LocationSnapshot? = null
         private set
+    var trailGeneration: Long = 0L
+        private set
     private var lastGpsPersistedAt = 0L
     private var clearTrailOnNextFix = false
     private var hasSimulatedFixes = false
@@ -164,6 +166,7 @@ internal class LocationTracker(
         latestPreciseLocation = null
         courseDeriver.reset()
         recentLocations.clear()
+        trailGeneration += 1L
     }
 
     // @parity /modules/vescape-core/ios/location/LastGpsLocationPersistence.swift `onLocationUpdated`

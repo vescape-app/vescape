@@ -1,12 +1,14 @@
 import { PageScrollView } from '@/components/base/PageScrollView'
-import { StyleSheet } from 'react-native'
+import { StyleSheet, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { useState } from 'react'
 
+import { SurfaceProvider } from '@/components/controls/surface'
 import { IconHero } from '@/components/settings/IconHero'
 import { ShowcaseCard } from '@/components/dev/ShowcaseCard'
 import { ChipRow, ToggleRow } from '@/components/dev/ShowcaseControls'
 import { theme } from '@/constants/theme'
+import { HistoryRideLabel } from '@/modules/history/components/HistoryRideLabel'
 import { RouteSparkline } from '@/modules/history/components/RouteSparkline'
 import { RidePreviewCard } from '@/modules/history/components/RidePreviewCard'
 import {
@@ -173,14 +175,45 @@ function ProfileStatsDetailsShowcase() {
   )
 }
 
+function HistoryRideLabelShowcase() {
+  return (
+    <ShowcaseCard name="HistoryRideLabel (both surfaces)">
+      <View style={styles.surfacePair}>
+        <SurfaceProvider surface="neutral">
+          <View style={styles.neutralStage}>
+            <HistoryRideLabel
+              title="17:15 - 17:28"
+              subtitle="13 min · 4.14 km"
+              details="Neutral surface"
+              fill={false}
+            />
+          </View>
+        </SurfaceProvider>
+        <SurfaceProvider surface="control">
+          <View style={styles.controlStage}>
+            <HistoryRideLabel
+              title="17:15 - 17:28"
+              subtitle="13 min · 4.14 km"
+              details="Control surface"
+              compact
+              fill={false}
+            />
+          </View>
+        </SurfaceProvider>
+      </View>
+    </ShowcaseCard>
+  )
+}
+
 export default function HistoryComponentsPage() {
   return (
     <SafeAreaView style={styles.container} edges={[]}>
       <PageScrollView contentContainerStyle={styles.content}>
         <IconHero
           icons={SHOWCASE_ICONS.history}
-          description="RouteSparkline, RidePreviewCard, RidePreviewStrip, HistoryRideRow."
+          description="RouteSparkline, RidePreviewCard, RidePreviewStrip, HistoryRideRow, HistoryRideLabel."
         />
+        <HistoryRideLabelShowcase />
         <ProfileStatsDetailsShowcase />
         <RidePreviewCardShowcase />
         <RouteSparklineShowcase />
@@ -193,4 +226,19 @@ export default function HistoryComponentsPage() {
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: theme.neutral.bg },
   content: { padding: 12, gap: 12, paddingBottom: 40 },
+  surfacePair: { gap: 10 },
+  neutralStage: {
+    backgroundColor: theme.neutral.surface,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: theme.neutral.border,
+    padding: 12,
+  },
+  controlStage: {
+    backgroundColor: theme.control.background,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: theme.control.border,
+    padding: 12,
+  },
 })

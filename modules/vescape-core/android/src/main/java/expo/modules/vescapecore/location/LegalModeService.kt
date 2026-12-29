@@ -22,7 +22,6 @@ internal class LegalModeFailure(
 internal class LegalModeService(context: Context) {
   private val appCtx = context.applicationContext
   private val resolver by lazy { LegalPolicyResolver(appCtx) }
-  private val catalog by lazy { LegalPolicyCatalog(appCtx) }
 
   /**
    * @parity /modules/vescape-core/ios/location/LegalModeService.swift `refreshLegalPolicy`
@@ -88,7 +87,7 @@ internal class LegalModeService(context: Context) {
         throw LegalModeFailure("APP_STORAGE_READ_FAILED", "Could not read settings", error)
       }
       val jurisdictionCode = settings.legalPolicy?.get("jurisdictionCode")
-      if (jurisdictionCode == null || catalog.speeds(jurisdictionCode) == null) {
+      if (jurisdictionCode == null || LegalPolicyCoordinator.get(appCtx).current.speeds(jurisdictionCode) == null) {
         throw LegalModeFailure("LEGAL_POLICY_UNRESOLVED", "Resolved Legal Policy required")
       }
     }

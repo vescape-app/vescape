@@ -1,14 +1,7 @@
 import { UserPreferencesContext, useUserPreferences } from '@/hooks/useUserPreferences'
 import type { TimeFormat } from '@/helpers/time'
 import { PageScrollView } from '@/components/base/PageScrollView'
-import {
-  speedFromKmh,
-  speedUnit,
-  temperatureDisplayOffset,
-  temperatureDisplayScale,
-  temperatureSymbol,
-  type DistanceUnit,
-} from '@/helpers/units'
+import { type DistanceUnit, presentQuantity } from '@/helpers/units'
 import { Pressable, StyleSheet, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { useCallback, useEffect, useMemo, useState } from 'react'
@@ -43,10 +36,7 @@ import { ChipRow, ToggleRow } from '@/components/dev/ShowcaseControls'
 import { theme } from '@/constants/theme'
 import { useResolvedNeutralColors } from '@/hooks/useTheme'
 import { telemetry } from '@/modules/board/constants/telemetry'
-import {
-  getHistoryMetricHotRange,
-  type HistoryMetricKey,
-} from '@/modules/history/lib/metricColorScale'
+import { getHistoryMetricHotRange } from '@/modules/history/lib/metricColorScale'
 import { SHOWCASE_ICONS } from '@/screens/showcase/showcaseIcons'
 
 const EMPTY_SERIES: ChartSeriesData = { ts: [], vs: [] }
@@ -142,20 +132,13 @@ function SparklineShowcase() {
 }
 
 function AnimatedSingleGaugeShowcase() {
-  const { distanceUnit, temperatureUnit } = useUserPreferences()
+  const preferences = useUserPreferences()
   const [metricKey, setMetricKey] = useState<'speed' | 'duty' | 'motorTemp' | 'controllerTemp'>(
     'speed',
   )
   const value = useSharedValue<number | null>(34)
   const metric = telemetry[metricKey]
-  const isTemp = metricKey === 'motorTemp' || metricKey === 'controllerTemp'
-  const hotMetricKey: HistoryMetricKey =
-    metricKey === 'motorTemp'
-      ? 'tempMotor'
-      : metricKey === 'controllerTemp'
-        ? 'tempController'
-        : metricKey
-  const hotRange = getHistoryMetricHotRange(hotMetricKey)
+  const hotRange = getHistoryMetricHotRange(metric.historyKey)
 
   useEffect(() => {
     value.value = 0
@@ -187,26 +170,11 @@ function AnimatedSingleGaugeShowcase() {
       }
     >
       <SingleGauge
-        displayScale={
-          metricKey === 'speed'
-            ? speedFromKmh(1, distanceUnit)
-            : isTemp
-              ? temperatureDisplayScale(temperatureUnit)
-              : 1
-        }
-        displayOffset={isTemp ? temperatureDisplayOffset(temperatureUnit) : 0}
         value={value}
         min={metric.chartRange.min}
         max={metric.chartRange.max}
         color={metric.color}
-        unit={
-          metricKey === 'speed'
-            ? speedUnit(distanceUnit)
-            : isTemp
-              ? temperatureSymbol(temperatureUnit)
-              : metric.unit
-        }
-        decimals={metric.decimals}
+        presentation={presentQuantity(metric, preferences)}
         label={metric.label.toUpperCase()}
         hotRange={hotRange}
         alerts={[

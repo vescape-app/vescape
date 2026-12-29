@@ -14,6 +14,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -28,7 +29,22 @@ class MaintenanceRunnerTest {
   private val dao get() = VescapeDatabase.get(context).vescapeDao()
   private val startMs = 1_700_000_040_000L
 
-  @After fun tearDown() = SyncCoordinator.get(context).setRidingSamples(false)
+  @Before fun setUp() {
+    TelemetryRepository.resetForDatabaseSwap()
+    AppDataRepository.resetForDatabaseSwap()
+    ProfileStatsRepository.resetForDatabaseSwap()
+    RideHistoryRepository.resetForDatabaseSwap()
+    VescapeDatabase.closeAndReset()
+  }
+
+  @After fun tearDown() {
+    SyncCoordinator.get(context).setRidingSamples(false)
+    TelemetryRepository.resetForDatabaseSwap()
+    AppDataRepository.resetForDatabaseSwap()
+    ProfileStatsRepository.resetForDatabaseSwap()
+    RideHistoryRepository.resetForDatabaseSwap()
+    VescapeDatabase.closeAndReset()
+  }
 
   @Suppress("UNCHECKED_CAST")
   private fun status(): Any? = (MaintenanceRunner.snapshot()["jobs"] as List<Map<String, Any?>>)

@@ -24,6 +24,7 @@ import {
   type DeviceProvisioningSteps,
 } from '@/modules/profile/lib/deviceProvisioning'
 import { readDeviceCredential } from '@/modules/profile/lib/readDeviceCredential'
+import { useAsyncAction } from '@/hooks/useAsyncAction'
 
 export function DeviceAuthSync() {
   const { getToken, isLoaded, isSignedIn, signOut } = useAuth({
@@ -36,8 +37,7 @@ export function DeviceAuthSync() {
   const checkLink = useAccountLinkCheck()
   const linkedNick = useRiderProfileStore((state) => state.profile?.nick ?? null)
   const [switchSessionId, setSwitchSessionId] = useState<string | null>(null)
-  const [switching, setSwitching] = useState(false)
-  const [switchError, setSwitchError] = useState<string | null>(null)
+  const { run: runSwitch, pending, error: switchError } = useAsyncAction()
   const sessionId = session?.id ?? null
   const currentSessionId = useRef(sessionId)
   useEffect(() => {
@@ -109,16 +109,7 @@ export function DeviceAuthSync() {
   }, [isSignedIn, tryProvision])
 
   const resolveSwitch = async (action: () => Promise<void>, failure: string) => {
-    setSwitching(true)
-    setSwitchError(null)
-    try {
-      await action()
-      setSwitchSessionId(null)
-    } catch {
-      setSwitchError(failure)
-    } finally {
-      setSwitching(false)
-    }
+    if (await runSwitch(action, failure)) setSwitchSessionId(null)
   }
 
   const switchAccount = () =>
@@ -136,7 +127,7 @@ export function DeviceAuthSync() {
       title="Switch account?"
       message={`This phone is linked to ${linkedNick ?? 'another account'}. Switching stops sync for that account and turns off ride sync. Boards and rides already on this phone stay here and are not uploaded to the new account.`}
       confirmLabel="Switch"
-      loading={switching}
+      loading={pending}
       error={switchError}
       onConfirm={switchAccount}
       onCancel={() => void keepLinkedAccount()}

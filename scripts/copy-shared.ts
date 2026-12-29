@@ -11,10 +11,13 @@ export interface SharedTarget {
   include?: (path: string) => boolean
 }
 
-const hostData = (path: string) => path === 'legal-policies.json'
-
 const alertPacks = (path: string) =>
   (path.startsWith('effects-') || path.startsWith('voice-')) && path.includes('/')
+
+function retiredSharedDirs(root = ROOT): string[] {
+  const androidSrc = join(root, 'modules', 'vescape-core', 'android', 'src')
+  return [join(androidSrc, 'main', 'assets', 'data'), join(androidSrc, 'test', 'resources', 'data')]
+}
 
 export function sharedTargets(root = ROOT): SharedTarget[] {
   const androidSrc = join(root, 'modules', 'vescape-core', 'android', 'src')
@@ -33,20 +36,6 @@ export function sharedTargets(root = ROOT): SharedTarget[] {
       extensions: new Set(['.json', '.m4a']),
       rename: (file: string) => file,
       include: alertPacks,
-    },
-    {
-      src: join(root, 'shared', 'data'),
-      dest: join(androidSrc, 'main', 'assets', 'data'),
-      extensions: new Set(['.json']),
-      rename: (file: string) => file,
-      include: hostData,
-    },
-    {
-      src: join(root, 'shared', 'data'),
-      dest: join(androidSrc, 'test', 'resources', 'data'),
-      extensions: new Set(['.json']),
-      rename: (file: string) => file,
-      include: hostData,
     },
     {
       src: join(root, 'shared', 'fixtures'),
@@ -98,6 +87,12 @@ export function copyShared(root = ROOT, { quiet = false } = {}) {
     if (!quiet) console.log(line)
   }
   let totalCopied = 0
+
+  for (const dir of retiredSharedDirs(root)) {
+    if (!existsSync(dir)) continue
+    rmSync(dir, { recursive: true, force: true })
+    log(`\n  ✗ ${relativePath(root, dir)} (removed retired shared data copy)`)
+  }
 
   for (const target of sharedTargets(root)) {
     mkdirSync(target.dest, { recursive: true })

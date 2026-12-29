@@ -1,5 +1,10 @@
 import { expect, test } from 'bun:test'
-import { speedFromKmh, speedInputToKmh, type DistanceUnit } from '@/helpers/units'
+import {
+  speedFromKmh,
+  speedInputToKmh,
+  type DistanceUnit,
+  type TemperatureUnit,
+} from '@/helpers/units'
 import { stepDelta } from '@/helpers/numberStep'
 import {
   getAlertDialConfig,
@@ -109,4 +114,120 @@ test('native snapshot descriptions and wizard summaries follow display units', (
       'fahrenheit',
     ),
   ).toBe('Motor 176 °F')
+})
+
+const REAL_THRESHOLDS = [0, 2.5, 18.5, 22.5, 35, 36.21024, 40.2336, 62.5, 77.77777777777777, 98.6]
+const snapped = REAL_THRESHOLDS.map((threshold) => ({
+  threshold,
+  thresholdMax: null,
+  repeatEverySeconds: null,
+}))
+
+test('alert thresholds keep their exact display rounding per quantity and unit', () => {
+  expect(formatAlertPresetSummary('speed', snapped, 'km')).toMatchInlineSnapshot(
+    `"0 km/h, 2.5 km/h, 18.5 km/h, 22.5 km/h, 35 km/h, 36.2 km/h, 40.2 km/h, 62.5 km/h, 77.8 km/h, 98.6 km/h"`,
+  )
+  expect(formatAlertPresetSummary('speed', snapped, 'mi')).toMatchInlineSnapshot(
+    `"0 mph, 1.6 mph, 11.5 mph, 14 mph, 21.7 mph, 22.5 mph, 25 mph, 38.8 mph, 48.3 mph, 61.3 mph"`,
+  )
+  expect(formatAlertPresetSummary('motor-temp', snapped, 'km', 'celsius')).toMatchInlineSnapshot(
+    `"0°, 3°, 19°, 23°, 35°, 36°, 40°, 63°, 78°, 99°"`,
+  )
+  expect(
+    formatAlertPresetSummary('controller-temp', snapped, 'mi', 'fahrenheit'),
+  ).toMatchInlineSnapshot(`"32°, 37°, 65°, 73°, 95°, 97°, 104°, 145°, 172°, 209°"`)
+  expect(formatAlertPresetSummary('battery', snapped, 'mi', 'fahrenheit')).toMatchInlineSnapshot(
+    `"0%, 3%, 19%, 23%, 35%, 36%, 40%, 63%, 78%, 99%"`,
+  )
+})
+
+test('spoken previews keep whole numbers for every unit', () => {
+  const spoken = (
+    controlId: string,
+    distanceUnit: DistanceUnit,
+    temperatureUnit: TemperatureUnit,
+  ) =>
+    REAL_THRESHOLDS.map((threshold) => {
+      const dial = getAlertDialConfig(controlId, null)
+      return renderPreviewTemplate(
+        '{value} {unit}',
+        threshold,
+        dial.unit,
+        dial,
+        controlId,
+        null,
+        distanceUnit,
+        temperatureUnit,
+      )
+    }).join(', ')
+  expect(spoken('speed', 'mi', 'celsius')).toMatchInlineSnapshot(
+    `"0 mph, 2 mph, 11 mph, 14 mph, 22 mph, 22 mph, 25 mph, 39 mph, 48 mph, 61 mph"`,
+  )
+  expect(spoken('motor-temp', 'km', 'celsius')).toMatchInlineSnapshot(
+    `"0 °C, 3 °C, 19 °C, 23 °C, 35 °C, 36 °C, 40 °C, 63 °C, 78 °C, 99 °C"`,
+  )
+  expect(spoken('motor-temp', 'km', 'fahrenheit')).toMatchInlineSnapshot(
+    `"32 °F, 37 °F, 65 °F, 73 °F, 95 °F, 97 °F, 104 °F, 145 °F, 172 °F, 209 °F"`,
+  )
+  expect(spoken('battery', 'mi', 'fahrenheit')).toMatchInlineSnapshot(
+    `"0.0 V, 2.5 V, 18.5 V, 22.5 V, 35.0 V, 36.2 V, 40.2 V, 62.5 V, 77.8 V, 98.6 V"`,
+  )
+  expect(spoken('motor-current', 'mi', 'fahrenheit')).toMatchInlineSnapshot(
+    `"0 A, 3 A, 19 A, 23 A, 35 A, 36 A, 40 A, 63 A, 78 A, 99 A"`,
+  )
+})
+
+test('new alerts store the same canonical thresholds for every unit', () => {
+  const stored = (
+    controlId: string,
+    distanceUnit: DistanceUnit,
+    temperatureUnit: TemperatureUnit,
+  ) => {
+    const { threshold, thresholdMax } = getNewFormDefaults(
+      getAlertDialConfig(controlId, null),
+      'preset:beep',
+      'preset:beep',
+      controlId,
+      null,
+      distanceUnit,
+      temperatureUnit,
+    )
+    return [threshold, thresholdMax]
+  }
+  expect(stored('speed', 'mi', 'celsius')).toMatchInlineSnapshot(`
+    [
+      35.405568,
+      45.061631999999996,
+    ]
+  `)
+  expect(stored('motor-temp', 'km', 'celsius')).toMatchInlineSnapshot(`
+    [
+      70,
+      75,
+    ]
+  `)
+  expect(stored('motor-temp', 'km', 'fahrenheit')).toMatchInlineSnapshot(`
+    [
+      70,
+      75,
+    ]
+  `)
+  expect(stored('controller-temp', 'km', 'fahrenheit')).toMatchInlineSnapshot(`
+    [
+      50,
+      75,
+    ]
+  `)
+  expect(stored('battery', 'mi', 'fahrenheit')).toMatchInlineSnapshot(`
+    [
+      30,
+      75,
+    ]
+  `)
+  expect(stored('motor-current', 'mi', 'fahrenheit')).toMatchInlineSnapshot(`
+    [
+      0,
+      150,
+    ]
+  `)
 })

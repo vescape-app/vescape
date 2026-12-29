@@ -316,7 +316,7 @@ enum CoreIntegration {
       bleId: bleId,
       openTransport: { listener, scheduler in
         if let transport = VirtualBoards.create(
-          deviceId: bleId, listener: listener, scheduler: scheduler, onLocation: { _ in }
+          deviceId: bleId, listener: listener, scheduler: scheduler
         ) {
           return transport
         }

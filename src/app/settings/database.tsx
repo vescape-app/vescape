@@ -1,4 +1,5 @@
 import type { TrioIcons } from '@/components/base/IconTrio'
+import { InlineError } from '@/components/base/InlineError'
 import { PageScrollView } from '@/components/base/PageScrollView'
 import { useFocusTarget } from '@/components/base/focusScroll'
 import { View, StyleSheet } from 'react-native'
@@ -46,7 +47,7 @@ export default function DatabaseSettingsScreen() {
           icons={DATABASE_ICONS}
           description="Back up and restore your ride history database."
         />
-        {db.dbSizeError ? <Text style={styles.error}>{db.dbSizeError}</Text> : null}
+        <InlineError message={db.dbSizeError} />
         <SettingsCard>
           <SettingsRow
             focusId="backup-database"
@@ -138,11 +139,6 @@ const styles = StyleSheet.create({
   content: {
     padding: 16,
     gap: 8,
-  },
-  error: {
-    color: theme.status.error.text,
-    fontSize: 12,
-    textAlign: 'center',
   },
   sectionHint: {
     color: theme.neutral.textMuted,

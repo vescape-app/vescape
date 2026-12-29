@@ -1,18 +1,29 @@
 import { useState } from 'react'
 import { StyleSheet, View } from 'react-native'
 import { router, useLocalSearchParams } from 'expo-router'
-import { ArrowsClockwiseIcon, CheckIcon, MagnifyingGlassIcon } from 'phosphor-react-native'
+import {
+  ArrowsClockwiseIcon,
+  CheckIcon,
+  MagnifyingGlassIcon,
+  WarningCircleIcon,
+} from 'phosphor-react-native'
 import { useShallow } from 'zustand/react/shallow'
 
 import { boardLinkTop, BoardLinkTimeline } from '@/modules/board/components/BoardLinkTimeline'
 import { PageScrollView } from '@/components/base/PageScrollView'
 import { Button } from '@/components/base/Button'
-import { FLOATING_ACTION_CLEARANCE, FloatingAction } from '@/components/controls/FloatingAction'
+import {
+  FLOATING_ACTION_CLEARANCE,
+  FLOATING_ACTION_STATUS_CLEARANCE,
+  FloatingAction,
+} from '@/components/controls/FloatingAction'
 import { useBoardLink } from '@/modules/board/hooks/useBoardLink'
 import { useBoardSetup } from '@/modules/board/hooks/useBoardSetup'
 import { routes } from '@/navigation/routes'
 import { useBoardStore } from '@/modules/board/store/boardStore'
 import { theme } from '@/constants/theme'
+import { errorMessage } from '@/helpers/error'
+import { useAsyncAction } from '@/hooks/useAsyncAction'
 
 export default function BoardLinkScreen() {
   const {
@@ -36,20 +47,19 @@ export default function BoardLinkScreen() {
 
   const link = useBoardLink(bleId, boardId)
   useBoardSetup()
-  const [saving, setSaving] = useState(false)
+  const save = useAsyncAction()
   const [height, setHeight] = useState(0)
 
-  const handleSave = async () => {
-    if (!board || !link.selectedLink) return
-    setSaving(true)
-    try {
-      await updateBoard({ ...board, link: link.selectedLink })
-      router.back()
-    } catch (err) {
-      console.log('[board-link] save failed', err)
-    } finally {
-      setSaving(false)
-    }
+  const handleSave = () => {
+    const { selectedLink } = link
+    if (!board || !selectedLink) return
+    void save.run(
+      async () => {
+        await updateBoard({ ...board, link: selectedLink })
+        router.back()
+      },
+      (cause) => errorMessage(cause, 'Try again.'),
+    )
   }
 
   const scanNewDevice = () => {
@@ -61,7 +71,11 @@ export default function BoardLinkScreen() {
   return (
     <View style={styles.container} onLayout={(event) => setHeight(event.nativeEvent.layout.height)}>
       <PageScrollView
-        contentContainerStyle={[styles.content, { paddingTop: boardLinkTop(height) }]}
+        contentContainerStyle={[
+          styles.content,
+          { paddingTop: boardLinkTop(height) },
+          save.error != null && styles.errorClearance,
+        ]}
       >
         {bleId != null && height > 0 ? (
           <BoardLinkTimeline
@@ -70,14 +84,28 @@ export default function BoardLinkScreen() {
             candidates={link.candidates}
             selected={link.selected}
             linked={link.selectedLink !== null}
-            onSelect={link.select}
+            onSelect={(candidate) => {
+              save.clearError()
+              link.select(candidate)
+            }}
             deviceLabel={deviceLabel}
             testIDPrefix="board-link"
             failureNote={existingLink ? 'Existing link kept. Your board still works' : undefined}
           />
         ) : null}
       </PageScrollView>
-      <FloatingAction>
+      <FloatingAction
+        status={
+          save.error
+            ? {
+                text: 'Could not save the link',
+                detail: save.error,
+                icon: WarningCircleIcon,
+                color: theme.status.error.text,
+              }
+            : undefined
+        }
+      >
         {link.phase === 'failed' ? (
           <Button
             label="Scan new device"
@@ -92,7 +120,10 @@ export default function BoardLinkScreen() {
             label="Retry"
             variant="accent"
             icon={ArrowsClockwiseIcon}
-            onPress={link.retry}
+            onPress={() => {
+              save.clearError()
+              link.retry()
+            }}
             testID="board-link-retry"
           />
         ) : null}
@@ -102,7 +133,7 @@ export default function BoardLinkScreen() {
             variant="success"
             icon={CheckIcon}
             onPress={handleSave}
-            loading={saving}
+            loading={save.pending}
             testID="board-link-save"
           />
         ) : null}
@@ -121,4 +152,5 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingBottom: FLOATING_ACTION_CLEARANCE,
   },
+  errorClearance: { paddingBottom: FLOATING_ACTION_STATUS_CLEARANCE },
 })
