@@ -5,6 +5,8 @@ import android.content.pm.PackageManager
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import androidx.annotation.AnyThread
+import androidx.annotation.WorkerThread
 import expo.modules.vescapecore.auth.DeviceCredentialStore
 import expo.modules.vescapecore.diagnostics.UnexpectedNativeError
 import okhttp3.Call
@@ -13,22 +15,17 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 import java.io.IOException
-import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
-import androidx.annotation.WorkerThread
-import androidx.annotation.AnyThread
-import androidx.annotation.MainThread
 
 private const val TAG = "AppStatusCoordinator"
 
+/**
+ * @parity /modules/vescape-core/ios/appstatus/AppStatusCoordinator.swift `AppStatusTransport`
+ */
 fun interface AppStatusTransport {
   fun fetch(url: String, appVersion: String, deviceToken: String?, onResult: (String?) -> Unit)
 }
 
-/**
- * @platform-diff Android-only: Ride Together networking is the sole Online Capability consumer and has
- * no iOS peer, so the iOS [AppStatusCoordinator] keeps a single `onChange` sink with none of this.
- */
 /**
  * @parity /modules/vescape-core/ios/appstatus/AppStatusCoordinator.swift `OnlineCapability`
  */
@@ -45,7 +42,7 @@ interface OnlineCapability {
 /**
  * @parity /modules/vescape-core/ios/appstatus/AppStatusCoordinator.swift
  */
-@MainThread
+@AnyThread
 class AppStatusCoordinator internal constructor(
   private val installedVersion: String,
   private val baseUrl: String,
@@ -53,56 +50,76 @@ class AppStatusCoordinator internal constructor(
   private val credentialStore: DeviceCredentialStore? = null,
   private val deviceTokenProvider: () -> String? = { credentialStore?.readOrNull()?.token },
 ) : OnlineCapability {
-  @get:AnyThread
-  @Volatile
-  var current: AppStatus? = null
-    private set
+  private val state = RefreshState<AppStatus?>(null)
+  private val requestLock = Any()
+  private var inFlightToken: String? = null
+  private var pendingRefresh = false
 
-  private val listeners = CopyOnWriteArrayList<(AppStatus?) -> Unit>()
+  val current: AppStatus?
+    get() = state.current
 
-  @get:AnyThread
   override val onlineBlocked: Boolean
     get() = current?.version?.status?.blocksOnline ?: false
 
-  @get:AnyThread
   override val appVersion: String get() = installedVersion
 
-  fun addChangeListener(listener: (AppStatus?) -> Unit): () -> Unit {
-    listeners.add(listener)
-    return { listeners.remove(listener) }
-  }
+  fun addChangeListener(listener: (AppStatus?) -> Unit): () -> Unit = state.observe(listener)
 
   override fun addListener(listener: () -> Unit): () -> Unit = addChangeListener { listener() }
 
-  private var refreshing = false
-
   override fun refresh() {
-    if (refreshing || installedVersion.isEmpty()) return
-    refreshing = true
+    if (installedVersion.isEmpty()) return
+    val token = deviceTokenProvider()
+    val started = synchronized(requestLock) {
+      if (state.begin()) {
+        inFlightToken = token
+        pendingRefresh = false
+        true
+      } else {
+        if (token != inFlightToken) {
+          pendingRefresh = true
+        }
+        false
+      }
+    }
+    if (!started) return
     transport.fetch(
       "$baseUrl$APP_STATUS_PATH",
       installedVersion,
-      deviceTokenProvider(),
-      ::onFetched,
-    )
+      token,
+    ) { body -> onFetched(body, token) }
   }
 
-  private fun onFetched(body: String?) {
-    refreshing = false
+  private fun onFetched(body: String?, sentToken: String?) {
     val status = body?.let(::parseAppStatus)
-    if (status == null) {
-      return
+    if (status != null) {
+      applyDeviceTokenState(body, sentToken)
     }
-    current = status
-    body?.let(::applyDeviceTokenState)
-    listeners.forEach { it(status) }
+    val (listeners, shouldRetry) = synchronized(requestLock) {
+      val retry = pendingRefresh
+      pendingRefresh = false
+      inFlightToken = null
+      val snapshot = if (status != null) {
+        state.commit(status)
+      } else {
+        state.cancel()
+        emptyList()
+      }
+      snapshot to retry
+    }
+    if (status != null) {
+      listeners.forEach { it(status) }
+    }
+    if (shouldRetry) refresh()
   }
 
-  private fun applyDeviceTokenState(body: String) {
+  private fun applyDeviceTokenState(body: String, sentToken: String?) {
     val store = credentialStore ?: return
+    if (sentToken == null) return
     // intentional-suppression: owning store exposes the failure to the active UI
     val token = runCatching { org.json.JSONObject(body).optJSONObject("deviceToken") }.getOrNull()
       ?: return
+    if (deviceTokenProvider() != sentToken) return
     when (token.optString("state")) {
       "valid" -> token.optString("expiresAt").takeIf { it.isNotEmpty() }?.let {
         try { store.updateExpiry(it) }
@@ -124,6 +141,16 @@ class AppStatusCoordinator internal constructor(
      * @parity /src/modules/profile/lib/deviceAuth.ts `APP_VERSION_HEADER`
      */
     const val APP_VERSION_HEADER = "Vescape-App-Version"
+
+    /**
+     * @parity /modules/vescape-core/ios/appstatus/AppStatusCoordinator.swift `appPlatformHeader`
+     */
+    const val APP_PLATFORM_HEADER = "Vescape-App-Platform"
+
+    /**
+     * @parity /modules/vescape-core/ios/appstatus/AppStatusCoordinator.swift `appPlatform`
+     */
+    const val APP_PLATFORM = "android"
 
     /**
      * @parity /modules/vescape-core/ios/appstatus/AppStatusCoordinator.swift `productionServerBaseUrl`
@@ -203,6 +230,7 @@ internal class OkHttpAppStatusTransport(private val handler: Handler) : AppStatu
       Request.Builder()
         .url(url)
         .header(AppStatusCoordinator.APP_VERSION_HEADER, appVersion)
+        .header(AppStatusCoordinator.APP_PLATFORM_HEADER, AppStatusCoordinator.APP_PLATFORM)
         .apply {
           if (deviceToken != null) header("Authorization", "Bearer $deviceToken")
         }

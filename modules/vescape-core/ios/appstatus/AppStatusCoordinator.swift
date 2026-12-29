@@ -28,6 +28,12 @@ final class AppStatusCoordinator: OnlineCapability {
   /// @parity /src/modules/profile/lib/deviceAuth.ts `APP_VERSION_HEADER`
   static let appVersionHeader = "Vescape-App-Version"
 
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/appstatus/AppStatusCoordinator.kt `APP_PLATFORM_HEADER`
+  static let appPlatformHeader = "Vescape-App-Platform"
+
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/appstatus/AppStatusCoordinator.kt `APP_PLATFORM`
+  static let appPlatform = "ios"
+
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/appstatus/AppStatusCoordinator.kt `PRODUCTION_SERVER_BASE_URL`
   /// @parity /src/config/server.ts `SERVER_URL`
   static let productionServerBaseUrl = "https://api.vescape.app"
@@ -51,10 +57,15 @@ final class AppStatusCoordinator: OnlineCapability {
   static let shared = AppStatusCoordinator(
     installedVersion: installedMarketingVersion(),
     baseUrl: serverBaseUrl,
-    transport: urlSessionTransport()
+    transport: urlSessionTransport(),
+    credentialStore: DeviceCredentialStore.shared
   )
 
   private let state = RefreshState<AppStatus?>(nil)
+  private let requestLock = NSLock()
+  private var inFlightToken: String?
+  private var pendingRefresh = false
+
   var current: AppStatus? { state.current }
 
   var onlineBlocked: Bool { current?.version.status.blocksOnline ?? false }
@@ -72,61 +83,93 @@ final class AppStatusCoordinator: OnlineCapability {
   private let installedVersion: String
   private let baseUrl: String
   private let transport: AppStatusTransport
+  private let credentialStore: DeviceCredentialStore?
   private let deviceTokenProvider: () -> String?
 
   init(
     installedVersion: String,
     baseUrl: String,
     transport: @escaping AppStatusTransport,
-    deviceTokenProvider: @escaping () -> String? = {
-      do { return try DeviceCredentialStore.shared.read()?.token }
+    credentialStore: DeviceCredentialStore? = nil,
+    deviceTokenProvider: (() -> String?)? = nil
+  ) {
+    self.installedVersion = installedVersion
+    self.baseUrl = baseUrl
+    self.transport = transport
+    self.credentialStore = credentialStore
+    self.deviceTokenProvider = deviceTokenProvider ?? { [weak credentialStore] in
+      guard let credentialStore else { return nil }
+      do { return try credentialStore.read()?.token }
       catch {
         UnexpectedNativeError.report(operation: "device_credential_read", category: "secure_store_read", error: error)
         return nil
       }
     }
-  ) {
-    self.installedVersion = installedVersion
-    self.baseUrl = baseUrl
-    self.transport = transport
-    self.deviceTokenProvider = deviceTokenProvider
   }
 
   func refresh() {
-    guard !installedVersion.isEmpty, state.begin() else { return }
+    guard !installedVersion.isEmpty else { return }
+    let token = deviceTokenProvider()
+    let started: Bool = requestLock.withLock {
+      if state.begin() {
+        inFlightToken = token
+        pendingRefresh = false
+        return true
+      }
+      if token != inFlightToken {
+        pendingRefresh = true
+      }
+      return false
+    }
+    guard started else { return }
     transport(
       "\(baseUrl)\(Self.appStatusPath)",
       installedVersion,
-      deviceTokenProvider()
+      token
     ) { [weak self] body in
-      self?.onFetched(body)
+      self?.onFetched(body, sentToken: token)
     }
   }
 
-  private func onFetched(_ body: Data?) {
-    guard let body, let status = decodeAppStatus(body) else {
+  private func onFetched(_ body: Data?, sentToken: String?) {
+    let status = body.flatMap(decodeAppStatus)
+    if let body, status != nil {
+      applyDeviceTokenState(body, sentToken: sentToken)
+    }
+    let (listeners, shouldRetry): ([(AppStatus?) -> Void], Bool) = requestLock.withLock {
+      let retry = pendingRefresh
+      pendingRefresh = false
+      inFlightToken = nil
+      if let status {
+        return (state.commit(status), retry)
+      }
       state.cancel()
-      NSLog("[AppStatus] refresh failed; keeping \(current == nil ? "unknown" : "last") state")
-      return
+      return ([], retry)
     }
-    applyDeviceTokenState(body)
-    state.publish(status)
+    if let status {
+      listeners.forEach { $0(status) }
+    } else {
+      NSLog("[AppStatus] refresh failed; keeping \(current == nil ? "unknown" : "last") state")
+    }
+    if shouldRetry { refresh() }
   }
 
-  private func applyDeviceTokenState(_ body: Data) {
+  private func applyDeviceTokenState(_ body: Data, sentToken: String?) {
+    guard let store = credentialStore, let sentToken else { return }
     // intentional-suppression: device-token response subsection is optional
     guard let root = try? JSONSerialization.jsonObject(with: body) as? [String: Any],
           let token = root["deviceToken"] as? [String: Any],
           let state = token["state"] as? String
     else { return }
+    guard deviceTokenProvider() == sentToken else { return }
     switch state {
     case "valid":
       if let expiresAt = token["expiresAt"] as? String {
-        do { try DeviceCredentialStore.shared.updateExpiry(expiresAt) }
+        do { try store.updateExpiry(expiresAt) }
         catch { UnexpectedNativeError.report(operation: "device_credential_expiry_write", category: "secure_store_write", error: error) }
       }
     case "expired", "revoked":
-      do { try DeviceCredentialStore.shared.reject() }
+      do { try store.reject() }
       catch { UnexpectedNativeError.report(operation: "device_credential_reject", category: "secure_store_delete", error: error) }
     default:
       break
@@ -147,6 +190,7 @@ final class AppStatusCoordinator: OnlineCapability {
       var request = URLRequest(url: target)
       request.timeoutInterval = callTimeoutSeconds
       request.setValue(appVersion, forHTTPHeaderField: appVersionHeader)
+      request.setValue(appPlatform, forHTTPHeaderField: appPlatformHeader)
       if let deviceToken {
         request.setValue("Bearer \(deviceToken)", forHTTPHeaderField: "Authorization")
       }
@@ -155,46 +199,5 @@ final class AppStatusCoordinator: OnlineCapability {
         DispatchQueue.main.async { onResult(ok ? data : nil) }
       }.resume()
     }
-  }
-}
-
-final class RefreshState<Value> {
-  private let lock = NSLock()
-  private var value: Value
-  private var refreshing = false
-  private var listeners: [UUID: (Value) -> Void] = [:]
-
-  init(_ value: Value) { self.value = value }
-
-  var current: Value { lock.withLock { value } }
-
-  func observe(_ listener: @escaping (Value) -> Void) -> () -> Void {
-    let token = UUID()
-    lock.withLock { listeners[token] = listener }
-    return { [weak self] in
-      guard let self else { return }
-      self.lock.withLock { self.listeners[token] = nil }
-    }
-  }
-
-  func begin() -> Bool {
-    lock.withLock {
-      guard !refreshing else { return false }
-      refreshing = true
-      return true
-    }
-  }
-
-  func cancel() {
-    lock.withLock { refreshing = false }
-  }
-
-  func publish(_ next: Value) {
-    let snapshot = lock.withLock {
-      value = next
-      refreshing = false
-      return Array(listeners.values)
-    }
-    snapshot.forEach { $0(next) }
   }
 }

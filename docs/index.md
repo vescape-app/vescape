@@ -37,6 +37,7 @@ Domain vocabulary lives in [GLOSSARY.md](../GLOSSARY.md); hard-to-reverse archit
 ## Design & release
 
 - [design.md](./design.md): visual design language: adaptive colors, layout, typography, icons
+- [breakers.md](./breakers.md): operator-controlled Breakers: server evaluation, native offline cache, safety boundary, and when not to use one
 - [release.md](./release.md): versioning, two-tier release notes, tags, GitHub Releases, Released App Versions
 
 ## Agent guides (`docs/agents/`)

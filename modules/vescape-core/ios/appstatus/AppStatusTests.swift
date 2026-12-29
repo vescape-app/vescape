@@ -72,6 +72,26 @@ final class AppStatusTests: XCTestCase {
     XCTAssertEqual(status?.messages.count, 1)
   }
 
+  func testDecodesBreakersWhenPresentAndLeavesNilWhenAbsentOrNonArray() {
+    let present = decodeAppStatus(
+      Data(#"{"version":\#(currentVersion),"messages":[],"breakers":["crew-map","  ","crew-map","beta"]}"#.utf8)
+    )
+    XCTAssertEqual(present?.breakers, Set(["crew-map", "beta"]))
+
+    let empty = decodeAppStatus(
+      Data(#"{"version":\#(currentVersion),"messages":[],"breakers":[]}"#.utf8)
+    )
+    XCTAssertEqual(empty?.breakers, Set())
+
+    let absent = decodeAppStatus(body(currentVersion))
+    XCTAssertNil(absent?.breakers)
+
+    let invalid = decodeAppStatus(
+      Data(#"{"version":\#(currentVersion),"messages":[],"breakers":{"crew-map":true}}"#.utf8)
+    )
+    XCTAssertNil(invalid?.breakers)
+  }
+
   func testRejectsInvalidRequiredShapes() {
     let invalid: [Data] = [
       Data("not json".utf8),

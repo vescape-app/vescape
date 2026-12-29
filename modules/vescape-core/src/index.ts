@@ -2430,6 +2430,22 @@ export interface AppStatusEvent {
 }
 
 /**
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/breakers/BreakerCoordinator.kt `BreakersSnapshot`
+ * @parity /modules/vescape-core/ios/breakers/BreakerCoordinator.swift `BreakersSnapshot`
+ */
+export interface BreakersSnapshot {
+  breakers: string[]
+  remote: string[]
+  overrides: Record<string, boolean>
+}
+
+/**
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeSettingsModule.kt `onBreakers`
+ * @parity /modules/vescape-core/ios/VescapeSettingsModule.swift `sendBreakers`
+ */
+export type BreakersEvent = BreakersSnapshot
+
+/**
  * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/serviceconfig/ServiceConfig.kt `ServiceConfig`
  * @parity /modules/vescape-core/ios/serviceconfig/ServiceConfig.swift `ServiceConfig`
  */
@@ -2729,6 +2745,7 @@ type VescapeHistoryEvents = {
  */
 type VescapeSettingsEvents = {
   onAppStatus: (event: AppStatusEvent) => void
+  onBreakers: (event: BreakersEvent) => void
   onServiceConfig: (event: ServiceConfigEvent) => void
   onLegalPolicies: (event: LegalPoliciesEvent) => void
   onNavigation: (event: NavigationEvent) => void
@@ -3009,6 +3026,8 @@ type VescapeSettingsNativeModule = NativeEventEmitter<VescapeSettingsEvents> & {
     value: number | boolean | string | string[] | Record<string, unknown> | null,
   ): Promise<void>
   getAppStatus(): AppStatus | null
+  getBreakers(): BreakersSnapshot
+  setBreakerOverride(key: string, enabled: boolean | null): void
   getServiceConfig(): ServiceConfig
   getLegalPolicies(): string
   getWeather(): Weather | null
@@ -3629,6 +3648,14 @@ export function getLiveState(): LiveStateEvent {
 
 export function getAppStatus(): AppStatus | null {
   return settingsNative.getAppStatus()
+}
+
+export function getBreakers(): BreakersSnapshot {
+  return settingsNative.getBreakers()
+}
+
+export function setBreakerOverride(key: string, enabled: boolean | null): void {
+  settingsNative.setBreakerOverride(key, enabled)
 }
 
 export function getServiceConfig(): ServiceConfig {
@@ -4788,6 +4815,10 @@ export function addBoardLightsListener(cb: (event: BoardLightsEvent) => void): E
 
 export function addAppStatusListener(cb: (event: AppStatusEvent) => void): EventSubscription {
   return settingsNative.addListener('onAppStatus', cb)
+}
+
+export function addBreakersListener(cb: (event: BreakersEvent) => void): EventSubscription {
+  return settingsNative.addListener('onBreakers', cb)
 }
 
 export function addServiceConfigListener(

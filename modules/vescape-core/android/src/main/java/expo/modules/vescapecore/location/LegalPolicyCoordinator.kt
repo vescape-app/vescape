@@ -4,47 +4,40 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import androidx.annotation.AnyThread
-import androidx.annotation.MainThread
 import expo.modules.vescapecore.appstatus.AppStatusCoordinator
 import expo.modules.vescapecore.appstatus.OkHttpAppStatusTransport
+import expo.modules.vescapecore.appstatus.RefreshState
 import expo.modules.vescapecore.service.BoardSessionHost
-import java.util.concurrent.CopyOnWriteArrayList
 
 /**
  * @parity /modules/vescape-core/ios/location/LegalPolicyCoordinator.swift `LegalPolicyCoordinator`
  */
-@MainThread
+@AnyThread
 internal class LegalPolicyCoordinator internal constructor(
   stored: String?,
   private val store: (String) -> Unit,
   private val download: (onResult: (String?) -> Unit) -> Unit,
 ) {
-  @get:AnyThread
-  @Volatile
-  var current: LegalPolicyDocument = stored?.let(LegalPolicyDocument::parse) ?: LegalPolicyDocument.EMPTY
-    private set
+  private val state = RefreshState(stored?.let(LegalPolicyDocument::parse) ?: LegalPolicyDocument.EMPTY)
 
-  private val listeners = CopyOnWriteArrayList<(LegalPolicyDocument) -> Unit>()
-  private var downloading = false
+  val current: LegalPolicyDocument
+    get() = state.current
 
-  fun addChangeListener(listener: (LegalPolicyDocument) -> Unit): () -> Unit {
-    listeners.add(listener)
-    return { listeners.remove(listener) }
-  }
+  fun addChangeListener(listener: (LegalPolicyDocument) -> Unit): () -> Unit = state.observe(listener)
 
   fun onPublishedVersion(version: String?) {
-    if (version == null || version == current.version || downloading) return
-    downloading = true
+    if (version == null || version == current.version || !state.begin()) return
     download(::onDownloaded)
   }
 
   private fun onDownloaded(json: String?) {
-    downloading = false
-    val document = json?.let(LegalPolicyDocument::parse) ?: return
-    if (document == current) return
+    val document = json?.let(LegalPolicyDocument::parse)
+    if (document == null || document == current) {
+      state.cancel()
+      return
+    }
     store(document.json)
-    current = document
-    listeners.forEach { it(document) }
+    state.publish(document)
   }
 
   companion object {
