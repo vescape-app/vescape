@@ -58,7 +58,6 @@
     "preview": "bun run scripts/preview.ts",
     "e2e:smoke": "bun run scripts/smoke.ts",
     "smoke:core": "bun run scripts/smoke-core.ts",
-    "smoke:connect": "bun run scripts/smoke-core.ts --suite connect",
     "perf": "bun run scripts/perf-telemetry.ts",
     "test": "bun run theme:android && bun run copy:shared && bun run test:bun && bun run test:core:jvm && bun run test:android && bun run test:ios",
     "test:ci": "bun run theme:android && bun run copy:shared && bun run test:bun && bun run test:android",

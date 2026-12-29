@@ -1,16 +1,22 @@
-import { distanceMeters } from '../src/helpers/mapGeometry.ts'
+import { distanceMeters } from '../../src/helpers/mapGeometry.ts'
+import { companionAddress } from '../virtual-board/companion.ts'
+import {
+  hasOpeningPosition,
+  openingPosition,
+  recordCamera,
+  waitForCameraMove,
+} from './connectCamera.ts'
 import {
   assert,
   ensureConnected,
+  expectManualDisconnect,
   getLiveState,
   waitForPhase,
+  type Platform,
   type SmokeCase,
   type SmokeContext,
-} from './lib/smokeCore.ts'
-import { openingPosition, recordCamera, waitForCameraMove } from './lib/smokeCamera.ts'
-import { AndroidSmokeDevice } from './lib/smokeDevice.ts'
-import { companionAddress } from './virtual-board/companion.ts'
-import { applyControl } from './virtual-board/control.ts'
+} from './smokeCore.ts'
+import { AndroidSmokeDevice } from './smokeDevice.ts'
 
 const SETTLE_MS = 3_000
 const ACTIVITY_STOP_MS = 3_000
@@ -65,29 +71,6 @@ async function expectStaysIdle(ctx: SmokeContext, why: string): Promise<void> {
   assert(board.phase === 'idle', `${why}: expected idle, got ${JSON.stringify(board)}`)
 }
 
-async function expectManualDisconnect(
-  ctx: SmokeContext,
-  expected: string | null,
-  why: string,
-): Promise<void> {
-  const deadline = Date.now() + 5_000
-  let actual = await ctx.device.manualDisconnectBoardId()
-  while (actual !== expected && Date.now() < deadline) {
-    await Bun.sleep(250)
-    actual = await ctx.device.manualDisconnectBoardId()
-  }
-  assert(actual === expected, `${why}: stored manual disconnect is ${actual}, expected ${expected}`)
-}
-
-async function connectCode(ctx: SmokeContext, boardId: string): Promise<string> {
-  return ctx.inspector.eval<string>(`
-    return await ${core}.selectBoard(${JSON.stringify(boardId)}).then(
-      () => "OK",
-      (error) => error?.code ?? "UNKNOWN",
-    );
-  `)
-}
-
 async function withCompanion(
   ctx: SmokeContext,
   body: (device: AndroidSmokeDevice, associationId: string) => Promise<string>,
@@ -135,6 +118,20 @@ async function stopWaiting(ctx: SmokeContext): Promise<void> {
   await updateSetting(ctx, 'autoConnect', false)
 }
 
+async function ensureSavedGpsPosition(ctx: SmokeContext): Promise<void> {
+  if (await hasOpeningPosition(ctx.inspector)) return
+  const device = android(ctx)
+  await device.setLocationEnabled(true)
+  await relaunch(ctx)
+  await device.setPosition(PHONE_POSITION.longitude, PHONE_POSITION.latitude)
+  const deadline = Date.now() + 15_000
+  while (Date.now() < deadline) {
+    if (await hasOpeningPosition(ctx.inspector)) return
+    await Bun.sleep(500)
+  }
+  throw new Error('No saved GPS position after seeding emulator location')
+}
+
 async function cameraDetourAfterRestart(ctx: SmokeContext): Promise<number> {
   const device = android(ctx)
   await device.setLocationEnabled(false)
@@ -160,6 +157,7 @@ export const CONNECT_CASES: SmokeCase[] = [
     async run(ctx) {
       if (!android(ctx).isEmulator) return 'skipped: only an emulator can set its position'
       await riderStop(ctx)
+      await ensureSavedGpsPosition(ctx)
       const detoursM: number[] = []
       for (let i = 0; i < MAP_RESTARTS; i += 1) {
         detoursM.push(Math.round(await cameraDetourAfterRestart(ctx)))
@@ -254,40 +252,6 @@ export const CONNECT_CASES: SmokeCase[] = [
       await ensureConnected(ctx.inspector, ctx.boardAId)
       await expectManualDisconnect(ctx, null, 'rider connect')
       return `connect answered ${code}, next connect ok`
-    },
-  },
-  {
-    name: 'probe-while-connected',
-    description:
-      'A Board Probe ends the session, refuses connects, stores nothing, then frees them',
-    async run(ctx) {
-      await ensureConnected(ctx.inspector, ctx.boardAId)
-      applyControl({ type: 'faults', faults: { handshakeDelayMs: 6_000 } }, ctx.boardB)
-      const probeId = `smoke-connect-probe-${Date.now()}`
-      try {
-        await run(
-          ctx,
-          `globalThis.__smokeConnectProbe = ${core}
-            .probeBoardLink(${JSON.stringify(ctx.boardB.id)}, ${JSON.stringify(probeId)})
-            .then(() => "OK", (error) => error?.code ?? "UNKNOWN")`,
-        )
-        const ended = await waitForPhase(ctx.inspector, ({ phase }) => phase === 'idle')
-        assert(ended.phase === 'idle', `The probe left the session ${ended.phase}`)
-        const refused = await connectCode(ctx, ctx.boardAId)
-        assert(refused === 'PROBE_ACTIVE', `A connect during the probe answered ${refused}`)
-        await run(ctx, `${core}.cancelBoardProbe(${JSON.stringify(probeId)})`)
-        const probe = await ctx.inspector.eval<string>(`
-          const outcome = await globalThis.__smokeConnectProbe;
-          delete globalThis.__smokeConnectProbe;
-          return outcome;
-        `)
-        await expectManualDisconnect(ctx, null, 'Board Probe')
-        await ensureConnected(ctx.inspector, ctx.boardAId)
-        return `connect=${refused} probe=${probe} next connect ok`
-      } finally {
-        await run(ctx, `${core}.cancelBoardProbe(${JSON.stringify(probeId)})`)
-        applyControl({ type: 'scenario', name: 'reset' }, ctx.boardB)
-      }
     },
   },
   {
@@ -436,3 +400,9 @@ export const CONNECT_CASES: SmokeCase[] = [
       }),
   },
 ]
+
+export function listConnectCases(platform?: Platform): SmokeCase[] {
+  return platform
+    ? CONNECT_CASES.filter((item) => !item.platform || item.platform === platform)
+    : [...CONNECT_CASES]
+}

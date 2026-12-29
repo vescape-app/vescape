@@ -1,8 +1,9 @@
 import { existsSync } from 'fs'
 import { resolve } from 'path'
-import { acquireE2eLock } from './lib/e2eLock.ts'
+import { CONNECT_CASES, listConnectCases } from './lib/connectCases.ts'
 import { e2eDevices } from './lib/e2eDevices.ts'
 import { listSuiteFlows, resolvePhoneFlow } from './lib/e2eFlows.ts'
+import { acquireE2eLock } from './lib/e2eLock.ts'
 import { hostOnlySessionIO, withE2eSession } from './lib/e2eSession.ts'
 import {
   iosWorkflowCommand,
@@ -14,6 +15,7 @@ import {
 } from './lib/e2eWorkflows.ts'
 import { maestroCommand, MAESTRO_VERSION } from './lib/maestro.ts'
 import { select } from './lib/select.ts'
+import { selectCases } from './lib/smokeCore.ts'
 import { checkSyncServerCheckout, syncE2eServerRoot } from './lib/syncE2e.ts'
 import { CASES as CORE_CASES, selectSmokeCoreCases } from './smoke-core.ts'
 
@@ -42,6 +44,12 @@ async function main() {
       }
       return
     }
+    if (args.list && !args.help && args.suite === 'connect') {
+      for (const item of listConnectCases(args.platform)) {
+        console.log(`${item.name.padEnd(24)} ${item.description}`)
+      }
+      return
+    }
     if (
       args.list &&
       !args.help &&
@@ -50,12 +58,12 @@ async function main() {
       for (const flow of listSuiteFlows(args.suite)) console.log(flow)
       return
     }
-    console.log(`bun run e2e [--platform android|ios] [--suite all|core|smoke|phone|ui|watch|public-ride|sync] [--device <phone name|serial>] [--watch <Wear AVD>] [--flow <name>]
+    console.log(`bun run e2e [--platform android|ios] [--suite all|core|smoke|phone|ui|connect|watch|public-ride|sync] [--device <phone name|serial>] [--watch <Wear AVD>] [--flow <name>]
 
 Android runs all suites by default. In a terminal, press Enter for all or choose one suite.
-iOS supports the core and phone suites on a simulator (phone by default, both with --all).
---flow selects one core, phone, ui, or smoke case/flow.
---list lists suites, or cases/flows when paired with --suite core|smoke|phone|ui.
+iOS supports the core, phone, and connect suites on a simulator (phone by default, all three with --all).
+--flow selects one core, phone, ui, smoke, or connect case/flow.
+--list lists suites, or cases/flows when paired with --suite core|smoke|phone|ui|connect.
 --all bypasses the workflow menu. Explicit --suite also bypasses it.
 Devices are selected before builds. Watch suites need paired Google Play phone/Wear emulators.
 Public Ride E2E needs ../vescape-server with dependencies, or PUBLIC_RIDE_SERVER_DIR.
@@ -74,7 +82,7 @@ Postgres (SYNC_E2E_DATABASE_URL, default postgres://localhost:5432/vescape_sync_
           {
             label: 'All tests',
             value: 'all' as const,
-            hint: 'core → smoke → phone → ui → watch telemetry → Public Ride → Cloud Sync',
+            hint: 'core → smoke → phone → ui → connect → watch telemetry → Public Ride → Cloud Sync',
           },
           ...WORKFLOWS.map((workflow) => ({
             label: workflow.label,
@@ -91,6 +99,8 @@ Postgres (SYNC_E2E_DATABASE_URL, default postgres://localhost:5432/vescape_sync_
       const flows = listSuiteFlows('smoke')
       if (!flows.includes(args.flow))
         throw new Error(`Unknown smoke flow "${args.flow}". Available: ${flows.join(', ')}`)
+    } else if (suite === 'connect') {
+      selectCases(CONNECT_CASES, [args.flow], args.platform)
     } else if (suite === 'phone' || suite === 'ui') {
       const explicitSuite = Bun.argv.includes('--suite')
       suite = resolvePhoneFlow(args.flow, suite, explicitSuite).suite
@@ -99,7 +109,8 @@ Postgres (SYNC_E2E_DATABASE_URL, default postgres://localhost:5432/vescape_sync_
   const plan = workflowPlan(suite, args.platform)
   const release = acquireE2eLock()
   try {
-    if (plan.some((item) => item !== 'watch' && item !== 'core')) await ensureMaestro()
+    if (plan.some((item) => item !== 'watch' && item !== 'core' && item !== 'connect'))
+      await ensureMaestro()
     if (args.platform === 'ios') {
       if (args.watch) throw new Error('iOS E2E does not support --watch')
       const results: string[] = []
@@ -111,7 +122,11 @@ Postgres (SYNC_E2E_DATABASE_URL, default postgres://localhost:5432/vescape_sync_
               async (workflow) => {
                 console.log(`\n=== ${WORKFLOWS.find((item) => item.id === workflow)!.label} ===`)
                 await session.run(
-                  iosWorkflowCommand(workflow as 'core' | 'phone', args.device, args.flow),
+                  iosWorkflowCommand(
+                    workflow as 'core' | 'phone' | 'connect',
+                    args.device,
+                    args.flow,
+                  ),
                   90 * 60_000,
                 )
               },
