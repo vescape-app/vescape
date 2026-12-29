@@ -1,7 +1,7 @@
 import * as Haptics from 'expo-haptics'
-import { SirenIcon, SlidersHorizontalIcon } from 'phosphor-react-native'
+import { PushPinIcon, SlidersHorizontalIcon } from 'phosphor-react-native'
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
-import { Platform, StyleSheet, View } from 'react-native'
+import { Platform, StyleSheet, useWindowDimensions, View } from 'react-native'
 import Animated, {
   useAnimatedStyle,
   useDerivedValue,
@@ -12,6 +12,7 @@ import Animated, {
 import { IconButton } from '@/components/base/IconButton'
 import { EdgeDrawer } from '@/components/overlays/EdgeDrawer'
 import { theme } from '@/constants/theme'
+import { FLOATING_STATUS_PILL_HEIGHT } from '@/components/controls/FloatingBar'
 import { FloatingBar } from '@/modules/board/components/FloatingBar'
 import type { Board } from '@/modules/board/store/boardStore'
 import type { HistorySession } from '@/modules/history/store/historyStore'
@@ -33,13 +34,15 @@ import {
   type TelemetryPanelState,
 } from '@/screens/main/overlays/TelemetryPanel'
 import { TopBar } from '@/screens/main/overlays/TopBar'
+import { BoardButton } from '@/screens/main/overlays/BoardButton'
 import { BoardDrawer } from '@/screens/main/overlays/BoardDrawer'
 import { HistoryButton } from '@/screens/main/overlays/HistoryButton'
 import { HistoryDrawer } from '@/screens/main/overlays/HistoryDrawer'
+import { DASHBOARD_CONTROL_WIDTH } from '@/screens/main/overlays/dashboardControlLayout'
 import type { MapSelection } from '@/modules/map/lib/mapSelection'
 
-const RECORD_BUTTON_HEIGHT = 48
-const HISTORY_BUTTON_SIZE = 54
+const CONTROL_STRIP_OVERLAP = 3
+const STATUS_PILL_OFFSET = (DASHBOARD_CONTROL_WIDTH - FLOATING_STATUS_PILL_HEIGHT) / 2
 const TELEMETRY_FADE_TIMING = { duration: 260 } as const
 
 interface TelemetryOverlayProps {
@@ -48,6 +51,8 @@ interface TelemetryOverlayProps {
   revealProgress: SharedValue<number>
   dragOpacity: SharedValue<number>
   telemetryPanel: TelemetryPanelState
+  onBoardTopChange: (top: number) => void
+  pinnedPanelTopLimit: number
   boards: Board[]
   activeBoardId: string | null
   activeBoard: Board | undefined
@@ -73,6 +78,8 @@ export function TelemetryOverlay({
   revealProgress,
   dragOpacity,
   telemetryPanel,
+  onBoardTopChange,
+  pinnedPanelTopLimit,
   boards,
   activeBoardId,
   activeBoard,
@@ -92,7 +99,9 @@ export function TelemetryOverlay({
   onCancelNavigation,
 }: TelemetryOverlayProps) {
   const [revealGestureActive, setRevealGestureActive] = useState(false)
+  const [boardControlActive, setBoardControlActive] = useState(false)
   const [tuneDrawerOpen, setTuneDrawerOpen] = useState(false)
+  const [boardPinEditMode, setBoardPinEditMode] = useState(false)
   const [historyDrawerOpen, setHistoryDrawerOpen] = useState(false)
   const historyButtonRef = useRef<View>(null)
   const revealCommittedRef = useRef(false)
@@ -101,10 +110,18 @@ export function TelemetryOverlay({
     withTiming(mode === 'telemetry' ? 1 : 0, TELEMETRY_FADE_TIMING),
   )
 
-  const aboveStripBottom = useAboveStripBottom()
-  const buttonBottom = aboveStripBottom - (HISTORY_BUTTON_SIZE - RECORD_BUTTON_HEIGHT) / 2
-  const legalModeActive = activeBoard?.legalMode?.enabled ?? false
+  const { height: windowHeight } = useWindowDimensions()
+  const buttonBottom = useAboveStripBottom() - CONTROL_STRIP_OVERLAP
+  const pinnedPanelMaxHeight = Math.max(
+    0,
+    windowHeight - pinnedPanelTopLimit - buttonBottom - DASHBOARD_CONTROL_WIDTH,
+  )
   const interactive = mode === 'telemetry' && !revealGestureActive
+
+  const closeBoardDrawer = useCallback(() => {
+    setTuneDrawerOpen(false)
+    setBoardPinEditMode(false)
+  }, [])
 
   const panelFadeStyle = useTelemetryPanelFadeStyle(telemetryPanel.progress)
   const interfaceFadeStyle = useAnimatedStyle(() => ({
@@ -177,7 +194,7 @@ export function TelemetryOverlay({
     <>
       <MapRevealGesture
         enabled={mode === 'telemetry' || revealGestureActive}
-        paused={telemetryPanel.active}
+        paused={telemetryPanel.active || boardControlActive}
         progress={revealProgress}
         dragOpacity={dragOpacity}
         onPanStart={handleRevealPanStart}
@@ -216,16 +233,17 @@ export function TelemetryOverlay({
               activeBoard={activeBoard}
               onStopScan={onStopScan}
               onRetryConnect={onRetryConnect}
-              bottomOffset={aboveStripBottom}
+              bottomOffset={buttonBottom + STATUS_PILL_OFFSET}
             />
             <View
               ref={historyButtonRef}
               collapsable={false}
               style={[styles.historyButton, { bottom: buttonBottom }]}
             >
-              <HistoryButton onPress={() => setHistoryDrawerOpen(true)} />
+              <HistoryButton bleStatus={bleStatus} onPress={() => setHistoryDrawerOpen(true)} />
             </View>
             <HistoryDrawer
+              bleStatus={bleStatus}
               visible={historyDrawerOpen}
               triggerRef={historyButtonRef}
               onClose={() => setHistoryDrawerOpen(false)}
@@ -235,13 +253,13 @@ export function TelemetryOverlay({
             <View
               ref={tuneButtonRef}
               collapsable={false}
+              onLayout={(event) => onBoardTopChange(event.nativeEvent.layout.y)}
               style={[styles.tuneButton, { bottom: buttonBottom }]}
             >
-              <IconButton
-                icon={legalModeActive ? SirenIcon : SlidersHorizontalIcon}
-                size="lg"
-                accent={legalModeActive ? theme.status.error.color : undefined}
+              <BoardButton
+                maxHeight={pinnedPanelMaxHeight}
                 onPress={() => setTuneDrawerOpen(true)}
+                onControlGestureChange={setBoardControlActive}
               />
             </View>
             <EdgeDrawer
@@ -249,12 +267,23 @@ export function TelemetryOverlay({
               triggerRef={tuneButtonRef}
               title="Board"
               icon={SlidersHorizontalIcon}
-              onClose={() => setTuneDrawerOpen(false)}
+              headerRight={
+                <IconButton
+                  testID="board-pin-edit-toggle"
+                  icon={PushPinIcon}
+                  size="sm"
+                  accent={boardPinEditMode ? theme.palette.sky.color : undefined}
+                  accessibilityLabel={boardPinEditMode ? 'Done pinning controls' : 'Pin controls'}
+                  onPress={() => setBoardPinEditMode((current) => !current)}
+                />
+              }
+              onClose={closeBoardDrawer}
             >
               <BoardDrawer
-                onNavigate={() => setTuneDrawerOpen(false)}
+                pinEditMode={boardPinEditMode}
+                onNavigate={closeBoardDrawer}
                 onOpenLegalLimits={() => {
-                  setTuneDrawerOpen(false)
+                  closeBoardDrawer()
                   onEnterLegalLimits()
                 }}
               />

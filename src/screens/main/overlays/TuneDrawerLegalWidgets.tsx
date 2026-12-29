@@ -3,6 +3,7 @@ import { SirenIcon, SpeedometerIcon, WarningCircleIcon } from 'phosphor-react-na
 
 import { Switch } from '@/components/controls/Switch'
 import { Text } from '@/components/base/Text'
+import { useResolvedSecondaryWidgetSurface } from '@/components/widgets/widgetSurface'
 import { theme } from '@/constants/theme'
 
 interface LegalModeWidgetProps {
@@ -20,10 +21,12 @@ export function LegalModeWidget({
   onValueChange,
   onWarningPress,
 }: LegalModeWidgetProps) {
+  const surface = useResolvedSecondaryWidgetSurface()
+
   return (
     <Pressable
       style={({ pressed }) => [
-        styles.legalModeCell,
+        surface,
         styles.legalModeWidget,
         value && styles.legalModeWidgetActive,
         pressed && styles.legalModeWidgetPressed,
@@ -65,12 +68,22 @@ export function LegalModeWidget({
   )
 }
 
-export function LegalMapWidget({ onPress }: { onPress: () => void }) {
+export function LegalMapWidget({ disabled, onPress }: { disabled: boolean; onPress: () => void }) {
+  const surface = useResolvedSecondaryWidgetSurface()
+
   return (
     <Pressable
-      style={({ pressed }) => [styles.legalMapWidget, pressed && styles.legalMapWidgetPressed]}
+      style={({ pressed }) => [
+        surface,
+        styles.legalMapWidget,
+        disabled && styles.legalMapWidgetDisabled,
+        pressed && styles.legalMapWidgetPressed,
+      ]}
       accessibilityRole="button"
       accessibilityLabel="Legal limits map"
+      accessibilityElementsHidden={disabled}
+      importantForAccessibility={disabled ? 'no-hide-descendants' : 'auto'}
+      disabled={disabled}
       onPress={onPress}
     >
       <SpeedometerIcon size={24} color={theme.palette.green.color} weight="duotone" />
@@ -87,11 +100,6 @@ export function LegalMapWidget({ onPress }: { onPress: () => void }) {
 }
 
 const styles = StyleSheet.create({
-  legalModeCell: {
-    flex: 3,
-    flexBasis: 0,
-    minWidth: 0,
-  },
   legalModeWidget: {
     flex: 1,
     flexDirection: 'row',
@@ -101,7 +109,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
   },
   legalModeWidgetActive: {
-    borderWidth: 1,
     borderColor: theme.status.error.border,
   },
   legalModeWidgetPressed: {
@@ -137,11 +144,8 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: theme.status.error.border,
   },
-  legalMapCell: {
-    width: 82,
-  },
   legalMapWidget: {
-    flex: 1,
+    width: 82,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'flex-start',
@@ -151,6 +155,9 @@ const styles = StyleSheet.create({
   },
   legalMapWidgetPressed: {
     backgroundColor: theme.neutral.surface,
+  },
+  legalMapWidgetDisabled: {
+    opacity: 0.4,
   },
   legalMapLabel: {
     color: theme.neutral.textPrimary,
@@ -166,8 +173,5 @@ const styles = StyleSheet.create({
     color: theme.neutral.textMuted,
     fontSize: 10,
     fontWeight: '700',
-  },
-  wideCell: {
-    width: '100%',
   },
 })

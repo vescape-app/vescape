@@ -43,4 +43,27 @@ final class AppDataRepositorySettingsTests: XCTestCase {
     let normalized = AppDataRepository.normalizeSettings(["dismissedCommunityMessageIds": "a"])
     XCTAssertEqual(normalized["dismissedCommunityMessageIds"] as? [String], [])
   }
+
+  func testPinnedBoardControlsDefaultEmpty() {
+    XCTAssertEqual(AppDataRepository.defaultSettings["pinnedBoardControls"] as? [String], [])
+  }
+
+  func testPinnedBoardControlsKeepsKnownControlsAndDedupes() {
+    XCTAssertEqual(
+      AppDataRepository.pinnedBoardControls(["main-lights", "tilt", "main-lights", "legal"]),
+      ["main-lights", "tilt", "legal"]
+    )
+    XCTAssertEqual(
+      AppDataRepository.pinnedBoardControls(["tune", "unknown", "", 3, NSNull(), "move"]),
+      ["tune", "move"]
+    )
+  }
+
+  func testPinnedBoardControlsNormalizesEmptyAndRejectsNonLists() {
+    XCTAssertEqual(AppDataRepository.pinnedBoardControls([Any]()), [])
+    XCTAssertEqual(AppDataRepository.pinnedBoardControls(["unknown", 1]), [])
+    XCTAssertNil(AppDataRepository.pinnedBoardControls("tune"))
+    let normalized = AppDataRepository.normalizeSettings(["pinnedBoardControls": "tune"])
+    XCTAssertEqual(normalized["pinnedBoardControls"] as? [String], [])
+  }
 }

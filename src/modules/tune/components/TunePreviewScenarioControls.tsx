@@ -31,7 +31,7 @@ import {
 import { useTunePreviewFormat } from '@/modules/tune/hooks/useTunePreviewFormat'
 import { SelectCard } from '@/components/forms/SelectCard'
 import { PitchInputControl } from '@/modules/tune/components/PitchInputControl'
-import { TuneDial } from '@/modules/tune/components/TuneDial'
+import { RulerDial } from '@/components/controls/dial/RulerDial'
 import { theme } from '@/constants/theme'
 import {
   MAX_PITCH_INPUT_RATE_DEGREES_PER_SECOND,
@@ -198,7 +198,7 @@ export function TunePreviewScenarioControls({
             <Text style={styles.description}>
               Low speed · {formatSpeedWithUnit(customLowSpeedKmh, 1)}
             </Text>
-            <TuneDial
+            <RulerDial
               key={`low-${distanceUnit}`}
               value={speedFromKmh(customLowSpeedKmh, distanceUnit)}
               min={speedFromKmh(-30, distanceUnit)}
@@ -216,7 +216,7 @@ export function TunePreviewScenarioControls({
             <Text style={styles.description}>
               High speed · {formatSpeedWithUnit(customHighSpeedKmh, 1)}
             </Text>
-            <TuneDial
+            <RulerDial
               key={`high-${distanceUnit}`}
               value={speedFromKmh(customHighSpeedKmh, distanceUnit)}
               min={speedFromKmh(-15, distanceUnit)}
@@ -234,7 +234,7 @@ export function TunePreviewScenarioControls({
             <Text style={styles.description}>
               Pitch rate · ±{customRateDegreesPerSecond.toFixed(0)}°/s
             </Text>
-            <TuneDial
+            <RulerDial
               value={customRateDegreesPerSecond}
               min={10}
               max={MAX_PITCH_INPUT_RATE_DEGREES_PER_SECOND}
@@ -264,7 +264,7 @@ export function TunePreviewScenarioControls({
             <Text style={styles.description}>
               Valley-to-peak height · {formatHillHeight(hillHeightMeters)}
             </Text>
-            <TuneDial
+            <RulerDial
               key={`height-${distanceUnit}`}
               value={lengthFromMeters(hillHeightMeters, distanceUnit)}
               min={lengthFromMeters(0, distanceUnit)}
@@ -282,7 +282,7 @@ export function TunePreviewScenarioControls({
             <Text style={styles.description}>
               Peak-to-peak distance · {formatHillSpacing(hillSpacingMeters)}
             </Text>
-            <TuneDial
+            <RulerDial
               key={`spacing-${distanceUnit}`}
               value={lengthFromMeters(hillSpacingMeters, distanceUnit)}
               min={lengthFromMeters(2, distanceUnit)}

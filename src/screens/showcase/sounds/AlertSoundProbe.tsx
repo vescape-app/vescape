@@ -12,7 +12,7 @@ import {
 import { Text } from '@/components/base/Text'
 import { theme } from '@/constants/theme'
 import { useResolvedAccentColors } from '@/hooks/useTheme'
-import { TuneDial } from '@/modules/tune/components/TuneDial'
+import { RulerDial } from '@/components/controls/dial/RulerDial'
 
 type PlaybackMode = 'single' | 'geiger'
 
@@ -158,7 +158,7 @@ export function AlertSoundProbe() {
                 <Text style={styles.dialLabel}>Range Depth</Text>
                 <Text style={styles.dialValue}>{rangeDepth.toFixed(2)}</Text>
               </View>
-              <TuneDial
+              <RulerDial
                 value={rangeDepth}
                 min={0}
                 max={1}

@@ -271,7 +271,7 @@ function BoardPillPowerButton({
         >
           {activeHolding ? (
             <View pointerEvents="none" style={styles.holdRing}>
-              <ProgressRing dim={POWER_OFF_RING_DIM} color={foreground} progress={holdProgress} />
+              <ProgressRing size={POWER_OFF_RING_DIM} color={foreground} progress={holdProgress} />
             </View>
           ) : null}
           {poweringOff ? (

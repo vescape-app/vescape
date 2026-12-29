@@ -1,11 +1,13 @@
 import { useState, type ReactNode } from 'react'
-import { StyleSheet, View } from 'react-native'
-import { ChartLineUpIcon, WarningCircleIcon } from 'phosphor-react-native'
+import { Pressable, StyleSheet, View } from 'react-native'
+import { CaretRightIcon, ChartLineUpIcon, WarningCircleIcon } from 'phosphor-react-native'
 
 import { Placeholder } from '@/components/base/Placeholder'
+import { Text } from '@/components/base/Text'
 import { UnderlineTabs, type UnderlineTab } from '@/components/widgets/UnderlineTabs'
 import { useResolvedSecondaryWidgetSurface } from '@/components/widgets/widgetSurface'
-import { theme } from '@/constants/theme'
+import { interaction, theme } from '@/constants/theme'
+import { useResolvedNeutralColors } from '@/hooks/useTheme'
 import {
   useProfileStatItems,
   type OpenRecordRide,
@@ -31,22 +33,31 @@ const TODAY_KEYS: ProfileStatKey[] = [
 
 interface ProfileStatsSummaryProps {
   active?: boolean
+  recording: boolean
   action?: ReactNode
+  onOpenDetails: () => void
   onOpenRecordRide?: OpenRecordRide
 }
 
 export function ProfileStatsSummary({
   active = true,
+  recording,
   action,
+  onOpenDetails,
   onOpenRecordRide,
 }: ProfileStatsSummaryProps) {
   const { total, monthly, today, selectedMonth, loading, error, empty } = useProfileStats(active)
   const surface = useResolvedSecondaryWidgetSurface()
+  const neutral = useResolvedNeutralColors()
   const [picked, setPicked] = useState<Scope | null>(null)
   const options: UnderlineTab<Scope>[] =
-    today.rideCount > 0
+    today.rideCount > 0 || recording
       ? [
-          { value: 'today', label: 'Today', dot: theme.palette.green.color },
+          {
+            value: 'today',
+            label: 'Ride today',
+            dot: recording ? theme.status.error.color : theme.palette.green.color,
+          },
           { value: 'total', label: 'All time' },
         ]
       : [
@@ -91,6 +102,21 @@ export function ProfileStatsSummary({
           <ProfileStatsGrid items={items} emphasis columns={scope === 'today' ? 3 : 4} />
         )}
       </View>
+      <Pressable
+        testID="history-stats-details"
+        accessibilityRole="button"
+        accessibilityLabel="All statistics"
+        android_ripple={interaction.ripple}
+        onPress={onOpenDetails}
+        style={({ pressed }) => [
+          styles.footer,
+          { borderTopColor: theme.alpha(neutral.border, 0.6) },
+          pressed && styles.pressed,
+        ]}
+      >
+        <Text style={styles.footerLabel}>All statistics</Text>
+        <CaretRightIcon size={14} color={theme.neutral.textMuted} weight="bold" />
+      </Pressable>
     </View>
   )
 }
@@ -99,6 +125,7 @@ const styles = StyleSheet.create({
   card: {
     padding: CARD_PADDING,
     gap: 12,
+    overflow: 'hidden',
   },
   empty: {
     paddingVertical: 12,
@@ -107,4 +134,20 @@ const styles = StyleSheet.create({
     minHeight: 72,
     justifyContent: 'center',
   },
+  footer: {
+    height: 44,
+    marginHorizontal: -CARD_PADDING,
+    marginBottom: -CARD_PADDING,
+    paddingHorizontal: CARD_PADDING,
+    borderTopWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  footerLabel: {
+    color: theme.neutral.textSecondary,
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  pressed: { opacity: interaction.pressedOpacity },
 })

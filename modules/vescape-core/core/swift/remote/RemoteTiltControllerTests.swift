@@ -8,6 +8,7 @@ final class RemoteTiltControllerTests: XCTestCase {
   private var sent: [[UInt8]] = []
   private var urgentSent: [[UInt8]] = []
   private var transport: BoardTransport? = .direct
+  private var speedKmh: Double? = 0
   private var scheduler = TestScheduler()
 
   override func setUp() {
@@ -15,6 +16,7 @@ final class RemoteTiltControllerTests: XCTestCase {
     sent = []
     urgentSent = []
     transport = .direct
+    speedKmh = 0
     scheduler = TestScheduler()
   }
 
@@ -26,6 +28,7 @@ final class RemoteTiltControllerTests: XCTestCase {
         if urgent { self.urgentSent.append(payload) }
         return true
       },
+      speedKmh: { self.speedKmh },
       scheduler: scheduler
     )
   }
@@ -105,6 +108,55 @@ final class RemoteTiltControllerTests: XCTestCase {
 
     scheduler.advance(200)
     XCTAssertEqual(sent.count, 1)
+  }
+
+  func testDistanceReturnFollowsMetresRiddenAndWaitsWhileStoppedOrStale() {
+    let controller = makeController()
+    XCTAssertTrue(controller.releaseOverDistance(255, distanceM: 10, delayMs: 200))
+    XCTAssertEqual(controller.phase, .decaying)
+    XCTAssertEqual(
+      controller.distanceProgress, RemoteTiltDistanceProgress(delayMs: 200, travelledM: 0, totalM: 10))
+
+    speedKmh = 36
+    scheduler.advance(200)
+    XCTAssertEqual(controller.currentValue, 255)
+
+    scheduler.advance(300)
+    XCTAssertEqual(controller.distanceProgress?.travelledM ?? 0, 3, accuracy: 1e-9)
+    XCTAssertEqual(controller.currentValue, decayValue(from: 255, steps: 10, tick: 3))
+
+    for paused in [0, nil] as [Double?] {
+      speedKmh = paused
+      scheduler.advance(5_000)
+      XCTAssertEqual(controller.currentValue, decayValue(from: 255, steps: 10, tick: 3))
+      XCTAssertEqual(sent.last, tilt(decayValue(from: 255, steps: 10, tick: 3)))
+    }
+
+    speedKmh = -36
+    scheduler.advance(800)
+    XCTAssertEqual(controller.phase, .idle)
+    XCTAssertNil(controller.distanceProgress)
+    XCTAssertEqual(sent.last, tilt(REMOTE_TILT_CENTER))
+  }
+
+  func testCancelReplacesADistanceReturnWithATimedOneWhileStopped() {
+    let controller = makeController()
+    controller.releaseOverDistance(255, distanceM: 100)
+    scheduler.advance(1_000)
+
+    XCTAssertTrue(controller.cancel())
+    XCTAssertNil(controller.distanceProgress)
+    scheduler.advance(600)
+    XCTAssertEqual(controller.phase, .idle)
+  }
+
+  func testDistanceReturnBelowAMetreSnapsToNeutral() {
+    let controller = makeController()
+    controller.hold(200)
+
+    controller.releaseOverDistance(200, distanceM: 0.5)
+    XCTAssertEqual(controller.phase, .idle)
+    XCTAssertEqual(sent.last, tilt(REMOTE_TILT_CENTER))
   }
 
   func testStopSnapsToNeutralAndCancelsRepeat() {
@@ -199,10 +251,10 @@ final class RemoteTiltControllerTests: XCTestCase {
 
     controller.release(200, durationMs: 400)
     XCTAssertEqual(controller.phase, .decaying)
-    XCTAssertEqual(controller.decayProgress, RemoteTiltDecayProgress(elapsedMs: 0, totalMs: 400))
+    XCTAssertEqual(controller.decayProgress, RemoteTiltDecayProgress(delayMs: 0, elapsedMs: 0, totalMs: 400))
 
     scheduler.advance(100)
-    XCTAssertEqual(controller.decayProgress, RemoteTiltDecayProgress(elapsedMs: 100, totalMs: 400))
+    XCTAssertEqual(controller.decayProgress, RemoteTiltDecayProgress(delayMs: 0, elapsedMs: 100, totalMs: 400))
 
     scheduler.advance(400)
     XCTAssertEqual(controller.phase, .idle)
@@ -229,5 +281,83 @@ final class RemoteTiltControllerTests: XCTestCase {
     transport = .direct
     scheduler.advance(200)
     XCTAssertEqual(sent.count, 0)
+  }
+
+  func testSwitchingTheReturnKindMidwayStartsTheNewOneFromScratch() {
+    let controller = makeController()
+    speedKmh = 36
+    controller.releaseOverDistance(255, distanceM: 10)
+    scheduler.advance(500)
+    let eased = controller.currentValue
+    XCTAssertEqual(eased, decayValue(from: 255, steps: 10, tick: 5))
+
+    controller.release(eased, durationMs: 1_000)
+    XCTAssertNil(controller.distanceProgress)
+    XCTAssertEqual(
+      controller.decayProgress, RemoteTiltDecayProgress(delayMs: 0, elapsedMs: 0, totalMs: 1_000))
+    XCTAssertEqual(controller.currentValue, eased)
+    scheduler.advance(500)
+    XCTAssertEqual(controller.currentValue, decayValue(from: eased, steps: 10, tick: 5))
+
+    controller.releaseOverDistance(255, distanceM: 20)
+    XCTAssertNil(controller.decayProgress)
+    XCTAssertEqual(
+      controller.distanceProgress, RemoteTiltDistanceProgress(delayMs: 0, travelledM: 0, totalM: 20))
+    XCTAssertEqual(controller.currentValue, 255)
+  }
+
+  func testHoldingOrLockingDuringADistanceReturnIgnoresMetresRidden() {
+    let grabs: [(RemoteTiltController) -> Bool] = [{ $0.hold(200) }, { $0.lock(200) }]
+    for grab in grabs {
+      let controller = makeController()
+      speedKmh = 36
+      controller.releaseOverDistance(255, distanceM: 10)
+      scheduler.advance(300)
+
+      XCTAssertTrue(grab(controller))
+      XCTAssertNil(controller.distanceProgress)
+      scheduler.advance(5_000)
+      XCTAssertEqual(controller.currentValue, 200)
+      XCTAssertEqual(sent.last, tilt(200))
+      controller.stop()
+    }
+  }
+
+  func testDistanceReturnFromALockStartsAtZeroMetresAfterItsDelay() {
+    let controller = makeController()
+    speedKmh = 36
+    controller.lock(255)
+    scheduler.advance(5_000)
+
+    controller.releaseOverDistance(255, distanceM: 10, delayMs: 200)
+    XCTAssertEqual(controller.phase, .decaying)
+    scheduler.advance(200)
+    XCTAssertEqual(
+      controller.distanceProgress, RemoteTiltDistanceProgress(delayMs: 0, travelledM: 0, totalM: 10))
+    scheduler.advance(1_000)
+    XCTAssertEqual(controller.phase, .idle)
+  }
+
+  func testSwitchingModesMidStreamNeverAddsASecondRepeat() {
+    let controller = makeController()
+    speedKmh = 36
+    controller.hold(200)
+    controller.releaseOverDistance(200, distanceM: 100)
+    controller.lock(200)
+    controller.release(200, durationMs: 10_000)
+    controller.releaseOverDistance(200, distanceM: 100)
+    sent.removeAll()
+
+    scheduler.advance(1_000)
+    XCTAssertEqual(sent.count, 10)
+  }
+
+  func testLostTransportEndsADistanceReturn() {
+    let controller = makeController()
+    controller.releaseOverDistance(255, distanceM: 10)
+    transport = nil
+    scheduler.advance(100)
+    XCTAssertEqual(controller.phase, .idle)
+    XCTAssertNil(controller.distanceProgress)
   }
 }

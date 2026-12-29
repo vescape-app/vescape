@@ -62,6 +62,7 @@ const BASE: AppSettings = {
   wearTiltRatePercent: 20,
   legalPolicy: null,
   dismissedCommunityMessageIds: [],
+  pinnedBoardControls: [],
 }
 
 let settings: AppSettings = BASE
@@ -274,3 +275,19 @@ for (const [key, initial, selected] of [
     expect(useSettingsStore.getState()[key]).toBe(selected)
   })
 }
+
+test('pinnedBoardControls persists via set and survives reload', async () => {
+  const { useSettingsStore } = await import('@/modules/settings/store/settingsStore')
+  await useSettingsStore.getState().load()
+  expect(useSettingsStore.getState().pinnedBoardControls).toEqual([])
+
+  const next: AppSettings['pinnedBoardControls'] = ['headlight', 'tilt', 'legal']
+  await useSettingsStore.getState().set('pinnedBoardControls', next)
+  expect(updateSetting).toHaveBeenCalledWith('pinnedBoardControls', next)
+  expect(useSettingsStore.getState().pinnedBoardControls).toEqual(next)
+
+  settings = { ...BASE, pinnedBoardControls: next }
+  useSettingsStore.setState({ pinnedBoardControls: [], loaded: false })
+  await useSettingsStore.getState().load()
+  expect(useSettingsStore.getState().pinnedBoardControls).toEqual(next)
+})

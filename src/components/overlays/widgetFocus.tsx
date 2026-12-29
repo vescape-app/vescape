@@ -34,6 +34,7 @@ interface FocusRequest {
   rect: FocusRect
   header: WidgetHeaderProps
   Body: React.ComponentType
+  HeaderAccessory?: React.ComponentType
 }
 
 interface WidgetFocusController {
@@ -41,6 +42,7 @@ interface WidgetFocusController {
     ref: React.RefObject<View | null>,
     header: WidgetHeaderProps,
     Body: React.ComponentType,
+    HeaderAccessory?: React.ComponentType,
   ) => void
   close: () => void
 }
@@ -67,13 +69,13 @@ export function useWidgetFocusHost(): WidgetFocusHost {
   const [request, setRequest] = useState<FocusRequest | null>(null)
   const [closing, setClosing] = useState(false)
 
-  const open = useCallback<WidgetFocusController['open']>((ref, header, Body) => {
+  const open = useCallback<WidgetFocusController['open']>((ref, header, Body, HeaderAccessory) => {
     const root = rootRef.current
     const widget = ref.current
     if (!root || !widget) return
     widget.measureLayout(root, (x, y, width, height) => {
       setClosing(false)
-      setRequest({ rect: { x, y, width, height }, header, Body })
+      setRequest({ rect: { x, y, width, height }, header, Body, HeaderAccessory })
     })
   }, [])
 
@@ -198,7 +200,7 @@ export function WidgetFocusOverlay({ host }: { host: WidgetFocusHost }) {
 
   if (!request) return null
 
-  const { Body, header } = request
+  const { Body, HeaderAccessory, header } = request
 
   return (
     <View style={StyleSheet.absoluteFill} pointerEvents="box-none">
@@ -221,7 +223,10 @@ export function WidgetFocusOverlay({ host }: { host: WidgetFocusHost }) {
         <GestureDetector gesture={dragGesture}>
           <View>
             <View style={styles.grabber} />
-            <WidgetHeader {...header} />
+            <View style={styles.headerRow}>
+              <WidgetHeader {...header} size="lg" />
+              {HeaderAccessory ? <HeaderAccessory /> : null}
+            </View>
           </View>
         </GestureDetector>
         <View style={styles.body}>
@@ -240,6 +245,11 @@ const styles = StyleSheet.create({
   panel: {
     position: 'absolute',
     padding: 14,
+  },
+  headerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
   },
   body: {
     gap: 8,

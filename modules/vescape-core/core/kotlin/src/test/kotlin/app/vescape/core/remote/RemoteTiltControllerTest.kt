@@ -17,12 +17,14 @@ class RemoteTiltControllerTest {
   private val scheduler = TestScheduler()
   private val sent = mutableListOf<ByteArray>()
   private var transport: BoardTransport? = BoardTransport.Direct
+  private var speedKmh: Double? = 0.0
 
   private fun controller() =
     RemoteTiltController(
       scheduler = scheduler,
       transport = { transport },
       send = { payload, _ -> sent.add(payload); true },
+      speedKmh = { speedKmh },
     )
 
   private fun tilt(value: Int) = buildRemoteTiltCommand(BoardTransport.Direct, value)
@@ -101,6 +103,57 @@ class RemoteTiltControllerTest {
 
     scheduler.advance(200)
     assertEquals(1, sent.size)
+  }
+
+  @Test
+  fun distanceReturnFollowsMetresRiddenAndWaitsWhileStoppedOrStale() {
+    val controller = controller()
+    assertTrue(controller.releaseOverDistance(255, 10.0, delayMs = 200))
+    assertEquals(RemoteTiltPhase.Decaying, controller.phase)
+    assertEquals(RemoteTiltDistanceProgress(200, 0.0, 10.0), controller.distanceProgress)
+
+    speedKmh = 36.0
+    scheduler.advance(200)
+    assertEquals(255, controller.currentValue)
+
+    scheduler.advance(300)
+    assertEquals(3.0, controller.distanceProgress!!.travelledM, 1e-9)
+    assertEquals(decayValue(255, 10, 3), controller.currentValue)
+
+    for (paused in listOf(0.0, null)) {
+      speedKmh = paused
+      scheduler.advance(5_000)
+      assertEquals(decayValue(255, 10, 3), controller.currentValue)
+      assertArrayEquals(tilt(decayValue(255, 10, 3)), sent.last())
+    }
+
+    speedKmh = -36.0
+    scheduler.advance(800)
+    assertEquals(RemoteTiltPhase.Idle, controller.phase)
+    assertEquals(null, controller.distanceProgress)
+    assertArrayEquals(tilt(REMOTE_TILT_CENTER), sent.last())
+  }
+
+  @Test
+  fun cancelReplacesADistanceReturnWithATimedOneWhileStopped() {
+    val controller = controller()
+    controller.releaseOverDistance(255, 100.0)
+    scheduler.advance(1_000)
+
+    assertTrue(controller.cancel())
+    assertEquals(null, controller.distanceProgress)
+    scheduler.advance(600)
+    assertEquals(RemoteTiltPhase.Idle, controller.phase)
+  }
+
+  @Test
+  fun distanceReturnBelowAMetreSnapsToNeutral() {
+    val controller = controller()
+    controller.hold(200)
+
+    controller.releaseOverDistance(200, 0.5)
+    assertEquals(RemoteTiltPhase.Idle, controller.phase)
+    assertArrayEquals(tilt(REMOTE_TILT_CENTER), sent.last())
   }
 
   @Test
@@ -208,5 +261,84 @@ class RemoteTiltControllerTest {
     transport = BoardTransport.Direct
     scheduler.advance(200)
     assertEquals(0, sent.size)
+  }
+
+  @Test
+  fun switchingTheReturnKindMidwayStartsTheNewOneFromScratch() {
+    val controller = controller()
+    speedKmh = 36.0
+    controller.releaseOverDistance(255, 10.0)
+    scheduler.advance(500)
+    val eased = controller.currentValue
+    assertEquals(decayValue(255, 10, 5), eased)
+
+    controller.release(eased, 1_000)
+    assertEquals(null, controller.distanceProgress)
+    assertEquals(RemoteTiltDecayProgress(0, 0, 1_000), controller.decayProgress)
+    assertEquals(eased, controller.currentValue)
+    scheduler.advance(500)
+    assertEquals(decayValue(eased, 10, 5), controller.currentValue)
+
+    controller.releaseOverDistance(255, 20.0)
+    assertEquals(null, controller.decayProgress)
+    assertEquals(RemoteTiltDistanceProgress(0, 0.0, 20.0), controller.distanceProgress)
+    assertEquals(255, controller.currentValue)
+  }
+
+  @Test
+  fun holdingOrLockingDuringADistanceReturnIgnoresMetresRidden() {
+    for (grab in listOf(RemoteTiltController::hold, RemoteTiltController::lock)) {
+      val controller = controller()
+      speedKmh = 36.0
+      controller.releaseOverDistance(255, 10.0)
+      scheduler.advance(300)
+
+      assertTrue(grab(controller, 200))
+      assertEquals(null, controller.distanceProgress)
+      scheduler.advance(5_000)
+      assertEquals(200, controller.currentValue)
+      assertArrayEquals(tilt(200), sent.last())
+      controller.stop()
+    }
+  }
+
+  @Test
+  fun distanceReturnFromALockStartsAtZeroMetresAfterItsDelay() {
+    val controller = controller()
+    speedKmh = 36.0
+    controller.lock(255)
+    scheduler.advance(5_000)
+
+    controller.releaseOverDistance(255, 10.0, delayMs = 200)
+    assertEquals(RemoteTiltPhase.Decaying, controller.phase)
+    scheduler.advance(200)
+    assertEquals(RemoteTiltDistanceProgress(0, 0.0, 10.0), controller.distanceProgress)
+    scheduler.advance(1_000)
+    assertEquals(RemoteTiltPhase.Idle, controller.phase)
+  }
+
+  @Test
+  fun switchingModesMidStreamNeverAddsASecondRepeat() {
+    val controller = controller()
+    speedKmh = 36.0
+    controller.hold(200)
+    controller.releaseOverDistance(200, 100.0)
+    controller.lock(200)
+    controller.release(200, 10_000)
+    controller.releaseOverDistance(200, 100.0)
+    sent.clear()
+
+    scheduler.advance(1_000)
+    assertEquals(10, sent.size)
+  }
+
+  @Test
+  fun lostTransportEndsADistanceReturn() {
+    val controller = controller()
+    controller.releaseOverDistance(255, 10.0)
+    transport = null
+    scheduler.advance(100)
+    assertEquals(RemoteTiltPhase.Idle, controller.phase)
+    assertEquals(null, controller.distanceProgress)
   }
 }

@@ -1,6 +1,7 @@
 import Foundation
 
 /// @parity /watch/wearos/src/main/java/app/vescape/wear/TiltStick.kt
+/// @parity /src/modules/board/lib/tiltStick.ts
 enum WatchTiltStick {
   /// @parity /modules/vescape-core/core/swift/protocol/VescProtocol.swift `REMOTE_TILT_CENTER`
   static let center = 128

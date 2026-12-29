@@ -20,6 +20,16 @@ private const val REMOTE_TILT_REPEAT_MS = 100L
  */
 internal const val REMOTE_TILT_CANCEL_FULL_RANGE_MS = 600L
 
+/**
+ * @parity /modules/vescape-core/core/swift/remote/RemoteTiltController.swift `REMOTE_TILT_RELEASE_DELAY_MS`
+ */
+internal const val REMOTE_TILT_RELEASE_DELAY_MS = 2_000L
+
+/**
+ * @parity /modules/vescape-core/core/swift/remote/RemoteTiltController.swift `REMOTE_TILT_MIN_RETURN_M`
+ */
+private const val REMOTE_TILT_MIN_RETURN_M = 1.0
+
 // @parity /modules/vescape-core/src/index.ts `RemoteTiltPhase`
 // @parity /modules/vescape-core/core/swift/remote/RemoteTiltController.swift `RemoteTiltPhase`
 enum class RemoteTiltPhase(val wireValue: String) {
@@ -29,9 +39,20 @@ enum class RemoteTiltPhase(val wireValue: String) {
     Locked("locked"),
 }
 
+// @parity /modules/vescape-core/src/index.ts `RemoteTiltDecay`
+// @parity /modules/vescape-core/core/swift/remote/RemoteTiltController.swift `RemoteTiltDecayProgress`
 data class RemoteTiltDecayProgress(
+    val delayMs: Long,
     val elapsedMs: Long,
     val totalMs: Long,
+)
+
+// @parity /modules/vescape-core/src/index.ts `RemoteTiltDistanceDecay`
+// @parity /modules/vescape-core/core/swift/remote/RemoteTiltController.swift `RemoteTiltDistanceProgress`
+data class RemoteTiltDistanceProgress(
+    val delayMs: Long,
+    val travelledM: Double,
+    val totalM: Double,
 )
 
 /**
@@ -42,51 +63,84 @@ class RemoteTiltController(
     private val scheduler: Scheduler,
     private val transport: () -> BoardTransport?,
     private val send: (payload: ByteArray, urgent: Boolean) -> Boolean,
+    private val speedKmh: () -> Double? = { null },
 ) {
     private sealed interface Stream {
-        fun valueAt(tick: Int): Int
+        val value: Int
+        val finished: Boolean
 
-        fun finished(tick: Int): Boolean
+        fun advance(travelledM: Double): Stream
 
-        data class Hold(val value: Int) : Stream {
-            override fun valueAt(tick: Int) = value
+        data class Hold(override val value: Int) : Stream {
+            override val finished = false
 
-            override fun finished(tick: Int) = false
+            override fun advance(travelledM: Double) = this
         }
 
-        data class Decay(val from: Int, val steps: Int) : Stream {
-            override fun valueAt(tick: Int): Int {
-                if (tick >= steps) return REMOTE_TILT_CENTER
-                val progress = tick.toDouble() / steps
-                return (from + (REMOTE_TILT_CENTER - from) * progress).roundToInt()
-            }
+        data class Decay(
+            val from: Int,
+            val delaySteps: Int,
+            val steps: Int,
+            val elapsedSteps: Int = 0,
+        ) : Stream {
+            override val finished get() = elapsedSteps >= steps
+            override val value get() = easeToCenter(from, elapsedSteps.toDouble() / steps)
 
-            override fun finished(tick: Int) = tick >= steps
+            override fun advance(travelledM: Double) =
+                if (delaySteps > 0) copy(delaySteps = delaySteps - 1)
+                else copy(elapsedSteps = elapsedSteps + 1)
+        }
+
+        data class DistanceDecay(
+            val from: Int,
+            val delaySteps: Int,
+            val totalM: Double,
+            val travelledM: Double = 0.0,
+        ) : Stream {
+            override val finished get() = travelledM >= totalM
+            override val value get() = easeToCenter(from, travelledM / totalM)
+
+            override fun advance(travelledM: Double) =
+                if (delaySteps > 0) copy(delaySteps = delaySteps - 1)
+                else copy(travelledM = this.travelledM + travelledM)
         }
     }
 
     private var stream: Stream? = null
-    private var tick = 0
     private var repeat: Cancellable? = null
     private var locked = false
 
+    var isCancelling = false
+        private set
+
     val currentValue: Int
-        get() = stream?.valueAt(tick) ?: REMOTE_TILT_CENTER
+        get() = stream?.value ?: REMOTE_TILT_CENTER
 
     val phase: RemoteTiltPhase
         get() = when {
             stream == null -> RemoteTiltPhase.Idle
             locked -> RemoteTiltPhase.Locked
-            stream is Stream.Decay -> RemoteTiltPhase.Decaying
-            else -> RemoteTiltPhase.Holding
+            stream is Stream.Hold -> RemoteTiltPhase.Holding
+            else -> RemoteTiltPhase.Decaying
         }
 
     val decayProgress: RemoteTiltDecayProgress?
         get() {
             val decay = stream as? Stream.Decay ?: return null
             return RemoteTiltDecayProgress(
-                elapsedMs = tick.toLong() * REMOTE_TILT_REPEAT_MS,
+                delayMs = decay.delaySteps * REMOTE_TILT_REPEAT_MS,
+                elapsedMs = decay.elapsedSteps * REMOTE_TILT_REPEAT_MS,
                 totalMs = decay.steps.toLong() * REMOTE_TILT_REPEAT_MS,
+            )
+        }
+
+    val distanceProgress: RemoteTiltDistanceProgress?
+        get() {
+            val decay = stream as? Stream.DistanceDecay ?: return null
+            return RemoteTiltDistanceProgress(
+                delayMs = decay.delaySteps * REMOTE_TILT_REPEAT_MS,
+                travelledM = decay.travelledM,
+                totalM = decay.totalM,
             )
         }
 
@@ -102,10 +156,21 @@ class RemoteTiltController(
         return started
     }
 
-    fun release(value: Int, durationMs: Long): Boolean {
+    fun release(value: Int, durationMs: Long, delayMs: Long = 0): Boolean {
         val steps = (durationMs / REMOTE_TILT_REPEAT_MS).toInt()
         if (steps <= 0) return stop()
-        val started = start(Stream.Decay(value.coerceIn(0, 255), steps))
+        val started = start(
+            Stream.Decay(value.coerceIn(0, 255), (delayMs / REMOTE_TILT_REPEAT_MS).toInt(), steps),
+        )
+        if (started) locked = false
+        return started
+    }
+
+    fun releaseOverDistance(value: Int, distanceM: Double, delayMs: Long = 0): Boolean {
+        if (!distanceM.isFinite() || distanceM < REMOTE_TILT_MIN_RETURN_M) return stop()
+        val started = start(
+            Stream.DistanceDecay(value.coerceIn(0, 255), (delayMs / REMOTE_TILT_REPEAT_MS).toInt(), distanceM),
+        )
         if (started) locked = false
         return started
     }
@@ -116,7 +181,9 @@ class RemoteTiltController(
         if (distance == 0) return stop()
         val durationMs =
             distance * REMOTE_TILT_CANCEL_FULL_RANGE_MS / (255 - REMOTE_TILT_CENTER)
-        return release(value, durationMs)
+        val started = release(value, durationMs)
+        isCancelling = started && stream != null
+        return started
     }
 
     fun stop(): Boolean {
@@ -132,10 +199,10 @@ class RemoteTiltController(
 
         val alreadyStreaming = repeat != null
         stream = next
-        tick = 0
+        isCancelling = false
         if (alreadyStreaming) return true
 
-        val sent = send(buildRemoteTiltCommand(transport, next.valueAt(0)), false)
+        val sent = send(buildRemoteTiltCommand(transport, next.value), false)
         scheduleRepeat()
         return sent
     }
@@ -148,9 +215,10 @@ class RemoteTiltController(
                 clear()
                 return@postDelayed
             }
-            tick += 1
-            send(buildRemoteTiltCommand(transport, stream.valueAt(tick)), false)
-            if (stream.finished(tick)) {
+            val next = stream.advance(metresPerStep())
+            this.stream = next
+            send(buildRemoteTiltCommand(transport, next.value), false)
+            if (next.finished) {
                 clear()
                 return@postDelayed
             }
@@ -158,11 +226,17 @@ class RemoteTiltController(
         }
     }
 
+    private fun metresPerStep(): Double =
+        abs(speedKmh() ?: 0.0) / 3.6 * REMOTE_TILT_REPEAT_MS / 1000
+
     private fun clear() {
         stream = null
-        tick = 0
         locked = false
+        isCancelling = false
         repeat?.cancel()
         repeat = null
     }
 }
+
+private fun easeToCenter(from: Int, progress: Double): Int =
+    (from + (REMOTE_TILT_CENTER - from) * progress.coerceAtMost(1.0)).roundToInt()

@@ -1,22 +1,39 @@
-import { StyleSheet } from 'react-native'
+import { useMemo, type RefObject } from 'react'
+import { StyleSheet, type View } from 'react-native'
+import type { ReadoutValue } from '@/components/base/Readout'
 import { Text } from '@/components/base/Text'
 import { JoystickIcon } from 'phosphor-react-native'
 
 import { RemoteTiltPad } from '@/modules/board/components/RemoteTiltPad'
+import { RemoteTiltStick } from '@/modules/board/components/RemoteTiltStick'
+import { TiltModeToggle } from '@/modules/board/components/TiltModeToggle'
 import { ExpandingWidget } from '@/components/widgets/ExpandingWidget'
 import { theme } from '@/constants/theme'
 import { useRemoteTiltControl } from '@/modules/board/hooks/useRemoteTiltControl'
+import { useTiltAngleScale } from '@/modules/board/hooks/useTiltAngleScale'
+import { useTiltReadout } from '@/modules/board/hooks/useTiltReadout'
+import { tiltReturnScale } from '@/modules/board/lib/tiltReturnScale'
+import { useTiltModeStore } from '@/modules/board/store/tiltModeStore'
+import { useUserPreferences } from '@/hooks/useUserPreferences'
 import type { GroundClearanceRelease } from 'vescape-core'
 
-export function RemoteTiltControl() {
+export function RemoteTiltControl({
+  focusAnchor,
+  readout,
+}: {
+  focusAnchor: RefObject<View | null>
+  readout: ReadoutValue | null
+}) {
   return (
     <ExpandingWidget
       icon={JoystickIcon}
       title="Tilt"
-      description="Adjust board tilt from your phone in real time."
       accent={theme.palette.sky.color}
       body={RemoteTiltBody}
+      headerAccessory={TiltModeToggle}
       surface={false}
+      focusAnchor={focusAnchor}
+      readout={readout}
     />
   )
 }
@@ -37,17 +54,16 @@ const RELEASE_REASONS: Record<GroundClearanceRelease, string> = {
 }
 
 function RemoteTiltBody() {
-  const {
-    canCommand,
-    boardConnected,
-    sensorTilt,
-    readState,
-    blockedMessage,
-    setRemoteTilt,
-    releaseRemoteTilt,
-    lockRemoteTilt,
-    stopRemoteTilt,
-  } = useRemoteTiltControl()
+  const control = useRemoteTiltControl()
+  const { canCommand, boardConnected, sensorTilt, blockedMessage } = control
+  const mode = useTiltModeStore((state) => state.mode)
+  const { distanceUnit } = useUserPreferences()
+  const returnScale = useMemo(
+    () => tiltReturnScale(mode === 'distance' ? 'distance' : 'time', distanceUnit),
+    [distanceUnit, mode],
+  )
+  const readout = useTiltReadout({ enabled: mode === 'joystick' })
+  const angleScale = useTiltAngleScale()
 
   const sensorNote = sensorTilt.driving
     ? 'Ground clearance sensor is controlling tilt.'
@@ -56,17 +72,31 @@ function RemoteTiltBody() {
 
   return (
     <>
-      <RemoteTiltPad
-        disabled={!canCommand && !sensorTilt.bound}
-        readOnly={sensorTilt.bound}
-        readOnlyLabel={sensorNote}
-        connected={boardConnected}
-        readState={readState}
-        onChange={setRemoteTilt}
-        onRelease={releaseRemoteTilt}
-        onLock={lockRemoteTilt}
-        onCancel={stopRemoteTilt}
-      />
+      {mode === 'joystick' ? (
+        <RemoteTiltStick
+          control={control}
+          angleScale={angleScale}
+          returnCaption={readout?.caption ?? null}
+          readOnlyLabel={sensorTilt.bound ? sensorNote : null}
+        />
+      ) : (
+        <RemoteTiltPad
+          key={mode}
+          disabled={!canCommand && !sensorTilt.bound}
+          readOnly={sensorTilt.bound}
+          readOnlyLabel={sensorNote}
+          connected={boardConnected}
+          angleScale={angleScale}
+          returnScale={returnScale}
+          readState={control.readState}
+          onChange={control.setRemoteTilt}
+          onRelease={
+            mode === 'distance' ? control.releaseRemoteTiltOverDistance : control.releaseRemoteTilt
+          }
+          onLock={control.lockRemoteTilt}
+          onCancel={control.stopRemoteTilt}
+        />
+      )}
       {!canCommand && !sensorTilt.bound ? (
         <Text style={styles.remoteTiltDisabled}>
           {blockedMessage ?? 'Connect board to control tilt.'}

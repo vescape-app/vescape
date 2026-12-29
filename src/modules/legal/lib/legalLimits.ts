@@ -1,6 +1,6 @@
 import type { LegalPolicy, LegalRoadStatus } from 'vescape-core'
 import { theme, type ThemeColor } from '@/constants/theme'
-import { formatSpeedKmh, formatSpeedValue, speedUnit, type DistanceUnit } from '@/helpers/units'
+import { formatSpeedValue, speedUnit, type DistanceUnit } from '@/helpers/units'
 
 export const LEGAL_LIMIT_MAP_CAMERA = {
   centerCoordinate: [13, 53] as [number, number],
@@ -56,8 +56,16 @@ export function legalCountryFilterExpression(policies: readonly LegalPolicy[]) {
   return ['in', ['get', 'iso_3166_1_alpha_3'], ['literal', policies.map((policy) => policy.alpha3)]]
 }
 
+export function legalReferenceSpeedValue(
+  kmh: number | null,
+  distanceUnit: DistanceUnit,
+): string | null {
+  return kmh == null ? null : formatSpeedValue(kmh, distanceUnit, distanceUnit === 'mi' ? 1 : 0)
+}
+
 export function legalReferenceSpeedLabel(kmh: number | null, distanceUnit: DistanceUnit): string {
-  return kmh == null ? 'N/A' : formatSpeedKmh(kmh, distanceUnit, distanceUnit === 'mi' ? 1 : 0)
+  const value = legalReferenceSpeedValue(kmh, distanceUnit)
+  return value == null ? 'N/A' : `${value} ${speedUnit(distanceUnit)}`
 }
 
 export function legalLimitLabelShape(

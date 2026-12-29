@@ -11,7 +11,7 @@ import {
 import Animated, { type AnimatedStyle } from 'react-native-reanimated'
 import { Text } from '@/components/base/Text'
 import { useAccentColor } from '@/components/controls/accent'
-import { SurfaceProvider, useSurfaceColors } from '@/components/controls/surface'
+import { SurfaceProvider } from '@/components/controls/surface'
 
 import { interaction, theme, type ThemeColor } from '@/constants/theme'
 import { useResolvedColor } from '@/hooks/useTheme'
@@ -50,20 +50,11 @@ const STATUS_TRANSITION = {
   transitionDuration: 220,
   transitionTimingFunction: 'ease-out',
 } satisfies AnimatedStyle<ViewStyle>
+export const FLOATING_STATUS_PILL_HEIGHT = 38
 const STATUS_MIN_WIDTH = 170
 const STATUS_MAX_TEXT_WIDTH = 180
 const SPINNER_FIXED_WIDTH = 88
 const ACTION_FIXED_WIDTH = 78
-
-interface FloatingActionPillProps {
-  icon: Icon
-  label: string
-  onPress: () => void
-  active?: boolean
-  paused?: boolean
-  disabled?: boolean
-  testID?: string
-}
 
 export function FloatingBarFrame({ bottomOffset = 16, children }: FloatingBarFrameProps) {
   return (
@@ -152,59 +143,21 @@ export function FloatingStatusPill({ pill }: { pill: FloatingStatusPillModel }) 
   )
 }
 
-export function FloatingActionPill({
-  icon: IconComp,
-  label,
-  onPress,
-  active = false,
-  paused = false,
-  disabled = false,
-  testID,
-}: FloatingActionPillProps) {
-  const controlSurface = useSurfaceColors('control')
-  const status = theme.status.error
-  const filled = active || paused
-  const accent = useResolvedColor(paused ? theme.control.border : status.color)
-  const surface = useResolvedColor(paused ? theme.control.background : status.bg)
-  const resolvedStatusText = useResolvedColor(filled ? status.text : status.color)
-  const foreground = paused ? controlSurface.textMuted : resolvedStatusText
-
-  return (
-    <Pressable
-      style={[
-        styles.actionPill,
-        { borderColor: accent },
-        filled && { backgroundColor: surface },
-        disabled && styles.disabled,
-      ]}
-      android_ripple={interaction.ripple}
-      disabled={disabled}
-      onPress={onPress}
-      testID={testID}
-    >
-      <IconComp size={22} color={foreground} weight="fill" />
-      <Text style={[styles.actionPillText, { color: foreground }]}>{label}</Text>
-    </Pressable>
-  )
-}
-
 const styles = StyleSheet.create({
   wrapper: {
     position: 'absolute',
     left: 0,
     right: 0,
     zIndex: 30,
-    flexDirection: 'column',
     alignItems: 'center',
-    gap: 10,
   },
   pillHost: {
     alignSelf: 'center',
-    height: 38,
+    height: FLOATING_STATUS_PILL_HEIGHT,
   },
   pillShell: {
-    height: 38,
-    borderRadius: 19,
+    height: FLOATING_STATUS_PILL_HEIGHT,
+    borderRadius: FLOATING_STATUS_PILL_HEIGHT / 2,
     borderWidth: 1,
     overflow: 'hidden',
   },
@@ -261,25 +214,5 @@ const styles = StyleSheet.create({
     width: 34,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  actionPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    height: 48,
-    paddingHorizontal: 18,
-    borderRadius: 24,
-    backgroundColor: 'transparent',
-    borderWidth: 1,
-    overflow: 'hidden',
-    gap: 8,
-  },
-  actionPillText: {
-    fontSize: 12,
-    fontWeight: '800',
-    letterSpacing: 1,
-  },
-  disabled: {
-    opacity: 0.45,
   },
 })

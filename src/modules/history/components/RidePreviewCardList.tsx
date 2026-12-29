@@ -51,6 +51,7 @@ export function RidePreviewStripSkeleton({
 }
 
 interface RidePreviewCardListProps {
+  recording: boolean
   sessions: HistorySession[]
   onOpenRide: (session: HistorySession) => void
   firstTestID?: string
@@ -58,6 +59,7 @@ interface RidePreviewCardListProps {
 }
 
 export function RidePreviewCardList({
+  recording,
   sessions,
   onOpenRide,
   firstTestID,
@@ -67,6 +69,7 @@ export function RidePreviewCardList({
   return (
     <RidePreviewStrip bleed={bleed}>
       {sessions.map((session, index) => {
+        const live = isLiveRide(session, Date.now())
         const window = rideMovingWindow(session) ?? {
           startMs: session.startAtMs,
           endMs: session.endAtMs,
@@ -75,7 +78,8 @@ export function RidePreviewCardList({
           <RidePreviewCard
             key={session.id}
             testID={index === 0 ? firstTestID : undefined}
-            title={formatRideTime(window.startMs, window.endMs, isLiveRide(session, Date.now()))}
+            title={formatRideTime(window.startMs, window.endMs, live)}
+            recording={recording && index === 0 && live}
             date={formatRideDate(window.startMs, window.endMs)}
             subtitle={formatRideDetails(window.endMs - window.startMs, session.distanceM)}
             routePoints={session.routePoints}

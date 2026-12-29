@@ -254,6 +254,14 @@ public class VescapeConfigModule: VescapeModuleBase, AnyModule {
       MainActor.assumeIsolated { self.coordinator.releaseRemoteTilt(value: value, durationMs: Int64(durationMs)) }
     }.runOnQueue(.main)
 
+    // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeConfigModule.kt `releaseRemoteTiltOverDistance`
+    // @parity /modules/vescape-core/src/index.ts `releaseRemoteTiltOverDistance`
+    AsyncFunction("releaseRemoteTiltOverDistance") { (value: Int, distanceM: Double) -> Bool in
+      MainActor.assumeIsolated {
+        self.coordinator.releaseRemoteTiltOverDistance(value: value, distanceM: distanceM)
+      }
+    }.runOnQueue(.main)
+
     // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeConfigModule.kt `stopRemoteTilt`
     // @parity /modules/vescape-core/src/index.ts `stopRemoteTilt`
     AsyncFunction("stopRemoteTilt") { () -> Bool in

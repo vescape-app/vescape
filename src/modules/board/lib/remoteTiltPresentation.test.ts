@@ -2,10 +2,10 @@ import { describe, expect, test } from 'bun:test'
 import { createTiltPresentationOwner, sampleTiltPresentation } from './remoteTiltPresentation'
 
 const holding = { phase: 'holding' as const, value: 230 }
-const decay = (elapsedMs: number) => ({
+const decay = (elapsedMs: number, delayMs = 0) => ({
   phase: 'decaying' as const,
   value: 230 - Math.round((102 * elapsedMs) / 1000),
-  decay: { totalMs: 1000, elapsedMs },
+  decay: { delayMs, totalMs: 1000, elapsedMs },
 })
 
 describe('Remote Tilt presentation ownership', () => {
@@ -39,6 +39,14 @@ describe('Remote Tilt presentation ownership', () => {
     expect(owner.refresh(null)?.phase).toBe('idle')
   })
 
+  test('the release delay belongs to the same ramp and resumes from what is left', () => {
+    const owner = createTiltPresentationOwner()
+    expect(owner.refresh(decay(0, 1500))).toMatchObject({ delayMs: 1500, durationMs: 1000 })
+    expect(owner.refresh(decay(0, 1400))).toBeNull()
+    expect(owner.refresh(decay(0))).toBeNull()
+    expect(owner.refresh(decay(100))).toBeNull()
+  })
+
   test('cancel acknowledgement starts a new ramp even during release', () => {
     const owner = createTiltPresentationOwner()
     owner.refresh(decay(0))
@@ -48,9 +56,24 @@ describe('Remote Tilt presentation ownership', () => {
       owner.accept(cancel, {
         phase: 'decaying',
         value: 180,
-        decay: { totalMs: 200, elapsedMs: 0 },
+        decay: { delayMs: 0, totalMs: 200, elapsedMs: 0 },
       }),
-    ).toEqual({ phase: 'decaying', value: 180, durationMs: 200 })
+    ).toEqual({ phase: 'decaying', value: 180, delayMs: 0, durationMs: 200 })
+  })
+
+  test('a distance return advances only when metres were ridden', () => {
+    const owner = createTiltPresentationOwner()
+    const ridden = (travelledM: number) => ({
+      phase: 'decaying' as const,
+      value: 228 - travelledM,
+      distanceDecay: { delayMs: 0, travelledM, totalM: 100 },
+    })
+    expect(owner.refresh(ridden(0))?.distance).toEqual({ remainingM: 100, totalM: 100 })
+    expect(owner.refresh(ridden(0))).toBeNull()
+    const moved = owner.refresh(ridden(25))!
+    expect(moved.distance?.remainingM).toBe(75)
+    expect(sampleTiltPresentation(moved, 0).value).toBe(203)
+    expect(owner.refresh(decay(0))?.distance).toBeUndefined()
   })
 
   test('disconnect invalidates pending completions', () => {

@@ -70,7 +70,7 @@ export async function filmFeaturePreview(
     if (driver.platform === 'android') {
       for (let i = 0; i < 3; i++) await dwell(30_000)
     }
-    await wait('floating-bar-record')
+    await wait('history-recording-status')
     if (scene === 'history') {
       await press('history-button')
       await wait('history-latest-ride')

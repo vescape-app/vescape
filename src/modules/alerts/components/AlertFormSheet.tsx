@@ -47,7 +47,7 @@ import type { AlertRuleDraft } from '@/modules/alerts/store/alertsStore'
 import type { DraftAlertRule } from '@/modules/alerts/lib/customAlertRules'
 import type { DerivedBatteryConfig } from '@/modules/battery/lib/types'
 import type { TelemetryAlertTab as AlertTab } from '@/modules/board/constants/telemetryThresholds'
-import { TuneDial } from '@/modules/tune/components/TuneDial'
+import { RulerDial } from '@/components/controls/dial/RulerDial'
 
 interface AlertFormSheetProps {
   visible: boolean
@@ -260,7 +260,7 @@ export function AlertFormSheet({
         <SettingsCard>
           <View style={styles.cardField}>
             <Text style={styles.fieldLabel}>THRESHOLD</Text>
-            <TuneDial
+            <RulerDial
               key={`${distanceUnit}-${temperatureUnit}`}
               value={toDisplay(threshold)}
               previousValue={editRule ? toDisplay(editRule.threshold) : undefined}
@@ -278,7 +278,7 @@ export function AlertFormSheet({
           {tab === 'geiger' && (
             <View style={styles.cardField}>
               <Text style={styles.fieldLabel}>THRESHOLD MAX</Text>
-              <TuneDial
+              <RulerDial
                 key={`${distanceUnit}-${temperatureUnit}`}
                 value={toDisplay(thresholdMax)}
                 previousValue={

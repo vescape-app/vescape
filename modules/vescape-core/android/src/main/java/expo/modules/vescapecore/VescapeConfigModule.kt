@@ -255,6 +255,12 @@ class VescapeConfigModule : VescapeModuleBase() {
       BoardSessionHost.releaseRemoteTilt(value, durationMs.toLong())
     }.runOnQueue(Queues.MAIN)
 
+    // @parity /modules/vescape-core/ios/VescapeConfigModule.swift `releaseRemoteTiltOverDistance`
+    // @parity /modules/vescape-core/src/index.ts `releaseRemoteTiltOverDistance`
+    AsyncFunction("releaseRemoteTiltOverDistance") { value: Int, distanceM: Double ->
+      BoardSessionHost.releaseRemoteTiltOverDistance(value, distanceM)
+    }.runOnQueue(Queues.MAIN)
+
     // @parity /modules/vescape-core/ios/VescapeConfigModule.swift `stopRemoteTilt`
     // @parity /modules/vescape-core/src/index.ts `stopRemoteTilt`
     AsyncFunction("stopRemoteTilt") {

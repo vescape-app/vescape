@@ -12,9 +12,8 @@ import { Text } from '@/components/base/Text'
 import { useAccentColor } from '@/components/controls/accent'
 import { SurfaceProvider } from '@/components/controls/surface'
 import type { Surface } from '@/constants/surfaceColors'
-import { interaction, theme } from '@/constants/theme'
+import { interaction, theme, type ResolvedTheme } from '@/constants/theme'
 import {
-  useColoredAction,
   useDisabledControlColors,
   useResolvedColor,
   useResolvedControlColors,
@@ -24,6 +23,7 @@ import {
   PILL_SIZES,
   TRANSPARENT,
   TUNE_ANIMATION,
+  resolvePillAccentBackground,
   styles,
   usePillSelectorCtx,
   type ActiveTheme,
@@ -121,7 +121,7 @@ function PillSelectorItemContent({
         <IconComp
           size={size === 'lg' ? 20 : collapseLabel ? 18 : 14}
           color={active ? accentColor : inactiveAccent}
-          weight="duotone"
+          weight={active ? 'fill' : 'duotone'}
         />
       ) : null}
       {collapseLabel ? (
@@ -194,21 +194,28 @@ function resolveFrameColors({
   }
 }
 
-function usePillItemColors(
-  color: ActiveTheme | undefined,
-  inactiveTone: 'dim' | 'full',
-  useLightTabs: boolean,
-  disabled: boolean,
-) {
+function usePillItemColors({
+  color,
+  inactiveTone,
+  accentTabs,
+  appearance,
+  disabled,
+}: {
+  color: ActiveTheme | undefined
+  inactiveTone: 'dim' | 'full'
+  accentTabs: boolean
+  appearance: ResolvedTheme
+  disabled: boolean
+}) {
   const disabledColors = useDisabledControlColors()
   const control = useResolvedControlColors()
   const accentToken = color?.color ?? theme.palette.green.color
   const accentBorder = useResolvedColor(color?.border ?? theme.palette.green.border)
-  const coloredBackground = useColoredAction(accentToken)
+  const coloredBackground = resolvePillAccentBackground(accentToken, appearance)
   const accentColor = useAccentColor(accentToken, 'text', 'control')
   const neutralAccent = useAccentColor(accentToken, 'text', 'neutral')
   const dimmedAccent = inactiveTone === 'full' ? accentColor : theme.alpha(accentColor, 0.6)
-  const inactiveAccent = useLightTabs ? neutralAccent : dimmedAccent
+  const inactiveAccent = accentTabs && appearance === 'light' ? neutralAccent : dimmedAccent
   if (disabled) {
     return {
       accentBorder: disabledColors.border,
@@ -219,7 +226,7 @@ function usePillItemColors(
   }
   return {
     accentBorder,
-    activeBackground: useLightTabs ? coloredBackground : control.backgroundPressed,
+    activeBackground: accentTabs ? coloredBackground : control.backgroundPressed,
     accentColor,
     inactiveAccent,
   }
@@ -267,12 +274,13 @@ export function PillSelectorItem({
     labelBehavior: showFullLabel && labelBehavior !== 'icon-only' ? 'always' : labelBehavior,
     hintVisibility,
   })
-  const { accentBorder, activeBackground, accentColor, inactiveAccent } = usePillItemColors(
+  const { accentBorder, activeBackground, accentColor, inactiveAccent } = usePillItemColors({
     color,
     inactiveTone,
-    useLightTabs,
+    accentTabs: variant === 'lightTabs',
+    appearance: resolvedTheme,
     disabled,
-  )
+  })
   const activeProgress = useSharedValue(active ? 1 : 0)
   const labelProgress = useSharedValue(resolved.showLabel ? 1 : 0)
 

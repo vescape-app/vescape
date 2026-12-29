@@ -10,6 +10,7 @@ import {
   getRemoteTiltState,
   lockRemoteTilt,
   releaseRemoteTilt,
+  releaseRemoteTiltOverDistance,
   setRemoteTilt,
   stopRemoteTilt,
   type GroundClearanceTiltState,
@@ -65,6 +66,11 @@ export function useRemoteTiltControl() {
       canCommand ? releaseRemoteTilt(value, durationMs) : stopRemoteTilt(),
     [canCommand],
   )
+  const releaseOverDistance = useCallback(
+    (value: number, distanceM: number) =>
+      canCommand ? releaseRemoteTiltOverDistance(value, distanceM) : stopRemoteTilt(),
+    [canCommand],
+  )
   const lock = useCallback(
     (value: number) => (canCommand ? lockRemoteTilt(value) : Promise.resolve(false)),
     [canCommand],
@@ -81,6 +87,7 @@ export function useRemoteTiltControl() {
     readState: getRemoteTiltState,
     setRemoteTilt: hold,
     releaseRemoteTilt: release,
+    releaseRemoteTiltOverDistance: releaseOverDistance,
     lockRemoteTilt: lock,
     stopRemoteTilt,
   }

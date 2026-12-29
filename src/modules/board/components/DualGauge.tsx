@@ -13,6 +13,8 @@ import { routes } from '@/navigation/routes'
 import { GaugePair } from '@/modules/board/components/DualGaugePair'
 import { HUD_ARC_EDGE_INSET } from '@/modules/board/constants/telemetry'
 
+export const COMPACT_GAUGE_VERTICAL_PADDING = 2
+
 interface DualGaugeProps {
   speedValue: SharedValue<number | null>
   dutyValue: SharedValue<number | null>
@@ -87,7 +89,7 @@ const styles = StyleSheet.create({
   },
   wrapCompact: {
     paddingHorizontal: HUD_ARC_EDGE_INSET,
-    paddingVertical: 2,
+    paddingVertical: COMPACT_GAUGE_VERTICAL_PADDING,
     marginHorizontal: 0,
     marginBottom: 0,
   },

@@ -30,7 +30,6 @@ const ALLOWED_EDGES = new Set([
   'board -> alerts',
   'board -> history',
   'diagnostics -> board',
-  'alerts -> tune',
 ])
 
 const modulesDir = join(import.meta.dir)

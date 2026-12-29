@@ -67,6 +67,10 @@ function configNumber(values: BoardConfigValues | null, id: string): number | nu
   return typeof raw === 'number' && Number.isFinite(raw) ? raw : null
 }
 
+export function useBoardConfigNumber(id: string): number | null {
+  return configNumber(useBoardConfigFields(), id)
+}
+
 export function usePosiSensor(): boolean {
   const values = useBoardConfigFields()
   const raw = values?.values.fault_is_dual_switch

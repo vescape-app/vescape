@@ -1,7 +1,9 @@
 import { Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native'
+import type { Icon } from 'phosphor-react-native'
 
 import { Text } from '@/components/base/Text'
 import { useAccent } from '@/components/controls/accent'
+import { useSurfaceColors } from '@/components/controls/surface'
 import { interaction, theme, type ThemeColor } from '@/constants/theme'
 import {
   useDisabledControlColors,
@@ -12,6 +14,7 @@ import {
 interface SegmentedOption<T extends string> {
   value: T
   label: string
+  icon?: Icon
 }
 
 interface SegmentedToggleProps<T extends string> {
@@ -41,8 +44,10 @@ export function SegmentedToggle<T extends string>({
   const secondary = variant === 'secondary'
   const neutral = useResolvedNeutralColors()
   const control = useResolvedControlColors()
+  const controlSurface = useSurfaceColors('control')
   const disabledColors = useDisabledControlColors()
   const borderColor = secondary ? neutral.border : control.border
+  const restingIconColor = secondary ? neutral.textSecondary : controlSurface.textMuted
 
   return (
     <View
@@ -58,11 +63,16 @@ export function SegmentedToggle<T extends string>({
     >
       {options.map((option) => {
         const selected = option.value === value
+        const IconComponent = option.icon
+        const disabledForeground = selected
+          ? disabledColors.foreground
+          : disabledColors.foregroundDim
         return (
           <Pressable
             key={option.value}
             style={({ pressed }) => [
               styles.segment,
+              IconComponent && styles.iconSegment,
               fullWidth && styles.fullWidthSegment,
               selected && {
                 backgroundColor: disabled ? disabledColors.background : theme.alpha(accent, 0.12),
@@ -71,24 +81,31 @@ export function SegmentedToggle<T extends string>({
             ]}
             disabled={disabled}
             onPress={() => onChange(option.value)}
+            hitSlop={IconComponent ? { top: 8, bottom: 8 } : undefined}
             accessibilityRole="button"
             accessibilityState={{ selected, disabled }}
             accessibilityLabel={option.label}
           >
-            <Text
-              style={[
-                styles.label,
-                secondary && styles.secondaryLabel,
-                selected && styles.labelSelected,
-                selected && secondary && { color: accent },
-                disabled && {
-                  color: selected ? disabledColors.foreground : disabledColors.foregroundDim,
-                },
-              ]}
-              numberOfLines={1}
-            >
-              {option.label}
-            </Text>
+            {IconComponent ? (
+              <IconComponent
+                size={18}
+                color={disabled ? disabledForeground : selected ? accent : restingIconColor}
+                weight={selected ? 'fill' : 'regular'}
+              />
+            ) : (
+              <Text
+                style={[
+                  styles.label,
+                  secondary && styles.secondaryLabel,
+                  selected && styles.labelSelected,
+                  selected && secondary && { color: accent },
+                  disabled && { color: disabledForeground },
+                ]}
+                numberOfLines={1}
+              >
+                {option.label}
+              </Text>
+            )}
           </Pressable>
         )
       })}
@@ -119,6 +136,10 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingHorizontal: 14,
     borderRadius: 999,
+  },
+  iconSegment: {
+    minHeight: 28,
+    paddingHorizontal: 10,
   },
   fullWidthSegment: {
     flex: 1,

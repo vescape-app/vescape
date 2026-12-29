@@ -22,7 +22,7 @@ bun run screenshots --platform android --device <serial> --panel 4 --no-build
   devices get a warning. iOS must be a simulator, since `simctl status_bar` has no device equivalent.
 - Location is pinned to `CAPTURE_LOCATION`, so both sets match before the first replayed GPS fix. A
   physical Android device keeps its own location.
-- `EXPO_PUBLIC_SCREENSHOTS=1` hides developer chrome: REC, the no-board pill, render-rate warnings.
+- `EXPO_PUBLIC_SCREENSHOTS=1` hides developer chrome: the no-board pill, render-rate warnings.
 - Replay Warmup fills the first six minutes at once and then plays at 1× (ADR 0048). The recording must
   outlast the whole run, warmup included.
 
@@ -59,7 +59,7 @@ bun run preview --platform ios --scene ride --no-build
 - `--no-build` needs a preview build from this workspace, not a smoke, screenshot or dev build.
   `--platform both` runs iOS, then Android.
 - `EXPO_PUBLIC_PREVIEW=1` forces dark mode and fills the first seven minutes. Rider controls, including
-  REC, stay visible.
+  the record button above History, stay visible.
 - `history` and `board-alerts` use `bunx agent-device@0.21.23` for real two-finger gestures, which
   Maestro cannot make. The other scenes use Maestro.
 - Startup and fixture restore stay out of the footage. Appearance and touch indicators are restored

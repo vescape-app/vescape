@@ -1,22 +1,26 @@
 import { PageScrollView } from '@/components/base/PageScrollView'
 import { Text } from '@/components/base/Text'
 import { useState } from 'react'
-import { FadersIcon, WavesIcon } from 'phosphor-react-native'
+import { PinnedTuneControl } from '@/modules/tune/components/PinnedTuneControl'
 import { TuneProfileSelectCard } from '@/modules/tune/components/TuneProfileSelectCard'
-import { tuneProfileColorTheme } from '@/modules/tune/components/TuneProfileMetadataModal'
+import {
+  tuneProfileColorTheme,
+  tuneProfileIconComponent,
+} from '@/modules/tune/components/TuneProfileMetadataModal'
 import { PillSelector, PillSelectorItem } from '@/components/controls/PillSelector'
 import { ChipRow } from '@/components/dev/ShowcaseControls'
 import { StyleSheet } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 
 import { IconHero } from '@/components/settings/IconHero'
+import { ShowcaseCard } from '@/components/dev/ShowcaseCard'
 import { theme } from '@/constants/theme'
 import {
-  AlertPercentageTuneDialShowcase,
-  CompactTuneDialShowcase,
-  GeigerAlertTuneDialShowcase,
-  TuneDialShowcase,
-} from '@/screens/showcase/tune/TuneDialShowcases'
+  AlertPercentageRulerDialShowcase,
+  CompactRulerDialShowcase,
+  GeigerAlertRulerDialShowcase,
+  RulerDialShowcase,
+} from '@/screens/showcase/tune/RulerDialShowcases'
 import {
   BasicSliderCellShowcase,
   ManualTuneEditorShowcase,
@@ -31,12 +35,20 @@ export default function TunePage() {
   const [selected, setSelected] = useState('Main')
   const [color, setColor] = useState('purple')
   const [tabCount, setTabCount] = useState('2')
+  const profiles = [
+    { id: 'Main', name: 'Main', icon: 'faders', color },
+    { id: 'Flow', name: 'Flow', icon: 'wave-sine', color: 'green' },
+    ...Array.from({ length: Number(tabCount) - 2 }, (_, index) => {
+      const name = `Extra ${index + 1}`
+      return { id: name, name, icon: 'faders', color }
+    }),
+  ]
   return (
     <SafeAreaView style={styles.container} edges={[]}>
       <PageScrollView contentContainerStyle={styles.content}>
         <IconHero
           icons={SHOWCASE_ICONS.tune}
-          description="TuneDial, BasicSliderCell, Tune Preview, Movement Board Test, TuneSyncBar, TuneGroupGrid."
+          description="RulerDial, BasicSliderCell, Tune Preview, Movement Board Test, TuneSyncBar, TuneGroupGrid."
         />
         <ChipRow
           label="Tune color"
@@ -75,38 +87,32 @@ export default function TunePage() {
             variant="lightTabs"
             style={{ marginHorizontal: 0 }}
           >
-            <PillSelectorItem
-              id="Main"
-              label="Main"
-              icon={FadersIcon}
-              color={tuneProfileColorTheme(color)}
-              onPress={() => setSelected('Main')}
-            />
-            <PillSelectorItem
-              id="Flow"
-              label="Flow"
-              icon={WavesIcon}
-              color={tuneProfileColorTheme('green')}
-              onPress={() => setSelected('Flow')}
-            />
-            {Array.from({ length: Number(tabCount) - 2 }, (_, index) => (
+            {profiles.map((profile) => (
               <PillSelectorItem
-                key={index}
-                id={`Extra ${index + 1}`}
-                label={`Extra ${index + 1}`}
-                icon={FadersIcon}
-                color={tuneProfileColorTheme(color)}
-                onPress={() => setSelected(`Extra ${index + 1}`)}
+                key={profile.id}
+                id={profile.id}
+                label={profile.name}
+                icon={tuneProfileIconComponent(profile.icon)}
+                color={tuneProfileColorTheme(profile.color)}
+                onPress={() => setSelected(profile.id)}
               />
             ))}
           </PillSelector>
         </TuneProfileSelectCard>
         <TuneProfileSelectCard title activeProfile={null} onEdit={() => {}} />
+        <ShowcaseCard name="Pinned Tune">
+          <PinnedTuneControl
+            size={54}
+            profiles={profiles}
+            activeProfileId={selected}
+            onSelectProfile={setSelected}
+          />
+        </ShowcaseCard>
         <ManualTuneEditorShowcase />
-        <TuneDialShowcase />
-        <CompactTuneDialShowcase />
-        <AlertPercentageTuneDialShowcase />
-        <GeigerAlertTuneDialShowcase />
+        <RulerDialShowcase />
+        <CompactRulerDialShowcase />
+        <AlertPercentageRulerDialShowcase />
+        <GeigerAlertRulerDialShowcase />
         <BasicSliderCellShowcase />
         <TuneSyncBarShowcase />
         <TuneProfileMetadataModalShowcase />

@@ -5,20 +5,15 @@ import {
   BluetoothSlashIcon,
   BluetoothXIcon,
   NavigationArrowIcon,
-  PauseIcon,
   PlusCircleIcon,
-  RecordIcon,
-  StopIcon,
+  JoystickIcon,
+  TimerIcon,
   WarningCircleIcon,
   type Icon,
 } from 'phosphor-react-native'
 
 import { Text } from '@/components/base/Text'
-import {
-  FloatingActionPill,
-  FloatingStatusPill,
-  type FloatingStatusPillModel,
-} from '@/components/controls/FloatingBar'
+import { FloatingStatusPill, type FloatingStatusPillModel } from '@/components/controls/FloatingBar'
 import { PrevNextSelector } from '@/components/controls/PrevNextSelector'
 import { SegmentedToggle } from '@/components/controls/SegmentedToggle'
 
@@ -146,36 +141,6 @@ export function FloatingBarShowcase() {
   )
 }
 
-export function FloatingActionPillShowcase() {
-  const [state, setState] = useState<'REC' | 'STOP' | 'PAUSED'>('REC')
-  const recording = state !== 'REC'
-  const paused = state === 'PAUSED'
-
-  return (
-    <ShowcaseCard
-      name="FloatingActionPill"
-      controls={
-        <ChipRow
-          label="state (paused gray, recording red)"
-          options={['REC', 'STOP', 'PAUSED']}
-          selected={state}
-          onSelect={(v) => setState(v as typeof state)}
-        />
-      }
-    >
-      <View style={styles.centeredPreview}>
-        <FloatingActionPill
-          icon={recording ? (paused ? PauseIcon : StopIcon) : RecordIcon}
-          label={state}
-          active={recording}
-          paused={paused}
-          onPress={() => undefined}
-        />
-      </View>
-    </ShowcaseCard>
-  )
-}
-
 export function PrevNextSelectorShowcase() {
   const [index, setIndex] = useState(1)
   const labels = ['Ride 08:12', 'Ride 12:47', 'Ride 18:05']
@@ -199,6 +164,7 @@ export function PrevNextSelectorShowcase() {
 export function SegmentedToggleShowcase() {
   const [value, setValue] = useState<'total' | 'month'>('total')
   const [variant, setVariant] = useState<'control' | 'secondary'>('control')
+  const [iconValue, setIconValue] = useState<'joystick' | 'time'>('joystick')
   const [disabled, setDisabled] = useState(false)
 
   return (
@@ -229,6 +195,16 @@ export function SegmentedToggleShowcase() {
           ]}
           value={value}
           onChange={setValue}
+          variant={variant}
+          disabled={disabled}
+        />
+        <SegmentedToggle
+          options={[
+            { value: 'joystick', label: 'Joystick', icon: JoystickIcon },
+            { value: 'time', label: 'Time', icon: TimerIcon },
+          ]}
+          value={iconValue}
+          onChange={setIconValue}
           variant={variant}
           disabled={disabled}
         />

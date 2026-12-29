@@ -261,6 +261,7 @@ internal class BoardSessionController(
             if (boardStatus == BoardPhase.Connected && boardConfig != null) currentBoardTransport() else null
         },
         send = { payload, urgent -> transport.sendRemoteInput(payload, urgent) },
+        speedKmh = { telemetry?.speed?.takeUnless { isTelemetryStale() } },
     )
     private val boardMoveController = BoardMoveController(
         scheduler = scheduler,
@@ -2102,6 +2103,10 @@ internal class BoardSessionController(
     fun releaseRemoteTilt(value: Int, durationMs: Long): Boolean =
         engine.firmwareCommandsTrusted && remoteInput.manualRelease(value, durationMs)
 
+    // @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `releaseRemoteTiltOverDistance`
+    fun releaseRemoteTiltOverDistance(value: Int, distanceM: Double): Boolean =
+        engine.firmwareCommandsTrusted && remoteInput.manualReleaseOverDistance(value, distanceM)
+
     // @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `stopRemoteTilt`
     fun stopRemoteTilt(): Boolean =
         remoteInput.cancelTilt()
@@ -2306,6 +2311,7 @@ internal class BoardSessionController(
             remoteTiltController.currentValue,
             remoteTiltController.phase,
             remoteTiltController.decayProgress,
+            remoteTiltController.distanceProgress,
             remoteInput.owner,
         )
 
@@ -2914,6 +2920,7 @@ internal class BoardSessionController(
                 remoteTiltValue = remoteTiltController.currentValue,
                 remoteTiltPhase = remoteTiltController.phase,
                 remoteTiltDecay = remoteTiltController.decayProgress,
+                remoteTiltDistance = remoteTiltController.distanceProgress,
                 remoteTiltOwner = remoteInput.owner,
                 linkIntegrity = engine.linkIntegrity,
                 powerOffSupported = isPowerOffSupported(),

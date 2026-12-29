@@ -1,17 +1,17 @@
 import { describe, expect, test } from 'bun:test'
 
 import {
-  advanceTuneDialThrow,
-  tuneDialStepValue,
-  tuneDialValueToOffset,
+  advanceRulerDialThrow,
+  rulerDialStepValue,
+  rulerDialValueToOffset,
   computeHapticStepSpacing,
-  computeTuneDialLayout,
-  isTuneDialEdgeStep,
-  resolveTuneDialThrowTargetOffset,
-  resolveTuneDialThrowVelocity,
-  shouldApplyExternalTuneDialValue,
-  shouldPlayTuneDialHaptic,
-} from '@/modules/tune/components/tuneDialPhysics'
+  computeRulerDialLayout,
+  isRulerDialEdgeStep,
+  resolveRulerDialThrowTargetOffset,
+  resolveRulerDialThrowVelocity,
+  shouldApplyExternalRulerDialValue,
+  shouldPlayRulerDialHaptic,
+} from '@/components/controls/dial/rulerDialPhysics'
 
 const ranges = {
   small: { min: 0, max: 10, step: 0.5 },
@@ -21,19 +21,19 @@ const ranges = {
 
 function layoutFor(name: keyof typeof ranges) {
   const range = ranges[name]
-  return computeTuneDialLayout(range.min, range.max, range.step)
+  return computeRulerDialLayout(range.min, range.max, range.step)
 }
 
-describe('TuneDial physics', () => {
+describe('RulerDial physics', () => {
   test('dense hundred-division ranges use a longer strip', () => {
     expect(layoutFor('small').totalWidth).toBe(700)
     expect(layoutFor('medium').totalWidth).toBe(1400)
     expect(layoutFor('large').totalWidth).toBe(700)
-    expect(computeTuneDialLayout(0, 50, 0.5).totalWidth).toBe(1400)
+    expect(computeRulerDialLayout(0, 50, 0.5).totalWidth).toBe(1400)
   })
 
   test('short integer tune ranges label every step and render midpoint ticks', () => {
-    const layout = computeTuneDialLayout(-5, 5, 1)
+    const layout = computeRulerDialLayout(-5, 5, 1)
 
     expect(layout.stepPx).toBe(70)
     expect(layout.labelEveryStep).toBe(true)
@@ -41,7 +41,7 @@ describe('TuneDial physics', () => {
   })
 
   test('denser ranges do not label every selectable step', () => {
-    const layout = computeTuneDialLayout(0, 10, 0.5)
+    const layout = computeRulerDialLayout(0, 10, 0.5)
 
     expect(layout.stepPx).toBe(35)
     expect(layout.labelEveryStep).toBe(false)
@@ -49,7 +49,7 @@ describe('TuneDial physics', () => {
   })
 
   test('huge ERPM ranges use sparse rendered ticks', () => {
-    const layout = computeTuneDialLayout(0, 100000, 10)
+    const layout = computeRulerDialLayout(0, 100000, 10)
 
     expect(Math.ceil(layout.totalSteps / layout.majorEvery)).toBeLessThanOrEqual(41)
     expect(Math.ceil(layout.totalSteps / layout.minorEvery)).toBeLessThanOrEqual(180)
@@ -61,52 +61,52 @@ describe('TuneDial physics', () => {
   })
 
   test('haptics fire whenever movement crosses a selectable value', () => {
-    expect(shouldPlayTuneDialHaptic(9, 10, 1)).toBe(true)
-    expect(shouldPlayTuneDialHaptic(10, 12, 1)).toBe(true)
-    expect(shouldPlayTuneDialHaptic(11, 9, 1)).toBe(true)
-    expect(shouldPlayTuneDialHaptic(3, 4, 1)).toBe(true)
+    expect(shouldPlayRulerDialHaptic(9, 10, 1)).toBe(true)
+    expect(shouldPlayRulerDialHaptic(10, 12, 1)).toBe(true)
+    expect(shouldPlayRulerDialHaptic(11, 9, 1)).toBe(true)
+    expect(shouldPlayRulerDialHaptic(3, 4, 1)).toBe(true)
   })
 
   test('scale ends are identified for stronger haptics', () => {
-    expect(isTuneDialEdgeStep(0, 100)).toBe(true)
-    expect(isTuneDialEdgeStep(100, 100)).toBe(true)
-    expect(isTuneDialEdgeStep(99, 100)).toBe(false)
+    expect(isRulerDialEdgeStep(0, 100)).toBe(true)
+    expect(isRulerDialEdgeStep(100, 100)).toBe(true)
+    expect(isRulerDialEdgeStep(99, 100)).toBe(false)
   })
 
   test('large moving release starts throw independently from dial layout', () => {
     const releaseVelocityX = -1200
     const translationX = -80
 
-    expect(resolveTuneDialThrowVelocity(releaseVelocityX, translationX)).toBe(-900)
+    expect(resolveRulerDialThrowVelocity(releaseVelocityX, translationX)).toBe(-900)
   })
 
   test('precise short adjustment never starts throw', () => {
-    expect(resolveTuneDialThrowVelocity(-1800, -20)).toBe(0)
+    expect(resolveRulerDialThrowVelocity(-1800, -20)).toBe(0)
   })
 
   test('large drag released slowly never starts throw', () => {
-    expect(resolveTuneDialThrowVelocity(-300, -120)).toBe(0)
+    expect(resolveRulerDialThrowVelocity(-300, -120)).toBe(0)
   })
 
   test('opposite release wobble never starts throw', () => {
-    expect(resolveTuneDialThrowVelocity(1200, -80)).toBe(0)
+    expect(resolveRulerDialThrowVelocity(1200, -80)).toBe(0)
   })
 
   test('controlled value echoes cannot interrupt active dial interaction', () => {
-    expect(shouldApplyExternalTuneDialValue(42, 45, true)).toBe(false)
-    expect(shouldApplyExternalTuneDialValue(42, 45, false)).toBe(true)
-    expect(shouldApplyExternalTuneDialValue(45, 45, false)).toBe(false)
+    expect(shouldApplyExternalRulerDialValue(42, 45, true)).toBe(false)
+    expect(shouldApplyExternalRulerDialValue(42, 45, false)).toBe(true)
+    expect(shouldApplyExternalRulerDialValue(45, 45, false)).toBe(false)
   })
 
   test('throw distance is stable across frame rates', () => {
     function simulate(frameMs: number) {
-      let velocity = resolveTuneDialThrowVelocity(-1800, -100)
+      let velocity = resolveRulerDialThrowVelocity(-1800, -100)
       let distance = 0
       let elapsed = 0
 
       while (elapsed < 2000) {
         const elapsedMs = Math.min(frameMs, 2000 - elapsed)
-        const next = advanceTuneDialThrow(velocity, elapsedMs)
+        const next = advanceRulerDialThrow(velocity, elapsedMs)
         distance += next.distance
         velocity = next.velocity
         elapsed += elapsedMs
@@ -120,18 +120,18 @@ describe('TuneDial physics', () => {
   })
 
   test('throw target is known before animation starts', () => {
-    expect(resolveTuneDialThrowTargetOffset(-400, -900, 1400)).toBe(-618.75)
-    expect(resolveTuneDialThrowTargetOffset(-1300, -900, 1400)).toBe(-1400)
-    expect(resolveTuneDialThrowTargetOffset(-100, 900, 1400)).toBe(0)
+    expect(resolveRulerDialThrowTargetOffset(-400, -900, 1400)).toBe(-618.75)
+    expect(resolveRulerDialThrowTargetOffset(-1300, -900, 1400)).toBe(-1400)
+    expect(resolveRulerDialThrowTargetOffset(-100, 900, 1400)).toBe(0)
   })
 })
 
 describe('fractional dial endpoints', () => {
   function values(min: number, max: number, step: number, decimals = 0) {
-    const layout = computeTuneDialLayout(min, max, step)
+    const layout = computeRulerDialLayout(min, max, step)
     return Array.from({ length: layout.totalSteps + 1 }, (_, index) => {
-      const value = tuneDialStepValue(index, layout.totalSteps, min, max, step, decimals)
-      const offset = tuneDialValueToOffset(value, min, max, step, layout.totalSteps, layout.stepPx)
+      const value = rulerDialStepValue(index, layout.totalSteps, min, max, step, decimals)
+      const offset = rulerDialValueToOffset(value, min, max, step, layout.totalSteps, layout.stepPx)
       expect(offset).toBeCloseTo(index * layout.stepPx, 8)
       expect(Math.round(offset / layout.stepPx)).toBe(index)
       return value
@@ -156,11 +156,11 @@ describe('fractional dial endpoints', () => {
 
   test('ranges shorter than one step retain distinct endpoints', () => {
     expect(values(1.1, 1.2, 1)).toEqual([1.1, 1.2])
-    expect(tuneDialValueToOffset(1.15, 1.1, 1.2, 1, 1, 70)).toBeCloseTo(35)
+    expect(rulerDialValueToOffset(1.15, 1.1, 1.2, 1, 1, 70)).toBeCloseTo(35)
   })
 
   test('fractional intervals interpolate between the neighboring selectable ticks', () => {
-    const layout = computeTuneDialLayout(-3.2, 3.2, 1)
+    const layout = computeRulerDialLayout(-3.2, 3.2, 1)
     for (const [value, position] of [
       [-3.1, 0.5],
       [-2.5, 1.5],
@@ -168,7 +168,7 @@ describe('fractional dial endpoints', () => {
       [3.1, 7.5],
     ] as const) {
       expect(
-        tuneDialValueToOffset(value, -3.2, 3.2, 1, layout.totalSteps, layout.stepPx),
+        rulerDialValueToOffset(value, -3.2, 3.2, 1, layout.totalSteps, layout.stepPx),
       ).toBeCloseTo(position * layout.stepPx)
     }
   })

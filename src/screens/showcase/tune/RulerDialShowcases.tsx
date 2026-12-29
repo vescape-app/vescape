@@ -1,7 +1,7 @@
 import { View } from 'react-native'
 import { useCallback, useState } from 'react'
 
-import { TuneDial } from '@/modules/tune/components/TuneDial'
+import { RulerDial } from '@/components/controls/dial/RulerDial'
 import { ShowcaseCard } from '@/components/dev/ShowcaseCard'
 import { ChipRow, ValueRow } from '@/components/dev/ShowcaseControls'
 
@@ -20,7 +20,7 @@ const RANGE_CONFIGS = {
 
 type RangeKey = keyof typeof RANGE_CONFIGS
 
-export function TuneDialShowcase() {
+export function RulerDialShowcase() {
   const [value, setValue] = useState(5.0)
   const [range, setRange] = useState<RangeKey>('small')
   const config = RANGE_CONFIGS[range]
@@ -42,7 +42,7 @@ export function TuneDialShowcase() {
 
   return (
     <ShowcaseCard
-      name="TuneDial"
+      name="RulerDial"
       controls={
         <>
           <ValueRow label="value" value={value} />
@@ -55,7 +55,7 @@ export function TuneDialShowcase() {
         </>
       }
     >
-      <TuneDial
+      <RulerDial
         value={value}
         previousValue={
           range === 'mph' || range === 'signedMph'
@@ -73,13 +73,13 @@ export function TuneDialShowcase() {
   )
 }
 
-export function CompactTuneDialShowcase() {
+export function CompactRulerDialShowcase() {
   const [value, setValue] = useState(0.5)
 
   return (
-    <ShowcaseCard name="TuneDial Compact" controls={<ValueRow label="value" value={value} />}>
+    <ShowcaseCard name="RulerDial Compact" controls={<ValueRow label="value" value={value} />}>
       <View style={{ width: 180 }}>
-        <TuneDial
+        <RulerDial
           value={value}
           previousValue={0.3}
           min={0}
@@ -92,15 +92,15 @@ export function CompactTuneDialShowcase() {
   )
 }
 
-export function AlertPercentageTuneDialShowcase() {
+export function AlertPercentageRulerDialShowcase() {
   const [threshold, setThreshold] = useState(80)
 
   return (
     <ShowcaseCard
-      name="TuneDial Alert Percentage"
+      name="RulerDial Alert Percentage"
       controls={<ValueRow label="threshold" value={`${threshold}%`} />}
     >
-      <TuneDial
+      <RulerDial
         value={threshold}
         previousValue={65}
         min={0}
@@ -113,13 +113,13 @@ export function AlertPercentageTuneDialShowcase() {
   )
 }
 
-export function GeigerAlertTuneDialShowcase() {
+export function GeigerAlertRulerDialShowcase() {
   const [threshold, setThreshold] = useState(35)
   const [thresholdMax, setThresholdMax] = useState(75)
 
   return (
     <ShowcaseCard
-      name="TuneDial Geiger Alert"
+      name="RulerDial Geiger Alert"
       controls={
         <>
           <ValueRow label="threshold" value={`${threshold}%`} />
@@ -127,7 +127,7 @@ export function GeigerAlertTuneDialShowcase() {
         </>
       }
     >
-      <TuneDial
+      <RulerDial
         value={threshold}
         previousValue={25}
         min={0}
@@ -138,7 +138,7 @@ export function GeigerAlertTuneDialShowcase() {
         valueChangeMode="commit"
         onValueChange={setThreshold}
       />
-      <TuneDial
+      <RulerDial
         value={thresholdMax}
         previousValue={85}
         min={0}

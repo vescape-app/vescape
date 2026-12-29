@@ -446,7 +446,7 @@ Tilt enabled after leaving the screen.
 #### Board Move as shipped
 
 The Board Settings drawer wires Board Move as a collapsible row: tapping it opens
-two hold buttons plus a strength stepper. Holding a direction button streams
+a vertical pill split into two hold buttons (forward on top) plus a horizontal strength dial. Holding a direction button streams
 `±(127 × strength%)` and releasing sends a neutral stop. Strength is the
 persisted `boardMoveStrengthPercent` setting (10–100%, default 60). `BoardMoveController` (both platforms) owns the
 repeat tick (100 ms for 1.3+ `REMOTE`, and 700 ms for 1.0–1.2 `RC_MOVE`, because `RC_MOVE` zeroes and
