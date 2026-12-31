@@ -168,5 +168,8 @@
   },
   "trustedDependencies": [
     "@shopify/react-native-skia"
-  ]
+  ],
+  "overrides": {
+    "viem>ws": "8.23.4"
+  }
 }
