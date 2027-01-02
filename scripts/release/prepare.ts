@@ -378,9 +378,10 @@ export async function prepareReleaseCandidate(
   }
   await checked('git', ['add', ...pathsToStage], 'Cannot stage release candidate')
   const source = await stagedSource()
+  let passedChecks: Awaited<ReturnType<typeof runReleaseChecks>>
   try {
     await assertReleaseBranchesUnchanged(source.head)
-    await runReleaseChecks(checks)
+    passedChecks = await runReleaseChecks(checks)
     if (!Bun.deepEquals(await stagedSource(), source)) {
       throw new Error('Source changed while release checks ran; nothing was committed or pushed')
     }
@@ -389,10 +390,7 @@ export async function prepareReleaseCandidate(
     await checked('git', ['reset', '--quiet', '--', ...pathsToStage], 'Cannot unstage release')
     throw error
   }
-  const trailers = releaseCheckTrailers(
-    checks.map((check) => check.id),
-    source.tree,
-  )
+  const trailers = releaseCheckTrailers(passedChecks, source.tree)
   await checked(
     'git',
     ['commit', '-m', `release: ${marketingVersion}`, '-m', trailers],

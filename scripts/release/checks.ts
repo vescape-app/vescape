@@ -54,7 +54,7 @@ async function checkCommand(id: ReleaseCheckId): Promise<string[]> {
 
 interface ReleaseCheckDependencies {
   run(command: readonly string[]): Promise<number>
-  afterFailure(label: string): Promise<'retry' | 'stop'>
+  afterFailure(label: string): Promise<'retry' | 'skip' | 'stop'>
   log(message: string): void
 }
 
@@ -72,6 +72,7 @@ const dependencies: ReleaseCheckDependencies = {
       return await selectPrompt(`${label} failed`, [
         { value: 'stop', label: 'Stop the release' },
         { value: 'retry', label: 'Run it again' },
+        { value: 'skip', label: 'Skip this check and continue' },
       ] as const)
     } catch (error) {
       if (error instanceof Error && error.message === 'Selection cancelled') return 'stop'
@@ -84,23 +85,35 @@ const dependencies: ReleaseCheckDependencies = {
 export async function runReleaseChecks(
   runs: readonly ReleaseCheckRun[],
   deps: ReleaseCheckDependencies = dependencies,
-): Promise<void> {
-  if (runs.length === 0) return
+): Promise<ReleaseCheckId[]> {
+  if (runs.length === 0) return []
+  const passed: ReleaseCheckId[] = []
   const unlock = acquireE2eLock()
   try {
     for (const { id, command } of runs) {
       const { label } = RELEASE_CHECKS.find((check) => check.id === id)!
       const startedAtMs = Date.now()
       deps.log(`\n=== ${label} ===`)
+      let skipped = false
       while ((await deps.run(command)) !== 0) {
-        if ((await deps.afterFailure(label)) === 'stop') {
+        const choice = await deps.afterFailure(label)
+        if (choice === 'stop') {
           throw new Error(
             `${label} failed. Nothing was committed or pushed. Commit a fix, then prepare the same version again to resume.`,
           )
         }
+        if (choice === 'skip') {
+          skipped = true
+          deps.log(`⚠ ${label} skipped`)
+          break
+        }
       }
-      deps.log(`✓ ${label} passed in ${Math.ceil((Date.now() - startedAtMs) / 60_000)}m`)
+      if (!skipped) {
+        passed.push(id)
+        deps.log(`✓ ${label} passed in ${Math.ceil((Date.now() - startedAtMs) / 60_000)}m`)
+      }
     }
+    return passed
   } finally {
     unlock()
   }

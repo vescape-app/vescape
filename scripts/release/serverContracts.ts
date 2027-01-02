@@ -85,20 +85,18 @@ export async function verifyServerRepoReady(
     throw new Error('Commit or stash changes in vescape-server before releasing')
   }
   requireOk(
-    await run('git', ['fetch', 'origin', 'dev', 'main'], { cwd: serverRoot }),
-    'Cannot refresh vescape-server release branches',
+    await run('git', ['fetch', 'origin', 'dev'], { cwd: serverRoot }),
+    'Cannot refresh vescape-server dev branch',
   )
-  for (const ref of ['origin/dev', 'origin/main']) {
-    const sha = requireOk(
-      await run('git', ['rev-parse', `${ref}^{commit}`], { cwd: serverRoot }),
-      `Cannot read vescape-server ${ref}`,
-    )
-    const ancestor = await run('git', ['merge-base', '--is-ancestor', sha, 'HEAD'], {
-      cwd: serverRoot,
-    })
-    if (ancestor.exitCode !== 0) {
-      throw new Error(`vescape-server has unpulled commits on ${ref}; pull them and try again`)
-    }
+  const devSha = requireOk(
+    await run('git', ['rev-parse', 'origin/dev^{commit}'], { cwd: serverRoot }),
+    'Cannot read vescape-server origin/dev',
+  )
+  const ancestor = await run('git', ['merge-base', '--is-ancestor', devSha, 'HEAD'], {
+    cwd: serverRoot,
+  })
+  if (ancestor.exitCode !== 0) {
+    throw new Error('vescape-server has unpulled commits on origin/dev; pull them and try again')
   }
 }
 

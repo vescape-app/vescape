@@ -66,10 +66,12 @@ describe('verifyServerRepoReady', () => {
     ).rejects.toThrow('Commit or stash changes in vescape-server')
   })
 
-  test('requires origin/dev and origin/main to be pulled', async () => {
+  test('requires origin/dev to be pulled without checking origin/main', async () => {
     const { serverRoot } = await makeWorkspace()
+    const gitCalls: string[] = []
     await expect(
       verifyServerRepoReady(serverRoot, async (_cmd, args) => {
+        gitCalls.push(args.join(' '))
         if (args[0] === 'branch') return ok('dev')
         if (args[0] === 'status') return ok('')
         if (args[0] === 'rev-parse') return ok('abc123')
@@ -77,6 +79,8 @@ describe('verifyServerRepoReady', () => {
         return ok()
       }),
     ).rejects.toThrow('vescape-server has unpulled commits on origin/dev')
+    expect(gitCalls).toContain('fetch origin dev')
+    expect(gitCalls.some((call) => call.includes('main'))).toBe(false)
   })
 })
 

@@ -11,7 +11,7 @@ const runs: ReleaseCheckRun[] = [
   { id: 'ios-e2e', command: ['ios'] },
 ]
 
-function dependencies(codes: number[], choice: 'retry' | 'stop') {
+function dependencies(codes: number[], choice: 'retry' | 'skip' | 'stop') {
   const calls: string[] = []
   return {
     calls,
@@ -35,8 +35,16 @@ describe('release checks', () => {
 
   test('requires a retried check to pass before continuing', async () => {
     const { calls, deps } = dependencies([1, 1, 0, 0], 'retry')
-    await runReleaseChecks(runs, deps)
+    const passed = await runReleaseChecks(runs, deps)
     expect(calls).toEqual(['storage', 'storage', 'storage', 'ios'])
+    expect(passed).toEqual(['storage', 'ios-e2e'])
+  })
+
+  test('skips a failed check when chosen and omits it from passed ids', async () => {
+    const { calls, deps } = dependencies([1, 0], 'skip')
+    const passed = await runReleaseChecks(runs, deps)
+    expect(calls).toEqual(['storage', 'ios'])
+    expect(passed).toEqual(['ios-e2e'])
   })
 
   test('records skipped checks and binds storage trailers and passes to the tested tree', () => {
