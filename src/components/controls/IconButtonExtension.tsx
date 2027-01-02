@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { StyleSheet, View } from 'react-native'
+import { StyleSheet, View, type LayoutChangeEvent } from 'react-native'
 import Animated, {
   cancelAnimation,
   Easing,
@@ -14,6 +14,8 @@ import { Touchable } from '@/components/base/Touchable'
 import { useSurfaceColors } from '@/components/controls/surface'
 import { GlassSurface } from '@/components/overlays/GlassSurface'
 import { theme, type ThemeColor } from '@/constants/theme'
+
+const PIXEL_ROUNDING_TOLERANCE = 1
 
 interface IconButtonExtensionProps {
   extension: ReactNode
@@ -51,6 +53,14 @@ export function IconButtonExtension({
     )
   }, [blink, fade])
   const blinkStyle = useAnimatedStyle(() => ({ opacity: 1 - fade.value * 0.75 }))
+  const handleChildLayout = (event: LayoutChangeEvent) => {
+    const measured = event.nativeEvent.layout.width
+    setWidth((current) =>
+      current != null && Math.abs(measured - current) <= PIXEL_ROUNDING_TOLERANCE
+        ? current
+        : measured,
+    )
+  }
   if (extension == null) return children
 
   return (
@@ -74,7 +84,7 @@ export function IconButtonExtension({
       >
         <Animated.View style={[styles.content, blinkStyle]}>{extension}</Animated.View>
       </Touchable>
-      <View onLayout={(e) => setWidth(e.nativeEvent.layout.width)}>{children}</View>
+      <View onLayout={handleChildLayout}>{children}</View>
     </GlassSurface>
   )
 }
